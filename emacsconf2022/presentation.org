@@ -1,0 +1,12 @@
+* Getting detached from Emacs
+
+Hello everyone, welcome to my talk "Getting detached from Emacs".
+
+** The problem
+
+Leaving Emacs.
+
+** My solution
+
+- Package: =detached=
+- Program: =dtach=

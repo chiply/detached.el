@@ -1,0 +1,64 @@
+** Intro 
+
+Hello everyone, welcome to my talk "Getting detached from Emacs".
+
+When I started to use Emacs, I quickly gravitated towards using Emacs, as much as I could. However there was a workflow that was difficult for me to replace.
+
+** The problem
+
+was that I occasionally would feel the need to use an external terminal.
+
+These situations often revolved around long-running shell commands. Either, on my local machine or on a remote host. When on a remote host I would also rely on using the program =tmux= to be able to detach from the remote process. I wasn't keen on the idea of not being able to restart or shutdown Emacs, due to me having to wait for a sub-process to complete.
+
+** My solution
+
+to resolving the issue of occasionally having to leave Emacs, lead me down the path of developing the package =detached=. The package allows Emacs to delegate the responsibility of creating processes to the program =dtach=. It also makes Emacs capable of attaching to these processes as well as managing them. In the package each process is called a session, and inside of Emacs that is an object with properties, such as what command is being run, what working directory is used etc.
+
+Today I am going to walk you through how I use the package, and how my new workflow compares to the old.
+
+** My new workflow
+
+*** Shell
+
+I am going to open up =M-x shell=. And I will run a command, to update my package manager, 
+=guix pull && guix pull --news --details=. Instead of pressing return, I will simply press shift-return, to let Emacs delegate the execution to the =dtach= program. Emacs will immediately attach itself to the process and we therefore don't perceive any difference from when running the command as a sub-process of Emacs.
+
+We have the option now to detach from the session. And later on we can of-course re-attach Emacs to the session. For me this is the equivalent of opening a terminal outside of Emacs and running the command there.
+
+*** Compile
+
+The package supports multiple user interfaces, such as =eshell=, =compile= etc. I will switch to the detached project. And I will run the build command using =detached-compile=.
+
+Now we can see a difference from my previous workflow, in that I will get a system notification, once a session has finished. This for me is an improvement, since previously I would either be forced to have the terminal open so I could see it, or hide it. And in that case I would either need to check its status now and then, or risk having to forgotten it.
+
+*** Detached list sessions
+
+**** Re-run
+
+Let's say I switch to a different branch. I will choose the =emacsconf= branch, and now I want to re-run the same build command. With my old workflow I could re-use the terminal I had created for this purpose. Now I instead use the =detached-list-sessions= command. At the top here is the build command that we just ran, and I can simply press =r= to rerun it.
+
+It seemed to succeed as well, but something we can note is that there seem to be a warning. And one question that arise is, was this also present on the main branch? With my old workflow I could scroll back to see the output of a previous command, but here we only see the most recent session, so what do we do then?
+
+**** Narrow criteria
+
+Well the user interface, allows me to apply different filters. A filter is a collection of one or more narrowing criteria, and we can see the active ones in the modeline. I will remove the unique criteria and we can now see both build sessions. 
+
+**** Diff sessions
+
+The detached package, always log the complete output of a session. So either we press enter on a session to open its output, or we can mark these two, and diff them.
+
+And now we can see that the warning is not present on the main branch. I think this is also an improvement compared to my old workflow where I potentially could end up in a situation where there is not enough history to show the complete output of a previous command.
+
+**** Rich interface
+
+Another aspect that I appreciate in my new workflow is that I can see all the properties of a session. It is clear which sessions are active, which has failed, how long they have been running, or how long they took to run.
+
+**** Searching through sessions
+
+Since the sessions are persistent and stored as long as I don't actively delete them, one could question if there is a value of having them around for long. One reason is that we can narrow the list of sessions based on the output matching a regular expression.
+
+Lets for example search through all the sessions, which goes back to the 28th of October, and I will search for =emacs-.*collection= in all the =guix-pull= sessions. This feature has made it easy for me to quickly search and verify that I have seen an error previously that a colleage just encountered.
+
+** Thanks
+
+For me, my new workflow, is yet another situation where I managed to improve my workflow thanks to Emacs.
