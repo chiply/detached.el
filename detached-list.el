@@ -106,6 +106,7 @@ detached list implements."
 
 (defun detached-list-eldoc (_callback)
   "A member of `eldoc-documentation-functions', for signatures."
+  (emacs-conf "2022")
   (let ((session (tabulated-list-get-id)))
     (when (detached-session-p session)
       (let ((strs `(,(when-let  ((annotation (detached--session-annotation session)))
