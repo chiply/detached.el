@@ -10,11 +10,13 @@ for me was running shell commands in sub-processes of Emacs, which in some situa
 
 These situations often revolved around long-running shell commands. Either, on my local machine or on a remote host. When I was on a remote host I would also rely on using the program =tmux= to be able to detach from the remote process.
 
-My main concern at the time, was that I didn't want to having to avoid restarting Emacs because I needed to wait for an evaluation to complete.
+My main concern at the time, was that I didn't want to having to avoid restarting Emacs because I needed to wait for a process to complete.
 
 ** My solution
 
-to resolving the issue of occasionally having to leave Emacs, lead me down the path of developing the package =detached=. The package allows Emacs to delegate the responsibility of creating processes to the program =dtach=. It also makes Emacs capable of attaching to these processes as well as managing them. In the package each process is called a session, and inside of Emacs that is an object with properties, such as what command is being run, what working directory is used etc.
+to resolving the issue of occasionally having to leave Emacs, lead me down the path of developing the package =detached=. The package allows Emacs to delegate the responsibility of creating processes to the program =dtach=. It also makes sure to write the output of a session to file.
+
+The package makes Emacs capable of attaching to these processes as well as managing them. In the package each process is called a session, and inside of Emacs that is just an object with properties, such as what command is being run, what working directory is used etc.
 
 Today I am going to walk you through how I use the package, and how my new workflow compares to the old.
 
@@ -31,7 +33,7 @@ And later on we can of-course re-attach Emacs to the session. For me this addres
 
 *** Compile
 
-The package supports multiple user interfaces, such as =eshell=, =compile= etc. I will switch to the detached project. And I will run the build command using =detached-compile=. I will detach from the session.
+The package supports multiple user interfaces, such as =eshell=, =compile=. I will switch to the detached project. And I will run the build command using =detached-compile=. I will detach from the session.
 
 Here is one benefit of the new workflow which is that I get a system notification, once a session has finished. Previously I would either be forced to have the terminal open so I could see it. Or hide it, and then risk having forgotten it for some time.
 
