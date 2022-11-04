@@ -2,7 +2,7 @@
 
 Hello everyone, welcome to my talk "Getting detached from Emacs".
 
-When I started to use Emacs, I quickly gravitated towards using Emacs, as much as I could. However there was a workflow that was difficult for me to replace.
+When I started to use Emacs, I quickly gravitated towards using Emacs, as much as I could. Magit, org, dired a lot of new possibilities opened up. However there was a workflow that was difficult for me to replace.
 
 ** The problem
 
@@ -10,15 +10,15 @@ for me was running shell commands in sub-processes of Emacs, which in some situa
 
 These situations often revolved around long-running shell commands. Either, on my local machine or on a remote host. When I was on a remote host I would also rely on using the program =tmux= to be able to detach from the remote process.
 
-My main concern at the time, was that I didn't want to having to avoid restarting Emacs because I needed to wait for a process to complete.
+My main concern at the time, was that I didn't want to having to avoid restarting Emacs because I needed to wait for a process to complete. However there is of course a lot I was missing out on by not using Emacs.
 
 ** My solution
 
 to resolving the issue of occasionally having to leave Emacs, lead me down the path of developing the package =detached=. The package allows Emacs to delegate the responsibility of creating processes to the program =dtach=. It also makes sure to write the output of a session to file.
 
-The package makes Emacs capable of attaching to these processes as well as managing them. In the package each process is called a session, and inside of Emacs that is just an object with properties, such as what command is being run, what working directory is used etc.
+The package makes Emacs capable of attaching to these processes as well as managing them. In the package each process is called a session, and inside of Emacs that is just an object with properties, such as what command is being run, what working directory is used where the output is stored etc.
 
-Today I am going to walk you through how I use the package, and how my new workflow compares to the old.
+Today I am going to walk you through how I use the package, and what advantages there are of treating processes like text.
 
 ** My new workflow
 
@@ -73,4 +73,6 @@ And there we have it, it was =flymake-collection=.
 
 ** Thanks
 
-Now I have managed to ditch my old workflow and gotten something that for me is even better, thanks to Emacs.
+For me this is another example of when bringing workflows into Emacs it often opens up new exciting possibilities.
+
+Thanks for listening.
