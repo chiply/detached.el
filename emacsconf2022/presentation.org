@@ -4,7 +4,7 @@ Hello everyone, welcome to my talk "Getting detached from Emacs".
 
 ** The problem
 
-Leaving Emacs.
+Running shell commands in sub-processes to Emacs.
 
 ** My solution
 
