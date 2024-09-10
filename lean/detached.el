@@ -42,6 +42,9 @@
       (message "Process is deleted"))
 
     (when (eq action 'created)
+      ;; TODO: In order to work properly we should monitor for the
+      ;; existence of a .log file, that indicates that the session was
+      ;; correctly launched
       (message "Process is created"))))
 
 (provide 'detached)
