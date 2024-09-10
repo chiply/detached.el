@@ -49,8 +49,24 @@ After detaching the process its possible to attach again using.
   dtach -a /tmp/guix.socket
 #+end_src
 
-*** with log
+*** with script and log
+
+With a =bash= session.
 
 #+begin_src sh
-  dtach -c /tmp/guix.socket /bin/bash -c '{ /bin/bash -c time guix pull && guix pull --news --details } 2>&1 | tee /tmp/guix.log'
+  dtach -c /tmp/bash.socket -z -r none bash -c "{ script --quiet --flush --return --command \"bash\"; } 2>&1 | tee /tmp/bash.log"
+#+end_src
+
+With a =guix= command.
+
+#+begin_src sh
+  dtach -c /tmp/guix.socket -z -r none bash -c "{ script --quiet --flush --return --command \"guix pull && guix pull --news --details\"; } 2>&1 | tee /tmp/guix.log"
+#+end_src
+
+*** with bash and log
+
+With a =guix= command.
+
+#+begin_src sh
+  dtach -c /tmp/guix.socket -z -r none bash -c "{ bash -c \"guix pull && guix pull --news --details\"; } 2>&1 | tee /tmp/guix.log"
 #+end_src
