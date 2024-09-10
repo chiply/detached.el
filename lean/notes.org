@@ -32,3 +32,25 @@ Would it be possible to come up with a solution which uses =advices= (most likel
 ** Simplify features
 
 Utilize the built-in features instead of re-inventing the wheel. When the user wants to rerun a detached command, use the same approach as previously used, e.g. =async-shell-command=. Then =detached= doesn't need to act as an interface to rerun commands which is nice, but a bit overkill.
+
+* Fundamentals
+** dtach
+*** simple
+
+Creating and attaching to a process with =dtach=.
+
+#+begin_src sh
+  dtach -c /tmp/guix.socket /bin/bash -c 'time guix pull && guix pull --news --details'
+#+end_src
+
+After detaching the process its possible to attach again using.
+
+#+begin_src sh
+  dtach -a /tmp/guix.socket
+#+end_src
+
+*** with log
+
+#+begin_src sh
+  dtach -c /tmp/guix.socket /bin/bash -c '{ /bin/bash -c time guix pull && guix pull --news --details } 2>&1 | tee /tmp/guix.log'
+#+end_src
