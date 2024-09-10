@@ -14,7 +14,10 @@
 (defmacro detached-db-test--with-temp-database (&rest body)
   "Initialize a `detached' database and evaluate BODY."
   `(let* ((temp-directory (make-temp-file "detached-db-test" t))
-		  (detached-db-file (expand-file-name "detached.db" temp-directory)))
+		  (detached-db-file (expand-file-name "detached.db" temp-directory))
+          (detached-db--schema '("id INTEGER PRIMARY KEY"
+                                 "type TEXT"
+                                 "command TEXT")))
 	 (unwind-protect
 		 (progn
 		   (detached-db-init)
@@ -45,7 +48,8 @@
    (detached-db-add-process :id 1 :type "command" :command "ls")
    (detached-db-add-process :id 2 :type "session" :command "bash")
    ;; Get processes
-   (should (equal (detached-db-get-processes) '((1 "command" "ls") (2 "session" "bash"))))))
+   (should (equal (detached-db-get-processes) '((1 "command" "ls")
+                                                (2 "session" "bash"))))))
 
 (ert-deftest detached-db-delete-process-test ()
   "Test `detached-db-delete-process'."

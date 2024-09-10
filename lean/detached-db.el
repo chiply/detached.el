@@ -19,7 +19,9 @@
 
 (defvar detached-db--schema '("id INTEGER PRIMARY KEY"
                               "type TEXT"
-                              "command TEXT")
+                              "command TEXT"
+                              "working-directory TEXT"
+                              "status TEXT")
   "The schema of the detached database.")
 
 (defvar detached-db--connection nil
@@ -33,7 +35,8 @@
       (setq detached-db--connection (sqlite-open detached-db-file))
     (setq detached-db--connection (sqlite-open detached-db-file))
     (sqlite-execute detached-db--connection
-                    (format "CREATE TABLE processes (%s);" (string-join detached-db--schema ", ")))))
+                    (format "CREATE TABLE processes (%s);"
+                            (string-join detached-db--schema ", ")))))
 
 (cl-defun detached-db-add-process (&key id type command)
   "Add a process to the detached database.
