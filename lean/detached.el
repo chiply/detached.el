@@ -53,21 +53,6 @@ Add additional advice before calling FN with ARGS."
   (let ((detached-process t))
     (apply fn args)))
 
-;;;;; Shell
-
-(defun detached-shell-command ()
-  "Start a `detached' process of type command."
-  (interactive)
-  (let* ((comint-input-sender #'detached-shell--input-sender))
-    (comint-send-input)))
-
-(defun detached-shell--input-sender (proc string)
-  "Create a `detached' process based on STRING and send to PROC."
-  (with-connection-local-variables
-   (let* ((dtach-command (concat string " --help")))
-     (setq detached-process t)
-     (comint-simple-send proc dtach-command))))
-
 ;;;;; Monitoring sessions
 
 (defun detached-watch-directory (directory)
@@ -82,7 +67,34 @@ Add additional advice before calling FN with ARGS."
                                               #'detached--watch-handler))
        detached--watched-directories))))
 
+(defun detached-toggle-async-shell-command ()
+  "Toggle `detached' integration with `async-shell-command'."
+  (if (advice-member-p #'detached-process 'async-shell-command)
+      (advice-remove 'async-shell-command #'detached-process)
+    (advice-add 'async-shell-command :around #'detached-process)))
+
+(defun detached-toggle-compile ()
+  "Toggle `detached' integration with `compile'."
+  (if (advice-member-p #'detached-process 'compile)
+      (advice-remove 'compile #'detached-process)
+    (advice-add 'compile :around #'detached-process)))
+
+;;;; Commands
+
+(defun detached-shell-command ()
+  "Start a `detached' process of type command."
+  (interactive)
+  (let* ((comint-input-sender #'detached-shell--input-sender))
+    (comint-send-input)))
+
 ;;;; Support functions
+
+(defun detached-shell--input-sender (proc string)
+  "Create a `detached' process based on STRING and send to PROC."
+  (with-connection-local-variables
+   (let* ((dtach-command (concat string " --help")))
+     (setq detached-process t)
+     (comint-simple-send proc dtach-command))))
 
 (defun detached--watch-handler (event)
   "Act on EVENT in a detached process directory."
@@ -99,12 +111,9 @@ Add additional advice before calling FN with ARGS."
 
 ;;;; Setup
 
-;;;; Async shell command
-(advice-add 'async-shell-command :around #'detached-process)
-(advice-add 'start-process-shell-command :around #'detached-start-process-shell-command)
+;;;; Advices
 
-;;;;; Compile
-(advice-add 'compile :around #'detached-process)
+(advice-add 'start-process-shell-command :around #'detached-start-process-shell-command)
 (advice-add 'start-file-process-shell-command :around #'detached-start-file-process-shell-command)
 
 (provide 'detached)
