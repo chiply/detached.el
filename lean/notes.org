@@ -37,6 +37,18 @@ Advice the functions =async-shell-command= and =start-process-shell-command=.
   (advice-add 'start-process-shell-command :around #'detached-start-process-shell-command)
 #+end_src
 
+This command can be launched directly from =async-shell-command= and it looks the same when it enters the =start-process-shell-command=.
+
+#+begin_src sh
+  dtach -c /tmp/guix.socket -z -r none bash -c "{ script --quiet --flush --return --command \"guix pull && guix pull --news --details\"; } 2>&1 | tee /tmp/guix.log"
+#+end_src
+
+The only thing that has been added are the extra escapes.
+
+#+begin_src text
+  "dtach -c /tmp/guix.socket -z -r none bash -c \"{ script --quiet --flush --return --command \\\"guix pull && guix pull --news --details\\\"; } 2>&1 | tee /tmp/guix.log\""
+#+end_src
+
 * Ideas
 
 ** Database
