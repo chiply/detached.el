@@ -3,9 +3,9 @@
 As I have used a more minimal Emacs config recently, I find myself not missing a lot of the features that =detached= provides. However to not be able to detached some commands is still a missing feature in my opinion. To me it would make sense to scale back some functionality of =detached= and instead focus on tighter integration in Emacs.
 
 * Architecture
-** Shell
-** Compile
-** Async shell command
+** TODO Shell
+** DONE Compile
+** DONE Async shell command
 
 Advice the functions =async-shell-command= and =start-process-shell-command=.
 

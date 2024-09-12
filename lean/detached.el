@@ -46,12 +46,27 @@ Modify command in ARGS before calling FN."
 (defalias 'detached-start-file-process-shell-command 'detached-start-process-shell-command
   "Advice around `start-file-process-shell-command'")
 
-(defun detached-async-shell-command (fn &rest args)
-  "Advice around `async-shell-command'.
+(defun detached-process (fn &rest args)
+  "Advice to enable `detached' process before calling FN with ARGS.
 
 Add additional advice before calling FN with ARGS."
   (let ((detached-process t))
     (apply fn args)))
+
+;;;;; Shell
+
+(defun detached-shell-command ()
+  "Start a `detached' process of type command."
+  (interactive)
+  (let* ((comint-input-sender #'detached-shell--input-sender))
+    (comint-send-input)))
+
+(defun detached-shell--input-sender (proc string)
+  "Create a `detached' process based on STRING and send to PROC."
+  (with-connection-local-variables
+   (let* ((dtach-command (concat string " --help")))
+     (setq detached-process t)
+     (comint-simple-send proc dtach-command))))
 
 ;;;;; Monitoring sessions
 
@@ -85,11 +100,11 @@ Add additional advice before calling FN with ARGS."
 ;;;; Setup
 
 ;;;; Async shell command
-(advice-add 'async-shell-command :around #'detached-async-shell-command)
+(advice-add 'async-shell-command :around #'detached-process)
 (advice-add 'start-process-shell-command :around #'detached-start-process-shell-command)
 
 ;;;;; Compile
-(advice-add 'compile :around #'detached-async-shell-command)
+(advice-add 'compile :around #'detached-process)
 (advice-add 'start-file-process-shell-command :around #'detached-start-file-process-shell-command)
 
 (provide 'detached)
