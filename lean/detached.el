@@ -15,10 +15,42 @@
   :type 'directory
   :group 'detached)
 
+(defvar detached-process nil
+  "The value is t when a detached process should be created.")
+
+(defvar-local detached-attached-process nil
+  "If non-nil contains the id of the attached process.")
+
+;;;;; Private
+
 (defvar detached--watched-directories nil
   "The file notification handle for detached process directories.")
 
 ;;;; Functions
+
+;;;; Async shell command
+
+(defun detached-start-process-shell-command (fn &rest args)
+  "Advice around `start-process-shell-command'.
+
+Modify command in ARGS before calling FN."
+  (pcase-let* ((`(,name ,buffer ,command) args)
+               (dtach-command (concat command " --help")))
+    (if (not detached-process)
+        (apply fn args)
+      (setq args `(,name ,buffer ,dtach-command))
+      (apply fn args)
+      ;; TODO: Use buffer here and set `detached-attached-process' value
+      )))
+
+(defun detached-async-shell-command (fn &rest args)
+  "Advice around `async-shell-command'.
+
+Add additional advice before calling FN with ARGS."
+  (let ((detached-process t))
+    (apply fn args)))
+
+;;;;; Monitoring sessions
 
 (defun detached-watch-directory (directory)
   "Watch the DIRECTORY where a detached processes socket is stored."
@@ -46,6 +78,12 @@
       ;; existence of a .log file, that indicates that the session was
       ;; correctly launched
       (message "Process is created"))))
+
+;;;; Setup
+
+
+(advice-add 'async-shell-command :around #'detached-async-shell-command)
+(advice-add 'start-process-shell-command :around #'detached-start-process-shell-command)
 
 (provide 'detached)
 
