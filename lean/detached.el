@@ -84,12 +84,12 @@ Add additional advice before calling FN with ARGS."
 (defun detached-shell-command ()
   "Start a `detached' process of type command."
   (interactive)
-  (let* ((comint-input-sender #'detached-shell--input-sender))
+  (let* ((comint-input-sender #'detached--shell-input-sender))
     (comint-send-input)))
 
 ;;;; Support functions
 
-(defun detached-shell--input-sender (proc string)
+(defun detached--shell-input-sender (proc string)
   "Create a `detached' process based on STRING and send to PROC."
   (with-connection-local-variables
    (let* ((dtach-command (concat string " --help")))
