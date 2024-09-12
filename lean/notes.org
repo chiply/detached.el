@@ -2,6 +2,41 @@
 
 As I have used a more minimal Emacs config recently, I find myself not missing a lot of the features that =detached= provides. However to not be able to detached some commands is still a missing feature in my opinion. To me it would make sense to scale back some functionality of =detached= and instead focus on tighter integration in Emacs.
 
+* Architecture
+** Shell
+** Compile
+** Async shell command
+
+Advice the functions =async-shell-command= and =start-process-shell-command=.
+
+#+begin_src emacs-lisp :results none
+  (defvar detached-process nil
+    "The value is t when a detached process should be created.")
+
+  (defun detached-start-process-shell-command (fn &rest args)
+    "Advice around `start-process-shell-command'.
+
+  Modify command in ARGS before calling FN."
+    (when detached-process
+      (pcase-let* ((`(,name ,buffer ,command) args)
+                   (dtach-command (concat command " --help")))
+        (setq args `(,name ,buffer ,dtach-command))
+      ;; TODO: Here is where the `detached' process should be added to
+      ;; the database and command should be replaced with
+      ))
+    (apply fn args))
+
+  (defun detached-async-shell-command (fn &rest args)
+    "Advice around `async-shell-command'.
+
+  Add additional advice before calling FN with ARGS."
+    (let ((detached-process t))
+      (apply fn args)))
+
+  (advice-add 'async-shell-command :around #'detached-async-shell-command)
+  (advice-add 'start-process-shell-command :around #'detached-start-process-shell-command)
+#+end_src
+
 * Ideas
 
 ** Database
@@ -33,6 +68,42 @@ Would it be possible to come up with a solution which uses =advices= (most likel
 
 Utilize the built-in features instead of re-inventing the wheel. When the user wants to rerun a detached command, use the same approach as previously used, e.g. =async-shell-command=. Then =detached= doesn't need to act as an interface to rerun commands which is nice, but a bit overkill.
 
+* Conclusions
+** Sessions
+
+For =sessions= to be useful it requires the usage of =script=, because without it the terminal prompt will not be logged. This causes the =.log= file to contain only concatenated outputs and no information about the user input which feels like a dealbreaker. But not only the log is affected there is no prompt in the terminal either.
+
+The =emacs-bash-completion= package seems to be clashing with =sessions= when =script= is being used. The package comunicates with the underlying bash process to get completions, this communication is hidden from the users of the shell in Emacs, but the log will capture it and log it. This is very verbose and not desireable at all.
+
+Possible mitigations could be:
+1) turn on and off =bash-completion= when entering/leaving a session
+2) make =bash-completion= use a separate process, drawback that it is not in sync with the content of the session
+3) implement filtering of logs before displaying them to the user to remove the undesireable content, the pro of this approach is that it could work for other packages whose communication to the shell will be unintentionally captured.
+
+It feels like option =1= is most desireable to start with.
+
+Another peculiar behavior is that when attached to a session one would see the input command echoed on a newline before the output is shown. But in the log it looks correct, so I guess that is fine.
+
+*** Option 1
+
+The =bash-completion= packages alters the =shell-dynamic-complete-functions= which is used to initialize the =comint-dynamic-complete-functions=. So in order to temporarily disable completion when in a detached session one could remove it from that variable.
+
+#+begin_src elisp
+  (setq-local comint-dynamic-complete-functions (remove 'bash-completion-dynamic-complete comint-dynamic-complete-functions))
+#+end_src
+
+*** Challenges
+
+**** History
+
+When attaching to a session we would need to read from a dedicated session history file, and when we detach from it we should write to it. This is in order to maintain a relevant history for the actual session.
+
+**** DONE Working directory
+
+Another obstacle to attaching/detaching from a session in a shell is that we should change the working directory when attaching in order to make sure the shell is in sync with the attached session. When we detach we need to revert back to our prior directory.
+
+This turned out to actually not be an issue, it is handled automatically.
+
 * Fundamentals
 ** dtach
 *** simple
@@ -51,7 +122,9 @@ After detaching the process its possible to attach again using.
 
 *** with script and log
 
-With a =bash= session.
+With a =bash= session. *Note*: This doesn't work great either. For example if one uses tab completion it clutters the log with garbage.
+
+If I disable the =bash-completion= package the issue is resolved. So something needs to be done about that.
 
 #+begin_src sh
   dtach -c /tmp/bash.socket -z -r none bash -c "{ script --quiet --flush --return --command \"bash\"; } 2>&1 | tee /tmp/bash.log"
@@ -64,6 +137,13 @@ With a =guix= command.
 #+end_src
 
 *** with bash and log
+
+With =bash= command. *Note*: This doesn't work as intended since the =command prompt= is not being captured, it seems =script= is required for sessions to work properly.
+
+#+begin_src sh
+  dtach -c /tmp/bash.socket -z -r none bash -c "{ bash; } 2>&1 | tee /tmp/bash.log"
+#+end_src
+
 
 With a =guix= command.
 
