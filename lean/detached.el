@@ -35,12 +35,13 @@
 
 Modify command in ARGS before calling FN."
   (pcase-let* ((`(,name ,buffer ,command) args)
+               (id (detached--create-process-id command))
                (dtach-command (concat command " --help")))
     (if (not detached-process)
         (apply fn args)
       (setq args `(,name ,buffer ,dtach-command))
       (with-current-buffer buffer
-        (setq detached-attached-process t))
+        (setq detached-attached-process id))
       (apply fn args))))
 
 (defalias 'detached-start-file-process-shell-command 'detached-start-process-shell-command
@@ -88,6 +89,11 @@ Add additional advice before calling FN with ARGS."
     (comint-send-input)))
 
 ;;;; Support functions
+
+(defun detached--create-process-id (command)
+  "Create an id for COMMAND."
+  (let ((current-time (number-to-string (time-to-seconds))))
+    (secure-hash 'md5 (concat command current-time))))
 
 (defun detached--shell-input-sender (proc string)
   "Create a `detached' process based on STRING and send to PROC."
