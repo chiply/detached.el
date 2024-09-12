@@ -28,7 +28,7 @@
 
 ;;;; Functions
 
-;;;; Async shell command
+;;;; Start processes
 
 (defun detached-start-process-shell-command (fn &rest args)
   "Advice around `start-process-shell-command'.
@@ -39,9 +39,12 @@ Modify command in ARGS before calling FN."
     (if (not detached-process)
         (apply fn args)
       (setq args `(,name ,buffer ,dtach-command))
-      (apply fn args)
-      ;; TODO: Use buffer here and set `detached-attached-process' value
-      )))
+      (with-current-buffer buffer
+        (setq detached-attached-process t))
+      (apply fn args))))
+
+(defalias 'detached-start-file-process-shell-command 'detached-start-process-shell-command
+  "Advice around `start-file-process-shell-command'")
 
 (defun detached-async-shell-command (fn &rest args)
   "Advice around `async-shell-command'.
@@ -81,9 +84,13 @@ Add additional advice before calling FN with ARGS."
 
 ;;;; Setup
 
-
+;;;; Async shell command
 (advice-add 'async-shell-command :around #'detached-async-shell-command)
 (advice-add 'start-process-shell-command :around #'detached-start-process-shell-command)
+
+;;;;; Compile
+(advice-add 'compile :around #'detached-async-shell-command)
+(advice-add 'start-file-process-shell-command :around #'detached-start-file-process-shell-command)
 
 (provide 'detached)
 
