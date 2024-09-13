@@ -36,7 +36,7 @@
 Modify command in ARGS before calling FN."
   (pcase-let* ((`(,name ,buffer ,command) args)
                (id (detached--create-process-id command))
-               (dtach-command (concat command " --help")))
+               (dtach-command (detached--get-dtach-command id command)))
     (if (not detached-process)
         (apply fn args)
       (setq args `(,name ,buffer ,dtach-command))
@@ -89,6 +89,20 @@ Add additional advice before calling FN with ARGS."
     (comint-send-input)))
 
 ;;;; Support functions
+
+(defun detached--get-dtach-command (id command)
+  "Get dtach command for ID and COMMAND."
+  ;; TODO: Make sure to wrap this in a with statement to read the right variable values
+  (let* ((detached-process-shell "bash")
+         (detached-process-socket (expand-file-name (concat id ".socket") detached-process-directory))
+         (detached-process-log (expand-file-name (concat id ".log") detached-process-directory)))
+    (unless (file-exists-p detached-process-directory)
+      (make-directory detached-process-directory t))
+    (format "dtach -c %s -z -r none %s -c \"{ script --quiet --flush --return --command \\\"%s\\\"; } 2>&1 | tee %s\""
+            detached-process-socket
+            detached-process-shell
+            command
+            detached-process-log)))
 
 (defun detached--create-process-id (command)
   "Create an id for COMMAND."
