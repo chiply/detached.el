@@ -112,8 +112,9 @@ Add additional advice before calling FN with ARGS."
 (defun detached--shell-input-sender (proc string)
   "Create a `detached' process based on STRING and send to PROC."
   (with-connection-local-variables
-   (let* ((dtach-command (concat string " --help")))
-     (setq detached-process t)
+   (let* ((id (detached--create-process-id string))
+          (dtach-command (detached--get-dtach-command id string)))
+     (setq detached-attached-process id)
      (comint-simple-send proc dtach-command))))
 
 (defun detached--watch-handler (event)
