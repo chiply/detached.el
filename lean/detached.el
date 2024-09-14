@@ -105,9 +105,21 @@ Add additional advice before calling FN with ARGS."
             detached-process-log)))
 
 (defun detached--create-process-id (command)
-  "Create an id for COMMAND."
-  (let ((current-time (number-to-string (time-to-seconds))))
-    (secure-hash 'md5 (concat command current-time))))
+  "Return id as a filename generated from COMMAND."
+  (let ((id (detached--command-to-filename command))
+        (revision 0))
+    ;; TODO: Add code to check the database for id collisions, increase the revision until there is none
+    (concat id "_" (number-to-string revision))))
+
+(defun detached--command-to-filename (command)
+  "Convert COMMAND to a string which can be used as filename."
+  ;; TODO: Add variable to control truncation of filename at specific length
+  (let ((current-time (format-time-string "%Y%m%dT%H%M%S" (current-time)))
+        (filename (downcase command)))
+    (setq filename (replace-regexp-in-string " " "_" filename))
+    (setq filename (replace-regexp-in-string "[^a-z0-9_]" "" filename))
+    (setq filename (concat filename "_" current-time))
+    filename))
 
 (defun detached--shell-input-sender (proc string)
   "Create a `detached' process based on STRING and send to PROC."
