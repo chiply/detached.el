@@ -17,12 +17,11 @@
 
 ;;;;; Private
 
-(defvar detached-db--schema '("id INTEGER PRIMARY KEY"
+(defvar detached-db--schema '("id TEXT PRIMARY KEY"
                               "type TEXT"
                               "command TEXT"
-                              "working-directory TEXT"
                               "status TEXT")
-  "The schema of the detached database.")
+  "The schema of the `detached' database.")
 
 (defvar detached-db--connection nil
   "The connection to the detached database.")
@@ -38,15 +37,16 @@
                     (format "CREATE TABLE processes (%s);"
                             (string-join detached-db--schema ", ")))))
 
-(cl-defun detached-db-add-process (&key id type command)
+(cl-defun detached-db-add-process (&key id type command (status "unknown"))
   "Add a process to the detached database.
 
 ID is the ID of the process.
 TYPE is the type of the process.
-COMMAND is the command of the process."
+COMMAND is the command of the process.
+STATUS is the state of the process."
   (sqlite-execute detached-db--connection
-                  "INSERT INTO processes (id, type, command) VALUES (?, ?, ?);"
-                  `(,id ,type ,command)))
+                  "INSERT INTO processes (id, type, command, status) VALUES (?, ?, ?, ?);"
+                  `(,id ,type ,command ,status)))
 
 (cl-defun detached-db-get-process (&key id)
   "Get the process with ID."
@@ -65,6 +65,13 @@ COMMAND is the command of the process."
   (sqlite-execute detached-db--connection
                   "DELETE FROM processes WHERE id = ?;"
                   `(,id)))
+
+(cl-defun detached-db-update-process-value (&key id key value)
+  "Update the value of KEY to VALUE for the process with ID."
+  (sqlite-execute detached-db--connection
+                  (format "UPDATE processes SET %s = ? WHERE id = ?;"
+                          key)
+                  `(,value ,id)))
 
 (provide 'detached-db)
 

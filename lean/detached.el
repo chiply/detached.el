@@ -6,6 +6,7 @@
 
 ;;;; Requirements
 
+(require 'detached-db)
 (require 'filenotify)
 
 ;;;; Variables
@@ -44,9 +45,14 @@
 Modify command in ARGS before calling FN."
   (pcase-let* ((`(,name ,buffer ,command) args)
                (id (detached--create-process-id command))
+               (detached--process-type "command")
                (dtach-command (detached--get-dtach-command id command)))
     (if (not detached-process)
         (apply fn args)
+      (detached-watch-directory detached-process-directory)
+      (detached-db-add-process :id id
+                               :type (symbol-name detached--process-type)
+                               :command command)
       (setq args `(,name ,buffer ,dtach-command))
       (with-current-buffer buffer
         (setq detached-attached-process id))
@@ -124,10 +130,11 @@ Add additional advice before calling FN with ARGS."
             detached-process-log)))
 
 (defun detached--create-process-id (command)
-  "Return id as a filename generated from COMMAND."
+  "Return a unique id as a filename generated from COMMAND."
   (let ((id (detached--command-to-filename command))
         (revision 0))
-    ;; TODO: Add code to check the database for id collisions, increase the revision until there is none
+    (while (not (= 0 (detached-db-get-process :id (concat id "_" (number-to-string revision)))))
+      (setq revision (1+ revision)))
     (concat id "_" (number-to-string revision))))
 
 (defun detached--command-to-filename (command)
@@ -148,28 +155,39 @@ Add additional advice before calling FN with ARGS."
                          ((eq detached--process-type 'session) detached-process-shell)))
           (id (detached--create-process-id command))
           (dtach-command (detached--get-dtach-command id command)))
+     (detached-watch-directory detached-process-directory)
+     (detached-db-add-process :id id
+                              :type (symbol-name detached--process-type)
+                              :command command)
      (setq detached-attached-process id)
      (comint-simple-send proc dtach-command))))
 
 (defun detached--watch-handler (event)
   "Act on EVENT in a detached process directory."
   (pcase-let* ((`(,_ ,action ,file) event))
+    
     (when (and (eq action 'deleted)
                (string= "socket" (file-name-extension file)))
-      (message "Process is deleted"))
+      (detached-db-update-process-value :id (file-name-base file)
+                                        :key "status"
+                                        :value "terminated"))
 
-    (when (eq action 'created)
-      ;; TODO: In order to work properly we should monitor for the
-      ;; existence of a .log file, that indicates that the session was
-      ;; correctly launched
-      (message "Process is created"))))
+    (when (and (eq action 'created)
+               (string= "log" (file-name-extension file)))
+      (detached-db-update-process-value :id (file-name-base file)
+                                        :key "status"
+                                        :value "running"))))
 
 ;;;; Setup
 
-;;;; Advices
+;;;;; Advices
 
 (advice-add 'start-process-shell-command :around #'detached-start-process-shell-command)
 (advice-add 'start-file-process-shell-command :around #'detached-start-file-process-shell-command)
+
+;;;;; Database
+
+(detached-db-init)
 
 (provide 'detached)
 
