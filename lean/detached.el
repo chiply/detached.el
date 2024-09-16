@@ -15,6 +15,11 @@
   :type 'directory
   :group 'detached)
 
+(defcustom detached-process-shell "bash"
+  "The shell to use for detached processes."
+  :type 'string
+  :group 'detached)
+
 (defvar detached-process nil
   "The value is t when a detached process should be created.")
 
@@ -25,6 +30,9 @@
 
 (defvar detached--watched-directories nil
   "The file notification handle for detached process directories.")
+
+(defvar detached--process-type nil
+  "Specifying the type of detached process to create.")
 
 ;;;; Functions
 
@@ -85,16 +93,27 @@ Add additional advice before calling FN with ARGS."
 (defun detached-shell-command ()
   "Start a `detached' process of type command."
   (interactive)
-  (let* ((comint-input-sender #'detached--shell-input-sender))
+  (let* ((comint-input-sender #'detached--shell-input-sender)
+         (detached--process-type 'command))
     (comint-send-input)))
+
+(defun detached-shell-session ()
+  "Start a `detached' process of type session."
+  (interactive)
+  (let* ((comint-input-sender #'detached--shell-input-sender)
+         (detached--process-type 'session))
+    (comint-send-input)))
+
+(defun detached-shell-attach-to-process ()
+  "Attach to a `detached' process."
+  (interactive))
 
 ;;;; Support functions
 
 (defun detached--get-dtach-command (id command)
   "Get dtach command for ID and COMMAND."
   ;; TODO: Make sure to wrap this in a with statement to read the right variable values
-  (let* ((detached-process-shell "bash")
-         (detached-process-socket (expand-file-name (concat id ".socket") detached-process-directory))
+  (let* ((detached-process-socket (expand-file-name (concat id ".socket") detached-process-directory))
          (detached-process-log (expand-file-name (concat id ".log") detached-process-directory)))
     (unless (file-exists-p detached-process-directory)
       (make-directory detached-process-directory t))
@@ -116,6 +135,7 @@ Add additional advice before calling FN with ARGS."
   ;; TODO: Add variable to control truncation of filename at specific length
   (let ((current-time (format-time-string "%Y%m%dT%H%M%S" (current-time)))
         (filename (downcase command)))
+    (setq filename (string-trim filename))
     (setq filename (replace-regexp-in-string " " "_" filename))
     (setq filename (replace-regexp-in-string "[^a-z0-9_]" "" filename))
     (setq filename (concat filename "_" current-time))
@@ -124,8 +144,10 @@ Add additional advice before calling FN with ARGS."
 (defun detached--shell-input-sender (proc string)
   "Create a `detached' process based on STRING and send to PROC."
   (with-connection-local-variables
-   (let* ((id (detached--create-process-id string))
-          (dtach-command (detached--get-dtach-command id string)))
+   (let* ((command (cond ((eq detached--process-type 'command) string)
+                         ((eq detached--process-type 'session) detached-process-shell)))
+          (id (detached--create-process-id command))
+          (dtach-command (detached--get-dtach-command id command)))
      (setq detached-attached-process id)
      (comint-simple-send proc dtach-command))))
 
