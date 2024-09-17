@@ -66,8 +66,9 @@ STATUS is the state of the process."
   "Get all the processes in the detached database."
   (let ((processes (sqlite-execute detached-db--connection
                                    "SELECT * FROM processes;")))
-    (thread-last processes
-                 (seq-map #'detached-db--process-to-plist))))
+    (when (listp processes)
+      (thread-last processes
+                   (seq-map #'detached-db--process-to-plist)))))
 
 (defun detached-db-delete-process (&key id)
   "Delete the process with ID."

@@ -136,7 +136,7 @@ Add additional advice before calling FN with ARGS."
   (let* ((id-prefix (detached--command-to-filename command))
          (revision 0)
          (id (concat id-prefix "_" (number-to-string revision))))
-    (while (not (numberp (detached-db-get-process :id id)))
+    (while (detached-db-get-process :id id)
       (setq revision (1+ revision))
       (setq id (concat id-prefix "_" (number-to-string revision))))
     id))
