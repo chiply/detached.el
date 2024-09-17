@@ -96,6 +96,14 @@ Add additional advice before calling FN with ARGS."
       (advice-remove 'compile #'detached-process)
     (advice-add 'compile :around #'detached-process)))
 
+;;;;; Other
+
+(defun detached-select-process ()
+  "Select a `detached' process."
+  (when-let* ((processes (seq-map (lambda (it) (plist-get it :id)) (detached-db-get-processes)))
+              (id (completing-read "Select process: " processes)))
+    (detached-db-get-process :id id)))
+
 ;;;; Commands
 
 (defun detached-shell-command ()
@@ -115,6 +123,14 @@ Add additional advice before calling FN with ARGS."
 (defun detached-shell-attach-to-process ()
   "Attach to a `detached' process."
   (interactive))
+
+(defun detached-view-process-output ()
+  "View the output of a `detached' process."
+  (interactive)
+  (when-let* ((process (detached-select-process))
+              (filename (concat (plist-get process :id) ".log")))
+    ;; TODO: Improve opening of file, add parsing etc.
+    (find-file-other-window (expand-file-name filename (plist-get process :directory)))))
 
 ;;;; Support functions
 
