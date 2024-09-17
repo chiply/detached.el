@@ -146,6 +146,16 @@ Add additional advice before calling FN with ARGS."
     ;; TODO: Improve opening of file, add parsing etc.
     (find-file-other-window (expand-file-name filename (plist-get process :directory)))))
 
+(defun detached-open-process-directory ()
+  "Open the detached process directory.
+If multiple exists in the database the user can select which one to open."
+  (interactive)
+  (when-let ((directories (detached-db-get-process-directories)))
+    (if (= (length directories) 1)
+        (find-file (car directories))
+      (when-let ((directory (completing-read "Select directory: " directories)))
+        (find-file directory)))))
+
 (defun detached-db-sync-directory (directory)
   "Sync database with DIRECTORY.
 
