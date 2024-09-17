@@ -52,7 +52,9 @@ Modify command in ARGS before calling FN."
       (detached-watch-directory detached-process-directory)
       (detached-db-add-process :id id
                                :type (symbol-name detached--process-type)
-                               :command command)
+                               :command command
+                               :directory detached-process-directory
+                               :working-directory default-directory)
       (setq args `(,name ,buffer ,dtach-command))
       (with-current-buffer buffer
         (setq detached-attached-process id))
@@ -158,7 +160,9 @@ Add additional advice before calling FN with ARGS."
      (detached-watch-directory detached-process-directory)
      (detached-db-add-process :id id
                               :type (symbol-name detached--process-type)
-                              :command command)
+                              :command command
+                              :directory detached-process-directory
+                              :working-directory default-directory)
      (setq detached-attached-process id)
      (comint-simple-send proc dtach-command))))
 
