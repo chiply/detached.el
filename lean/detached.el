@@ -171,18 +171,23 @@ Add additional advice before calling FN with ARGS."
 (defun detached--watch-handler (event)
   "Act on EVENT in a detached process directory."
   (pcase-let* ((`(,_ ,action ,file) event))
-    
+    ;; Process is terminated
     (when (and (eq action 'deleted)
                (string= "socket" (file-name-extension file)))
       (detached-db-update-process-value :id (file-name-base file)
                                         :key "status"
                                         :value "terminated"))
-
+    ;; Process is running
     (when (and (eq action 'created)
                (string= "log" (file-name-extension file)))
       (detached-db-update-process-value :id (file-name-base file)
                                         :key "status"
-                                        :value "running"))))
+                                        :value "running"))
+
+    ;; Process is deleted
+    (when (and (eq action 'deleted)
+               (string= "log" (file-name-extension file)))
+      (detached-db-delete-process :id (file-name-base file)))))
 
 ;;;; Setup
 
