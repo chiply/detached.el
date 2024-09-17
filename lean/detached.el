@@ -104,6 +104,20 @@ Add additional advice before calling FN with ARGS."
               (id (completing-read "Select process: " processes)))
     (detached-db-get-process :id id)))
 
+(defun detached-sync-local-directories ()
+  "Sync all local `detached' directories."
+  (let* ((directories (detached-db-get-process-directories)))
+    (thread-last directories
+                 (seq-remove (lambda (it) (file-remote-p it)))
+                 (seq-do #'detached-db-sync-directory))))
+
+(defun detached-monitor-local-directories ()
+  "Monitor all local `detached' directories."
+  (let* ((directories (detached-db-get-process-directories)))
+    (thread-last directories
+                 (seq-remove (lambda (it) (file-remote-p it)))
+                 (seq-do #'detached-watch-directory))))
+
 ;;;; Commands
 
 (defun detached-shell-command ()
@@ -131,6 +145,30 @@ Add additional advice before calling FN with ARGS."
               (filename (concat (plist-get process :id) ".log")))
     ;; TODO: Improve opening of file, add parsing etc.
     (find-file-other-window (expand-file-name filename (plist-get process :directory)))))
+
+(defun detached-db-sync-directory (directory)
+  "Sync database with DIRECTORY.
+
+Update all processes which resides in DIRECTORY."
+  (interactive (list
+                (completing-read "Select directory: "
+                                 (detached-db-get-process-directories))))
+  (let* ((processes (detached-db-get-processes))
+         (directory-processes
+          (seq-filter (lambda (it) (string= directory (plist-get it :directory)))
+                      processes)))
+
+    ;; Verify running processes
+    (thread-last directory-processes
+                 (seq-remove (lambda (it) (string= "terminated" (plist-get it :status))))
+                 (seq-remove (lambda (it) (file-exists-p (expand-file-name (concat (plist-get it :id) ".socket") (plist-get it :directory)))))
+                 (seq-do (lambda (it) (detached-db-update-process-value :id (plist-get it :id) :key "status" :value "terminated"))))
+
+    ;; Delete missing processes
+    (thread-last directory-processes
+                 (seq-filter (lambda (it) (string= "terminated" (plist-get it :status))))
+                 (seq-remove (lambda (it) (file-exists-p (expand-file-name (concat (plist-get it :id) ".log") (plist-get it :directory)))))
+                 (seq-do (lambda (it) (detached-db-delete-process :id (plist-get it :id)))))))
 
 ;;;; Support functions
 
