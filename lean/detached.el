@@ -133,11 +133,13 @@ Add additional advice before calling FN with ARGS."
 
 (defun detached--create-process-id (command)
   "Return a unique id as a filename generated from COMMAND."
-  (let ((id (detached--command-to-filename command))
-        (revision 0))
-    (while (not (= 0 (detached-db-get-process :id (concat id "_" (number-to-string revision)))))
-      (setq revision (1+ revision)))
-    (concat id "_" (number-to-string revision))))
+  (let* ((id-prefix (detached--command-to-filename command))
+         (revision 0)
+         (id (concat id-prefix "_" (number-to-string revision))))
+    (while (not (numberp (detached-db-get-process :id id)))
+      (setq revision (1+ revision))
+      (setq id (concat id-prefix "_" (number-to-string revision))))
+    id))
 
 (defun detached--command-to-filename (command)
   "Convert COMMAND to a string which can be used as filename."
