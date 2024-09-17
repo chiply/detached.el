@@ -83,6 +83,13 @@ STATUS is the state of the process."
                           key)
                   `(,value ,id)))
 
+(defun detached-db-get-process-directories ()
+  "Return a list of all process directories."
+  (let ((processes (detached-db-get-processes)))
+    (thread-last processes
+                 (seq-map (lambda (it) (plist-get it :directory)))
+                 (seq-uniq))))
+
 ;;;; Support functions
 
 (defun detached-db--process-to-plist (process)
