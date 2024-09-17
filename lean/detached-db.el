@@ -20,6 +20,8 @@
 (defvar detached-db--schema '("id TEXT PRIMARY KEY"
                               "type TEXT"
                               "command TEXT"
+                              "directory TEXT"
+                              "working_directory TEXT"
                               "status TEXT")
   "The schema of the `detached' database.")
 
@@ -37,28 +39,35 @@
                     (format "CREATE TABLE processes (%s);"
                             (string-join detached-db--schema ", ")))))
 
-(cl-defun detached-db-add-process (&key id type command (status "unknown"))
+(cl-defun detached-db-add-process (&key id type command directory working-directory (status "unknown"))
   "Add a process to the detached database.
 
 ID is the ID of the process.
 TYPE is the type of the process.
 COMMAND is the command of the process.
+DIRECTORY is where the process .socket and .log resides.
+WORKING-DIRECTORY is the directory where the process runs.
 STATUS is the state of the process."
   (sqlite-execute detached-db--connection
-                  "INSERT INTO processes (id, type, command, status) VALUES (?, ?, ?, ?);"
-                  `(,id ,type ,command ,status)))
+                  "INSERT INTO processes (id, type, command, directory, working_directory, status) VALUES (?, ?, ?, ?, ?, ?);"
+                  `(,id ,type ,command ,directory ,working-directory ,status)))
 
 (cl-defun detached-db-get-process (&key id)
   "Get the process with ID."
-  (sqlite-execute detached-db--connection
-                  "SELECT * FROM processes WHERE id = ?;"
-                  `(,id)))
+  (let ((process (sqlite-execute detached-db--connection
+                                 "SELECT * FROM processes WHERE id = ?;"
+                                 `(,id))))
+    (when (listp process)
+      (thread-last process
+                   (seq-map #'detached-db--process-to-plist)
+                   (car)))))
 
 (defun detached-db-get-processes ()
   "Get all the processes in the detached database."
-  ;; TODO: Add additional input to control which columns to get.
-  (sqlite-execute detached-db--connection
-                  "SELECT * FROM processes;"))
+  (let ((processes (sqlite-execute detached-db--connection
+                                   "SELECT * FROM processes;")))
+    (thread-last processes
+                 (seq-map #'detached-db--process-to-plist))))
 
 (defun detached-db-delete-process (&key id)
   "Delete the process with ID."
@@ -72,6 +81,18 @@ STATUS is the state of the process."
                   (format "UPDATE processes SET %s = ? WHERE id = ?;"
                           key)
                   `(,value ,id)))
+
+;;;; Support functions
+
+(defun detached-db--process-to-plist (process)
+  "Parse a PROCESS list into a property list."
+  (pcase-let* ((`(,id ,type ,command ,directory ,working-directory ,status) process))
+    `(:id ,id
+          :type ,type
+          :command ,command
+          :directory ,directory
+          :working-directory ,working-directory
+          :status ,status)))
 
 (provide 'detached-db)
 
