@@ -148,6 +148,30 @@ With a =guix= command.
   dtach -c /tmp/guix.socket -z -r none bash -c "{ script --quiet --flush --return --command \"guix pull && guix pull --news --details\"; } 2>&1 | tee /tmp/guix.log"
 #+end_src
 
+When using =script= an even simpler solution exists.
+
+#+begin_src sh
+  dtach -c /tmp/bash.socket -z -r none bash -c "script --quiet --flush --return --log-out /tmp/bash.log"
+#+end_src
+
+And with a =guix= command.
+
+#+begin_src sh
+  dtach -c /tmp/guix.socket -z -r none bash -c "script --quiet --flush --return --log-out /tmp/guix.log --command \"guix describe\""
+#+end_src
+
+The upside of using script is that it adds a header and a footer to the log. The footer is especially informative since it contains the exit code.
+
+#+begin_src sh
+  Script started on 2024-09-20 13:22:47+02:00 [COMMAND="guix describ" TERM="dumb" TTY="/dev/pts/1" COLUMNS="153" LINES="-1"]
+  guix: describ: command not found
+  [1;36mhint: [0mDid you mean `describe'?
+
+  Try `guix --help' for more information.
+
+  Script done on 2024-09-20 13:22:47+02:00 [COMMAND_EXIT_CODE="1"]
+#+end_src
+
 *** with bash and log
 
 With =bash= command. *Note*: This doesn't work as intended since the =command prompt= is not being captured, it seems =script= is required for sessions to work properly.
