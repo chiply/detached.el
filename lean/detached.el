@@ -24,6 +24,9 @@
 (defvar detached-process nil
   "The value is t when a detached process should be created.")
 
+(defvar detached-process-id nil
+  "The value is the id of the detached process.")
+
 (defvar-local detached-attached-process nil
   "If non-nil contains the id of the attached process.")
 
@@ -56,8 +59,8 @@ Modify command in ARGS before calling FN."
                                :directory detached-process-directory
                                :working-directory default-directory)
       (setq args `(,name ,buffer ,dtach-command))
+      (setq detached-process-id id)
       (with-current-buffer buffer
-        ;; TODO: This doesn't work as intended for `async-shell-command' but works for `compile'
         (setq detached-attached-process id)
         (detached-mode))
       (apply fn args))))
@@ -69,7 +72,8 @@ Modify command in ARGS before calling FN."
   "Advice to enable `detached' process before calling FN with ARGS.
 
 Add additional advice before calling FN with ARGS."
-  (let ((detached-process t))
+  (let ((detached-process t)
+        (detached-process-id nil))
     (apply fn args)))
 
 ;;;;; Monitoring sessions
@@ -290,6 +294,13 @@ Update all processes which resides in DIRECTORY."
 ;;;;; Database
 
 (detached-db-init)
+
+;;;;; Hooks
+
+(add-hook 'shell-command-mode-hook (defun detached-enable-hook ()
+                                     "Function to enable `detached-mode' when run as a hook."
+                                     (detached-mode)
+                                     (setq detached-attached-process detached-process-id)))
 
 (provide 'detached)
 
