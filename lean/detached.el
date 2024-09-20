@@ -186,16 +186,17 @@ Update all processes which resides in DIRECTORY."
 
 (defun detached--get-dtach-command (id command)
   "Get dtach command for ID and COMMAND."
-  ;; TODO: Make sure to wrap this in a with statement to read the right variable values
   (let* ((detached-process-socket (expand-file-name (concat id ".socket") detached-process-directory))
          (detached-process-log (expand-file-name (concat id ".log") detached-process-directory)))
     (unless (file-exists-p detached-process-directory)
       (make-directory detached-process-directory t))
-    (format "dtach -c %s -z -r none %s -c \"{ script --quiet --flush --return --command \\\"%s\\\"; } 2>&1 | tee %s\""
+    (format "dtach -c %s -z -r none %s -c \"script --quiet --flush --return --log-out %s%s\""
             detached-process-socket
             detached-process-shell
-            command
-            detached-process-log)))
+            detached-process-log
+            (if (eq 'command detached--process-type)
+                (format " --command \\\"%s\\\"" command)
+              ""))))
 
 (defun detached--create-process-id (command)
   "Return a unique id as a filename generated from COMMAND."
