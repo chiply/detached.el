@@ -45,7 +45,7 @@
 Modify command in ARGS before calling FN."
   (pcase-let* ((`(,name ,buffer ,command) args)
                (id (detached--create-process-id command))
-               (detached--process-type "command")
+               (detached--process-type 'command)
                (dtach-command (detached--get-dtach-command id command)))
     (if (not detached-process)
         (apply fn args)
@@ -57,7 +57,9 @@ Modify command in ARGS before calling FN."
                                :working-directory default-directory)
       (setq args `(,name ,buffer ,dtach-command))
       (with-current-buffer buffer
-        (setq detached-attached-process id))
+        ;; TODO: This doesn't work as intended for `async-shell-command' but works for `compile'
+        (setq detached-attached-process id)
+        (detached-mode))
       (apply fn args))))
 
 (defalias 'detached-start-file-process-shell-command 'detached-start-process-shell-command
@@ -252,6 +254,22 @@ Update all processes which resides in DIRECTORY."
     (when (and (eq action 'deleted)
                (string= "log" (file-name-extension file)))
       (detached-db-delete-process :id (file-name-base file)))))
+
+;;;; Modes
+
+;;;; Minor modes
+
+(defvar detached-mode-map
+  (let ((map (make-sparse-keymap)))
+	map)
+  "Keymap for `detached-mode'.")
+
+;;;###autoload
+(define-minor-mode detached-mode
+  "Minor mode which is enabled when the process is `detached'."
+  :lighter " Detached"
+  :keymap (let ((map (make-sparse-keymap)))
+			map))
 
 ;;;; Setup
 
