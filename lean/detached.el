@@ -148,6 +148,14 @@ Add additional advice before calling FN with ARGS."
     ;; TODO: Improve opening of file, add parsing etc.
     (find-file-other-window (expand-file-name filename (plist-get process :directory)))))
 
+(defun detached-tail-process-output ()
+  "Tail the output of a `detached' process."
+  (interactive)
+  (when-let* ((process (detached-select-process))
+              (filename (concat (plist-get process :id) ".log")))
+    (find-file-other-window (expand-file-name filename (plist-get process :directory)))
+    (auto-revert-mode)))
+
 (defun detached-open-process-directory ()
   "Open the detached process directory.
 If multiple exists in the database the user can select which one to open."
