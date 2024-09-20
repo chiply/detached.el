@@ -154,7 +154,7 @@ Add additional advice before calling FN with ARGS."
   (when-let* ((process (detached-select-process))
               (filename (concat (plist-get process :id) ".log")))
     (find-file-other-window (expand-file-name filename (plist-get process :directory)))
-    (auto-revert-mode)))
+    (auto-revert-tail-mode)))
 
 (defun detached-open-process-directory ()
   "Open the detached process directory.
