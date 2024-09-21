@@ -142,7 +142,14 @@ Add additional advice before calling FN with ARGS."
 
 (defun detached-shell-attach-to-process ()
   "Attach to a `detached' process."
-  (interactive nil 'shell-mode))
+  (interactive nil 'shell-mode)
+  (when-let* ((process (detached-select-process))
+              (socket (concat (plist-get process :id) ".socket"))
+              (command (format "dtach -a %s" (expand-file-name socket
+                                                               (plist-get process :directory)))))
+    ;; TODO: Make this more stealthy
+    (insert command)
+    (comint-send-input)))
 
 (defun detached-view-process-output ()
   "View the output of a `detached' process."
