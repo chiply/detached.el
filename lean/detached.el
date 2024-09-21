@@ -299,6 +299,7 @@ Update all processes which resides in DIRECTORY."
 
 (add-hook 'shell-command-mode-hook (defun detached-enable-hook ()
                                      "Function to enable `detached-mode' when run as a hook."
+                                     ;; TODO: Move out into its own function and re-use it
                                      (detached-mode)
                                      (setq detached-attached-process detached-process-id)))
 
