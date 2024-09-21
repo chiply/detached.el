@@ -128,21 +128,21 @@ Add additional advice before calling FN with ARGS."
 
 (defun detached-shell-command ()
   "Start a `detached' process of type command."
-  (interactive)
+  (interactive nil 'shell-mode)
   (let* ((comint-input-sender #'detached--shell-input-sender)
          (detached--process-type 'command))
     (comint-send-input)))
 
 (defun detached-shell-session ()
   "Start a `detached' process of type session."
-  (interactive)
+  (interactive nil 'shell-mode)
   (let* ((comint-input-sender #'detached--shell-input-sender)
          (detached--process-type 'session))
     (comint-send-input)))
 
 (defun detached-shell-attach-to-process ()
   "Attach to a `detached' process."
-  (interactive))
+  (interactive nil 'shell-mode))
 
 (defun detached-view-process-output ()
   "View the output of a `detached' process."
