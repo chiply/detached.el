@@ -128,7 +128,7 @@ Add additional advice before calling FN with ARGS."
 
 (defun detached-shell-command ()
   "Start a `detached' process of type command."
-  (interactive nil 'shell-mode)
+  (interactive nil 'shell-mode) ;; TODO: Byte compilation complains about this form
   (let* ((comint-input-sender #'detached--shell-input-sender)
          (detached--process-type 'command))
     (comint-send-input)))
