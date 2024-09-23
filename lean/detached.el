@@ -221,6 +221,7 @@ Update all processes which resides in DIRECTORY."
          (detached-process-log (expand-file-name (concat id ".log") detached-process-directory)))
     (unless (file-exists-p detached-process-directory)
       (make-directory detached-process-directory t))
+    ;; TODO: Split up this function so that the script part is produced by another function.
     (format "dtach -c %s -z -r none %s %s \"script --quiet --flush --return --log-out %s%s\""
             detached-process-socket
             detached-process-shell
