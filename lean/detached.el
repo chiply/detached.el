@@ -320,6 +320,17 @@ Update all processes which resides in DIRECTORY."
 (advice-add 'start-process-shell-command :around #'detached-start-process-shell-command)
 (advice-add 'start-file-process-shell-command :around #'detached-start-file-process-shell-command)
 
+;; (advice-add 'make-process :around #'detached-make-process)
+
+(defun detached-make-process (fn &rest args)
+  "TBD."
+  (let ((command (plist-get args :command)))
+    ;; TODO: Modify and update command in args before calling function
+    ;; For make-process command is not a string but a list, so here we
+    ;; would need a more complex dtach function to generate the
+    ;; updated command
+    (apply fn args)))
+
 ;;;;; Database
 
 (detached-db-init)
