@@ -147,9 +147,21 @@ Add additional advice before calling FN with ARGS."
               (socket (concat (plist-get process :id) ".socket"))
               (command (format "dtach -a %s" (expand-file-name socket
                                                                (plist-get process :directory)))))
+    (detached-mode)
+    (setq detached-attached-process (plist-get process :id))
     ;; TODO: Make this more stealthy
     (insert command)
     (comint-send-input)))
+
+(defun detached-shell-detach-process ()
+  "Detach current `detached' process."
+  (interactive nil 'shell-mode)
+  (when-let* ((is-attached detached-attached-process)
+              (shell-process (get-buffer-process (current-buffer))))
+    (comint-simple-send shell-process "\C-\\")
+    ;; Disable detached mode
+    (detached-mode -1)
+    (setq detached-attached-process nil)))
 
 (defun detached-view-process-output ()
   "View the output of a `detached' process."
@@ -252,6 +264,7 @@ Update all processes which resides in DIRECTORY."
                               :directory detached-process-directory
                               :working-directory default-directory)
      (setq detached-attached-process id)
+     (detached-mode)
      (comint-simple-send proc dtach-command))))
 
 (defun detached--watch-handler (event)
