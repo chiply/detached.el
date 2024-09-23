@@ -39,7 +39,7 @@
                     (format "CREATE TABLE processes (%s);"
                             (string-join detached-db--schema ", ")))))
 
-(cl-defun detached-db-add-process (&key id type command directory working-directory (status "unknown"))
+(cl-defun detached-db-add-process (&key id type command directory working-directory (status "initialized"))
   "Add a process to the detached database.
 
 ID is the ID of the process.
