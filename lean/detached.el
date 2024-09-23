@@ -273,9 +273,18 @@ Update all processes which resides in DIRECTORY."
     ;; Process is terminated
     (when (and (eq action 'deleted)
                (string= "socket" (file-name-extension file)))
+      ;; Update database
       (detached-db-update-process-value :id (file-name-base file)
                                         :key "status"
-                                        :value "terminated"))
+                                        :value "terminated")
+      ;; Update buffers
+      (thread-last (buffer-list)
+                   (seq-filter (lambda (buffer)
+                                 (with-current-buffer buffer detached-attached-process)))
+                   (seq-do (lambda (buffer)
+                             (with-current-buffer buffer
+                               (setq detached-attached-process nil)
+                               (detached-mode -1))))))
     ;; Process is running
     (when (and (eq action 'created)
                (string= "log" (file-name-extension file)))
