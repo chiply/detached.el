@@ -397,8 +397,23 @@ Update all processes which resides in DIRECTORY."
                                :command "bash"
                                :directory detached-process-directory
                                :working-directory default-directory)
+      (setq detached-process-id id)
+      (with-current-buffer buffer
+        (setq detached-attached-process detached-process-id))
       (setq args `(,name ,buffer "dtach" ,@dtach-command))))
   (apply fn args))
+
+(defun detached-ob-babel-sh-evaluate (fn &rest args)
+  "TBD."
+  (pcase-let* ((`(,session ,body ,params ,stdin ,cdmline) args))
+    (if-let ((id (and session
+                      (with-current-buffer session
+                        detached-attached-process))))
+        (cl-letf* (((symbol-function #'org-id-uuid) (lambda () (format "detached session: %s"id))))
+          (apply fn args))
+      (apply fn args))))
+
+(advice-add 'org-babel-sh-evaluate :around #'detached-ob-babel-sh-evaluate)
 
 (advice-add 'start-file-process :around #'detached-start-file-process)
 
@@ -416,6 +431,12 @@ Update all processes which resides in DIRECTORY."
                                      (detached-mode)
                                      (setq detached-attached-process detached-process-id)))
 
+(add-hook 'shell-mode-hook (defun detached-enable-hook ()
+                             "Function to enable `detached-mode' when run as a hook."
+                             ;; TODO: Move out into its own function and re-use it
+                             (when detached-process
+                               (detached-mode)
+                               (setq detached-attached-process detached-process-id))))
 (provide 'detached)
 
 ;;; detached.el ends here
