@@ -31,6 +31,9 @@
 (defvar detached-process-id nil
   "The value is the id of the detached process.")
 
+(defvar detached-current-process nil
+  "The value is a process if one exists in the current scope.")
+
 (defvar detached-command-transformer nil
   "Transformer function of commands.")
 
@@ -381,7 +384,10 @@ Update all processes which resides in DIRECTORY."
 
 (defun detached-start-file-process (fn &rest args)
   "TBD."
-  (when detached-process
+  ;; TODO: Something causes commands to be passed twice to the shell
+  ;; when running detached. This means twice the execution time, which
+  ;; needs to be addressed and cannot be ignored
+  (when (and detached-process (not detached-current-process))
     (pcase-let* ((`(,name ,buffer ,program ,program-args) args)
                  (id (detached--create-process-id "sh"))
                  (detached--process-type 'session)
