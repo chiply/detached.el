@@ -369,9 +369,44 @@ Update all processes which resides in DIRECTORY."
 (advice-add 'make-process :around #'detached-make-process)
 (advice-add 'dired-rsync :around #'detached-dired-rsync) ;; TODO: Move out
 
+(defun detached-org-babel-execute:shell (fn &rest args)
+  "TBD."
+  (pcase-let* ((`(,body ,params) args)
+               (detached (equal "t" (cdr (assq :detached params)))))
+    (when detached
+      (let ((detached-process t)
+            (detached-process-id nil))
+        (apply fn args)))
+    (apply fn args)))
+
+(defun detached-start-file-process (fn &rest args)
+  "TBD."
+  (when detached-process
+    (pcase-let* ((`(,name ,buffer ,program ,program-args) args)
+                 (id (detached--create-process-id "sh"))
+                 (detached--process-type 'session)
+                 (dtach-command
+                  `("-c"
+                    ,(expand-file-name (concat id ".socket") detached-process-directory)
+                    "-z" "-r" "none" "bash" "-c"
+                    ,(format "script --quiet --flush --return --log-out %s"
+                             (expand-file-name (concat id ".log") detached-process-directory)))))
+      (detached-watch-directory detached-process-directory)
+      (detached-db-add-process :id id
+                               :type (symbol-name detached--process-type)
+                               :command "bash"
+                               :directory detached-process-directory
+                               :working-directory default-directory)
+      (setq args `(,name ,buffer "dtach" ,@dtach-command))))
+  (apply fn args))
+
+(advice-add 'start-file-process :around #'detached-start-file-process)
+
 ;;;;; Database
 
 (detached-db-init)
+
+(advice-add 'org-babel-execute:shell :around #'detached-org-babel-execute:shell)
 
 ;;;;; Hooks
 
