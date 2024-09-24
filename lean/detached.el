@@ -409,7 +409,8 @@ Update all processes which resides in DIRECTORY."
     (if-let ((id (and session
                       (with-current-buffer session
                         detached-attached-process))))
-        (cl-letf* (((symbol-function #'org-id-uuid) (lambda () (format "detached session: %s"id))))
+        (cl-letf* ((uuid (org-id-uuid))
+                   ((symbol-function #'org-id-uuid) (lambda () (format "%s:%s"id uuid))))
           (apply fn args))
       (apply fn args))))
 
