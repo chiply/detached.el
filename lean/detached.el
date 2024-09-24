@@ -376,26 +376,30 @@ Update all processes which resides in DIRECTORY."
   "TBD."
   (pcase-let* ((`(,body ,params) args)
                (detached (equal "t" (cdr (assq :detached params)))))
-    (when detached
-      (let ((detached-process t)
-            (detached-process-id nil))
-        (apply fn args)))
-    (apply fn args)))
+    (if detached
+        (let ((detached-process t)
+              (detached-process-id nil))
+          (apply fn args))
+      (apply fn args))))
 
 (defun detached-start-file-process (fn &rest args)
   "TBD."
-  ;; TODO: Something causes commands to be passed twice to the shell
-  ;; when running detached. This means twice the execution time, which
-  ;; needs to be addressed and cannot be ignored
   (when (and detached-process (not detached-current-process))
     (pcase-let* ((`(,name ,buffer ,program ,program-args) args)
                  (id (detached--create-process-id "sh"))
                  (detached--process-type 'session)
+                 ;; TODO: Consider using the command without script here. It works better for the purpose
                  (dtach-command
                   `("-c"
                     ,(expand-file-name (concat id ".socket") detached-process-directory)
                     "-z" "-r" "none" "bash" "-c"
                     ,(format "script --quiet --flush --return --log-out %s"
+                             (expand-file-name (concat id ".log") detached-process-directory))))
+                 (dtach-command
+                  `("-c"
+                    ,(expand-file-name (concat id ".socket") detached-process-directory)
+                    "-z" "-r" "none" "bash" "-c"
+                    ,(format "{ bash -i; } 2>&1 | tee %s"
                              (expand-file-name (concat id ".log") detached-process-directory)))))
       (detached-watch-directory detached-process-directory)
       (detached-db-add-process :id id
@@ -421,14 +425,20 @@ Update all processes which resides in DIRECTORY."
       (apply fn args))))
 
 (advice-add 'org-babel-sh-evaluate :around #'detached-ob-babel-sh-evaluate)
-
 (advice-add 'start-file-process :around #'detached-start-file-process)
+(advice-add 'org-babel-execute:shell :around #'detached-org-babel-execute:shell)
+
+;; Example of what to parse to extract results
+;; (let ((identifier "sh_20240924T212315_0:39c501a7-309b-4998-ba89-0a734bb7dfdd")
+;;       (regexp-start (rx "org_babel_sh_prompt> ob_comint_async_shell_start_"
+;;                         "sh_20240924T212315_0:39c501a7-309b-4998-ba89-0a734bb7dfdd" "\n" "org_babel_sh_prompt> "))
+;;       (regexp-end (rx "\n" "org_babel_sh_prompt> ob_comint_async_shell_end_"
+;;                       "sh_20240924T212315_0:39c501a7-309b-4998-ba89-0a734bb7dfdd")))
+;;   (find-file-other-window "/tmp/detached/sh_20240924T212315_0.log"))
 
 ;;;;; Database
 
 (detached-db-init)
-
-(advice-add 'org-babel-execute:shell :around #'detached-org-babel-execute:shell)
 
 ;;;;; Hooks
 
