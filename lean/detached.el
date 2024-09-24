@@ -11,6 +11,8 @@
 
 ;;;; Variables
 
+;;;;; Custom
+
 (defcustom detached-process-directory (expand-file-name "detached" temporary-file-directory)
   "The directory where detached processes are stored."
   :type 'directory
@@ -21,11 +23,16 @@
   :type 'string
   :group 'detached)
 
+;;;;; Public
+
 (defvar detached-process nil
   "The value is t when a detached process should be created.")
 
 (defvar detached-process-id nil
   "The value is the id of the detached process.")
+
+(defvar detached-command-transformer nil
+  "Transformer function of commands.")
 
 (defvar-local detached-attached-process nil
   "If non-nil contains the id of the attached process.")
@@ -68,12 +75,44 @@ Modify command in ARGS before calling FN."
 (defalias 'detached-start-file-process-shell-command 'detached-start-process-shell-command
   "Advice around `start-file-process-shell-command'")
 
+(defun detached-make-process (fn &rest args)
+  "Advice to modify ARGS before calling FN if `detached'."
+  ;; TODO: Make dtach command solution more generic to avoid code duplication here
+  (when (and detached-process detached-command-transformer)
+    (let* ((command (funcall detached-command-transformer (plist-get args :command)))
+           (id (detached--create-process-id command))
+           (dtach-command
+            `("dtach" "-c"
+              ,(expand-file-name (concat id ".socket") detached-process-directory)
+              "-z" "-r" "none" "bash" "-c"
+              ,(format "script --quiet --flush --return --log-out %s%s"
+                       (expand-file-name (concat id ".log") detached-process-directory)
+                       (format " --command \"%s\"" command)))))
+      (detached-watch-directory detached-process-directory)
+      (detached-db-add-process :id id
+                               :type (symbol-name detached--process-type)
+                               :command command
+                               :directory detached-process-directory
+                               :working-directory default-directory)
+      (setq args (plist-put args :command dtach-command))))
+  (apply fn args))
+
+;;;;; Advice functions
+
 (defun detached-process (fn &rest args)
   "Advice to enable `detached' process before calling FN with ARGS.
 
 Add additional advice before calling FN with ARGS."
   (let ((detached-process t)
         (detached-process-id nil))
+    (apply fn args)))
+
+(defun detached-dired-rsync (fn &rest args)
+  "Advice to enable `detached' process before calling FN with ARGS."
+  ;; TODO: Move out from package and into config and README
+  (let ((detached-process t)
+        (detached-process-id nil)
+        (detached-command-transformer #'detached-make-process-command-transformer))
     (apply fn args)))
 
 ;;;;; Monitoring sessions
@@ -123,6 +162,11 @@ Add additional advice before calling FN with ARGS."
     (thread-last directories
                  (seq-remove (lambda (it) (file-remote-p it)))
                  (seq-do #'detached-watch-directory))))
+
+(defun detached-make-process-command-transformer (command)
+  "Transform COMMAND list into a `detached' compatible command."
+  (pcase-let ((`(,_shell-file-name ,_shell-command-switch ,command) command))
+    command))
 
 ;;;; Commands
 
@@ -322,16 +366,8 @@ Update all processes which resides in DIRECTORY."
 (advice-add 'start-process-shell-command :around #'detached-start-process-shell-command)
 (advice-add 'start-file-process-shell-command :around #'detached-start-file-process-shell-command)
 
-;; (advice-add 'make-process :around #'detached-make-process)
-
-(defun detached-make-process (fn &rest args)
-  "TBD."
-  (let ((command (plist-get args :command)))
-    ;; TODO: Modify and update command in args before calling function
-    ;; For make-process command is not a string but a list, so here we
-    ;; would need a more complex dtach function to generate the
-    ;; updated command
-    (apply fn args)))
+(advice-add 'make-process :around #'detached-make-process)
+(advice-add 'dired-rsync :around #'detached-dired-rsync) ;; TODO: Move out
 
 ;;;;; Database
 
