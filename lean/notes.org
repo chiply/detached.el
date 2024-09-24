@@ -181,6 +181,17 @@ Using =make-process= to run a =dtach= command.
                            "script --quiet --flush --return --log-out /tmp/guix.log --command \"guix describe\""))
 #+end_src
 
+Test out =detached-make-process=
+
+#+begin_src emacs-lisp
+  (let ((detached-process t)
+        (detached-process-id nil)
+        (detached-command-transformer #'car))
+    (make-process :name "guix"
+                  :buffer "guix-describe"
+                  :command '("guix describe")))
+#+end_src
+
 *** with bash and log
 
 With =bash= command. *Note*: This doesn't work as intended since the =command prompt= is not being captured, it seems =script= is required for sessions to work properly.
