@@ -172,6 +172,15 @@ The upside of using script is that it adds a header and a footer to the log. The
   Script done on 2024-09-20 13:22:47+02:00 [COMMAND_EXIT_CODE="1"]
 #+end_src
 
+Using =make-process= to run a =dtach= command.
+
+#+begin_src emacs-lisp
+  (make-process :name "dtach"
+                :buffer "dtach-test"
+                :command '("dtach" "-c" "/tmp/guix.socket" "-z" "-r" "none" "bash" "-c"
+                           "script --quiet --flush --return --log-out /tmp/guix.log --command \"guix describe\""))
+#+end_src
+
 *** with bash and log
 
 With =bash= command. *Note*: This doesn't work as intended since the =command prompt= is not being captured, it seems =script= is required for sessions to work properly.
