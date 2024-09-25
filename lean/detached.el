@@ -400,12 +400,28 @@ Update all processes which resides in DIRECTORY."
         ;; Create
         (let* ((id (detached--create-process-id "sh"))
                (detached--process-type 'session)
+               ;; For org-babel-sh
                (dtach-command
                 `("-c"
                   ,(expand-file-name (concat id ".socket") detached-process-directory)
                   "-z" "-r" "none" "bash" "-c"
                   ,(format "{ bash -i; } 2>&1 | tee %s"
-                           (expand-file-name (concat id ".log") detached-process-directory)))))
+                           (expand-file-name (concat id ".log") detached-process-directory))))
+               ;; For run-python with simple setup
+               (dtach-command
+                `("-c"
+                  ,(expand-file-name (concat id ".socket") detached-process-directory)
+                  "-z" "-r" "none" "bash" "-c"
+                  ,(format "{ python3 -i; } 2>&1 | tee %s"
+                           (expand-file-name (concat id ".log") detached-process-directory))))
+               ;; For run-python with script, this seems to work better, even though the logs will get noisy
+               (dtach-command
+                `("-c"
+                  ,(expand-file-name (concat id ".socket") detached-process-directory)
+                  "-z" "-r" "none" "bash" "-c"
+                  ,(format "script --quiet --flush --return --log-out %s%s"
+                           (expand-file-name (concat id ".log") detached-process-directory)
+                           (format " --command \"%s\"" "python3 -i")))))
           (unless (file-exists-p detached-process-directory)
             (make-directory detached-process-directory t))
           (detached-watch-directory detached-process-directory)
@@ -429,6 +445,14 @@ Update all processes which resides in DIRECTORY."
     (cl-letf* (((symbol-function #'org-babel-comint-wait-for-output) #'ignore))
       (org-babel-initiate-session))))
 
+(defun detached-run-python-attach ()
+  "TBD."
+  (interactive)
+  (let ((detached-process t)
+        (detached-process-mode 'attach)
+        (detached-current-process (detached-select-process)))
+    (run-python "python3 -i" nil t)))
+
 (defun detached-ob-babel-sh-evaluate (fn &rest args)
   "TBD."
   (pcase-let* ((`(,session ,body ,params ,stdin ,cdmline) args))
@@ -439,6 +463,8 @@ Update all processes which resides in DIRECTORY."
                    ((symbol-function #'org-id-uuid) (lambda () (format "%s:%s"id uuid))))
           (apply fn args))
       (apply fn args))))
+
+(advice-add 'run-python :around #'detached-process)
 
 (advice-add 'org-babel-sh-evaluate :around #'detached-ob-babel-sh-evaluate)
 (advice-add 'start-file-process :around #'detached-start-file-process)
