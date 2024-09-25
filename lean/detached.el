@@ -28,6 +28,9 @@
 (defvar detached-process nil
   "The value is t when a detached process should be created.")
 
+(defvar detached-process-mode nil
+  "The value describes the mode which is either attach or create.")
+
 (defvar detached-process-id nil
   "The value is the id of the detached process.")
 
@@ -378,40 +381,53 @@ Update all processes which resides in DIRECTORY."
                (detached (equal "t" (cdr (assq :detached params)))))
     (if detached
         (let ((detached-process t)
-              (detached-process-id nil))
+              (detached-process-id nil)
+              (detached-process-mode 'create))
           (apply fn args))
       (apply fn args))))
 
 (defun detached-start-file-process (fn &rest args)
   "TBD."
-  (when (and detached-process (not detached-current-process))
-    (pcase-let* ((`(,name ,buffer ,program ,program-args) args)
-                 (id (detached--create-process-id "sh"))
-                 (detached--process-type 'session)
-                 ;; TODO: Consider using the command without script here. It works better for the purpose
+  (when detached-process
+    (pcase-let* ((`(,name ,buffer ,program ,program-args) args))
+      (if (eq 'attach detached-process-mode)
+          ;; Attach
+          (let* ((id (plist-get detached-current-process :id))
                  (dtach-command
-                  `("-c"
-                    ,(expand-file-name (concat id ".socket") detached-process-directory)
-                    "-z" "-r" "none" "bash" "-c"
-                    ,(format "script --quiet --flush --return --log-out %s"
-                             (expand-file-name (concat id ".log") detached-process-directory))))
-                 (dtach-command
-                  `("-c"
-                    ,(expand-file-name (concat id ".socket") detached-process-directory)
-                    "-z" "-r" "none" "bash" "-c"
-                    ,(format "{ bash -i; } 2>&1 | tee %s"
-                             (expand-file-name (concat id ".log") detached-process-directory)))))
-      (detached-watch-directory detached-process-directory)
-      (detached-db-add-process :id id
-                               :type (symbol-name detached--process-type)
-                               :command "bash"
-                               :directory detached-process-directory
-                               :working-directory default-directory)
-      (setq detached-process-id id)
-      (with-current-buffer buffer
-        (setq detached-attached-process detached-process-id))
-      (setq args `(,name ,buffer "dtach" ,@dtach-command))))
+                  `("-a"
+                    ,(expand-file-name (concat id ".socket") detached-process-directory))))
+            (setq args `(,name ,buffer "dtach" ,@dtach-command)))
+        ;; Create
+        (let* ((id (detached--create-process-id "sh"))
+               (detached--process-type 'session)
+               (dtach-command
+                `("-c"
+                  ,(expand-file-name (concat id ".socket") detached-process-directory)
+                  "-z" "-r" "none" "bash" "-c"
+                  ,(format "{ bash -i; } 2>&1 | tee %s"
+                           (expand-file-name (concat id ".log") detached-process-directory)))))
+          (unless (file-exists-p detached-process-directory)
+            (make-directory detached-process-directory t))
+          (detached-watch-directory detached-process-directory)
+          (detached-db-add-process :id id
+                                   :type (symbol-name detached--process-type)
+                                   :command "bash"
+                                   :directory detached-process-directory
+                                   :working-directory default-directory)
+          (setq detached-process-id id)
+          (with-current-buffer buffer
+            (setq detached-attached-process detached-process-id))
+          (setq args `(,name ,buffer "dtach" ,@dtach-command))))))
   (apply fn args))
+
+(defun detached-ob-babel-attach ()
+  "TBD."
+  (interactive)
+  (let ((detached-process t)
+        (detached-process-mode 'attach)
+        (detached-current-process (detached-select-process)))
+    (cl-letf* (((symbol-function #'org-babel-comint-wait-for-output) #'ignore))
+      (org-babel-initiate-session))))
 
 (defun detached-ob-babel-sh-evaluate (fn &rest args)
   "TBD."
