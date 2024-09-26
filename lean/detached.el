@@ -40,6 +40,9 @@
 (defvar detached-command-transformer nil
   "Transformer function of commands.")
 
+(defvar detached-context nil
+  "The value defines the context which uses `detached'.")
+
 (defvar-local detached-attached-process nil
   "If non-nil contains the id of the attached process.")
 
@@ -58,7 +61,9 @@
 (defun detached-start-process-shell-command (fn &rest args)
   "Advice around `start-process-shell-command'.
 
-Modify command in ARGS before calling FN."
+The function will either create or attach to a detached process.  The
+advice will alter the command accordingly before calling FN with
+ARGS."
   (pcase-let* ((`(,name ,buffer ,command) args)
                (id (detached--create-process-id command))
                (detached--process-type 'command)
@@ -79,10 +84,18 @@ Modify command in ARGS before calling FN."
       (apply fn args))))
 
 (defalias 'detached-start-file-process-shell-command 'detached-start-process-shell-command
-  "Advice around `start-file-process-shell-command'")
+  "Advice around `start-file-process-shell-command'.
+
+The function will either create or attach to a detached process.  The
+advice will alter the command accordingly before calling FN with
+ARGS.")
 
 (defun detached-make-process (fn &rest args)
-  "Advice to modify ARGS before calling FN if `detached'."
+  "Advice around `make-process'.
+
+The function will either create or attach to a detached process.  The
+advice will alter the command accordingly before calling FN with
+ARGS."
   ;; TODO: Make dtach command solution more generic to avoid code duplication here
   (when (and detached-process detached-command-transformer)
     (let* ((command (funcall detached-command-transformer (plist-get args :command)))
@@ -103,23 +116,114 @@ Modify command in ARGS before calling FN."
       (setq args (plist-put args :command dtach-command))))
   (apply fn args))
 
+(defun detached-start-file-process (fn &rest args)
+  "Advice around `start-file-process'.
+
+The function will either create or attach to a detached process.  The
+advice will alter the command accordingly before calling FN with
+ARGS."
+  (when detached-process
+    (pcase-let* ((`(,name ,buffer ,program ,program-args) args))
+      (if (eq 'attach detached-process-mode)
+          ;; Attach
+          (let* ((id (plist-get detached-current-process :id))
+                 (dtach-command
+                  `("-a"
+                    ,(expand-file-name (concat id ".socket") detached-process-directory))))
+            (setq args `(,name ,buffer "dtach" ,@dtach-command)))
+        ;; Create
+        (let* ((id (detached--create-process-id "sh"))
+               (detached--process-type 'session)
+               ;; For run-python with simple setup
+               (dtach-command
+                `("-c"
+                  ,(expand-file-name (concat id ".socket") detached-process-directory)
+                  "-z" "-r" "none" "bash" "-c"
+                  ,(format "{ python3 -i; } 2>&1 | tee %s"
+                           (expand-file-name (concat id ".log") detached-process-directory))))
+               ;; For run-python with script, this seems to work better, even though the logs will get noisy
+               (dtach-command
+                `("-c"
+                  ,(expand-file-name (concat id ".socket") detached-process-directory)
+                  "-z" "-r" "none" "bash" "-c"
+                  ,(format "script --quiet --flush --return --log-out %s%s"
+                           (expand-file-name (concat id ".log") detached-process-directory)
+                           (format " --command \"%s\"" "python3 -i"))))
+               ;; For org-babel-sh
+               (dtach-command
+                `("-c"
+                  ,(expand-file-name (concat id ".socket") detached-process-directory)
+                  "-z" "-r" "none" "bash" "-c"
+                  ,(format "{ bash -i; } 2>&1 | tee %s"
+                           (expand-file-name (concat id ".log") detached-process-directory)))))
+          (unless (file-exists-p detached-process-directory)
+            (make-directory detached-process-directory t))
+          (detached-watch-directory detached-process-directory)
+          (detached-db-add-process :id id
+                                   :type (symbol-name detached--process-type)
+                                   :command "bash"
+                                   :directory detached-process-directory
+                                   :working-directory default-directory)
+          (setq detached-process-id id)
+          (with-current-buffer buffer
+            (setq detached-attached-process detached-process-id))
+          (setq args `(,name ,buffer "dtach" ,@dtach-command))))))
+  (apply fn args))
+
 ;;;;; Advice functions
 
-(defun detached-process (fn &rest args)
-  "Advice to enable `detached' process before calling FN with ARGS.
-
-Add additional advice before calling FN with ARGS."
+(defun detached-compile (fn &rest args)
+  "Advice to enable `detached' process before calling FN with ARGS."
   (let ((detached-process t)
-        (detached-process-id nil))
+        (detached-process-id nil)
+        (detached-context 'compile))
     (apply fn args)))
+
+(defun detached-async-shell-command (fn &rest args)
+  "Advice to enable `detached' process before calling FN with ARGS."
+  (let ((detached-process t)
+        (detached-process-id nil)
+        (detached-context 'async-shell-command))
+    (apply fn args)))
+
+(defun detached-run-python (fn &rest args)
+  "Advice to enable `detached' process before calling FN with ARGS."
+  (let ((detached-process t)
+        (detached-process-id nil)
+        (detached-context 'run-python))
+    (apply fn args)))
+
+(defun detached-org-babel-sh (fn &rest args)
+  "Advice to enable `detached' process before calling FN with ARGS."
+  (pcase-let* ((`(,body ,params) args)
+               (detached (equal "t" (cdr (assq :detached params)))))
+    (if detached
+        (let ((detached-process t)
+              (detached-process-id nil)
+              (detached-process-mode 'create)
+              (detached-context 'org-babel-sh))
+          (apply fn args))
+      (apply fn args))))
 
 (defun detached-dired-rsync (fn &rest args)
   "Advice to enable `detached' process before calling FN with ARGS."
   ;; TODO: Move out from package and into config and README
   (let ((detached-process t)
         (detached-process-id nil)
+        (detached-context 'dired-rsync)
         (detached-command-transformer #'detached-make-process-command-transformer))
     (apply fn args)))
+
+(defun detached-org-babel-sh-id (fn &rest args)
+  "Advice to alter the uuid to use before calling FN with ARGS."
+  (pcase-let* ((`(,session ,body ,params ,stdin ,cdmline) args))
+    (if-let ((id (and session
+                      (with-current-buffer session
+                        detached-attached-process))))
+        (cl-letf* ((uuid (org-id-uuid))
+                   ((symbol-function #'org-id-uuid) (lambda () (format "%s:%s"id uuid))))
+          (apply fn args))
+      (apply fn args))))
 
 ;;;;; Monitoring sessions
 
@@ -134,18 +238,6 @@ Add additional advice before calling FN with ARGS."
                                               '(change)
                                               #'detached--watch-handler))
        detached--watched-directories))))
-
-(defun detached-toggle-async-shell-command ()
-  "Toggle `detached' integration with `async-shell-command'."
-  (if (advice-member-p #'detached-process 'async-shell-command)
-      (advice-remove 'async-shell-command #'detached-process)
-    (advice-add 'async-shell-command :around #'detached-process)))
-
-(defun detached-toggle-compile ()
-  "Toggle `detached' integration with `compile'."
-  (if (advice-member-p #'detached-process 'compile)
-      (advice-remove 'compile #'detached-process)
-    (advice-add 'compile :around #'detached-process)))
 
 ;;;;; Other
 
@@ -175,6 +267,23 @@ Add additional advice before calling FN with ARGS."
     command))
 
 ;;;; Commands
+
+(defun detached-org-babel-sh-attach ()
+  "Attach to a `detached' org-babel-sh process."
+  (interactive)
+  (let ((detached-process t)
+        (detached-process-mode 'attach)
+        (detached-current-process (detached-select-process)))
+    (cl-letf* (((symbol-function #'org-babel-comint-wait-for-output) #'ignore))
+      (org-babel-initiate-session))))
+
+(defun detached-run-python-attach ()
+  "Attach to a `detached' python process."
+  (interactive)
+  (let ((detached-process t)
+        (detached-process-mode 'attach)
+        (detached-current-process (detached-select-process)))
+    (call-interactively #'run-python)))
 
 (defun detached-shell-command ()
   "Start a `detached' process of type command."
@@ -369,118 +478,7 @@ Update all processes which resides in DIRECTORY."
 
 ;;;;; Advices
 
-(advice-add 'start-process-shell-command :around #'detached-start-process-shell-command)
-(advice-add 'start-file-process-shell-command :around #'detached-start-file-process-shell-command)
-
-(advice-add 'make-process :around #'detached-make-process)
-(advice-add 'dired-rsync :around #'detached-dired-rsync) ;; TODO: Move out
-
-(defun detached-org-babel-execute:shell (fn &rest args)
-  "TBD."
-  (pcase-let* ((`(,body ,params) args)
-               (detached (equal "t" (cdr (assq :detached params)))))
-    (if detached
-        (let ((detached-process t)
-              (detached-process-id nil)
-              (detached-process-mode 'create))
-          (apply fn args))
-      (apply fn args))))
-
-(defun detached-start-file-process (fn &rest args)
-  "TBD."
-  (when detached-process
-    (pcase-let* ((`(,name ,buffer ,program ,program-args) args))
-      (if (eq 'attach detached-process-mode)
-          ;; Attach
-          (let* ((id (plist-get detached-current-process :id))
-                 (dtach-command
-                  `("-a"
-                    ,(expand-file-name (concat id ".socket") detached-process-directory))))
-            (setq args `(,name ,buffer "dtach" ,@dtach-command)))
-        ;; Create
-        (let* ((id (detached--create-process-id "sh"))
-               (detached--process-type 'session)
-               ;; For org-babel-sh
-               (dtach-command
-                `("-c"
-                  ,(expand-file-name (concat id ".socket") detached-process-directory)
-                  "-z" "-r" "none" "bash" "-c"
-                  ,(format "{ bash -i; } 2>&1 | tee %s"
-                           (expand-file-name (concat id ".log") detached-process-directory))))
-               ;; For run-python with simple setup
-               (dtach-command
-                `("-c"
-                  ,(expand-file-name (concat id ".socket") detached-process-directory)
-                  "-z" "-r" "none" "bash" "-c"
-                  ,(format "{ python3 -i; } 2>&1 | tee %s"
-                           (expand-file-name (concat id ".log") detached-process-directory))))
-               ;; For run-python with script, this seems to work better, even though the logs will get noisy
-               (dtach-command
-                `("-c"
-                  ,(expand-file-name (concat id ".socket") detached-process-directory)
-                  "-z" "-r" "none" "bash" "-c"
-                  ,(format "script --quiet --flush --return --log-out %s%s"
-                           (expand-file-name (concat id ".log") detached-process-directory)
-                           (format " --command \"%s\"" "python3 -i")))))
-          (unless (file-exists-p detached-process-directory)
-            (make-directory detached-process-directory t))
-          (detached-watch-directory detached-process-directory)
-          (detached-db-add-process :id id
-                                   :type (symbol-name detached--process-type)
-                                   :command "bash"
-                                   :directory detached-process-directory
-                                   :working-directory default-directory)
-          (setq detached-process-id id)
-          (with-current-buffer buffer
-            (setq detached-attached-process detached-process-id))
-          (setq args `(,name ,buffer "dtach" ,@dtach-command))))))
-  (apply fn args))
-
-(defun detached-ob-babel-attach ()
-  "TBD."
-  (interactive)
-  (let ((detached-process t)
-        (detached-process-mode 'attach)
-        (detached-current-process (detached-select-process)))
-    (cl-letf* (((symbol-function #'org-babel-comint-wait-for-output) #'ignore))
-      (org-babel-initiate-session))))
-
-(defun detached-run-python-attach ()
-  "TBD."
-  (interactive)
-  (let ((detached-process t)
-        (detached-process-mode 'attach)
-        (detached-current-process (detached-select-process)))
-    (run-python "python3 -i" nil t)))
-
-(defun detached-ob-babel-sh-evaluate (fn &rest args)
-  "TBD."
-  (pcase-let* ((`(,session ,body ,params ,stdin ,cdmline) args))
-    (if-let ((id (and session
-                      (with-current-buffer session
-                        detached-attached-process))))
-        (cl-letf* ((uuid (org-id-uuid))
-                   ((symbol-function #'org-id-uuid) (lambda () (format "%s:%s"id uuid))))
-          (apply fn args))
-      (apply fn args))))
-
-(advice-add 'run-python :around #'detached-process)
-
-(advice-add 'org-babel-sh-evaluate :around #'detached-ob-babel-sh-evaluate)
-(advice-add 'start-file-process :around #'detached-start-file-process)
-(advice-add 'org-babel-execute:shell :around #'detached-org-babel-execute:shell)
-
-;; Example of what to parse to extract results
-;; (let ((identifier "sh_20240924T212315_0:39c501a7-309b-4998-ba89-0a734bb7dfdd")
-;;       (regexp-start (rx "org_babel_sh_prompt> ob_comint_async_shell_start_"
-;;                         "sh_20240924T212315_0:39c501a7-309b-4998-ba89-0a734bb7dfdd" "\n" "org_babel_sh_prompt> "))
-;;       (regexp-end (rx "\n" "org_babel_sh_prompt> ob_comint_async_shell_end_"
-;;                       "sh_20240924T212315_0:39c501a7-309b-4998-ba89-0a734bb7dfdd")))
-;;   (find-file-other-window "/tmp/detached/sh_20240924T212315_0.log"))
-
 ;;;;; Database
-
-(detached-db-init)
 
 ;;;;; Hooks
 
@@ -496,6 +494,37 @@ Update all processes which resides in DIRECTORY."
                              (when detached-process
                                (detached-mode)
                                (setq detached-attached-process detached-process-id))))
+
+(defun detached-setup ()
+  "Setup integration of `detached'."
+  ;; Initialize the database
+  (detached-db-init)
+
+  ;; Hooks
+  
+  ;; Integrate with high-level contexts
+  (advice-add 'async-shell-command :around #'detached-async-shell-command)
+  (advice-add 'compile :around #'detached-compile)
+  (advice-add 'run-python :around #'detached-run-python)
+  (advice-add 'org-babel-execute:shell :around #'detached-org-babel-sh)
+
+  ;; Integrate with low-level functions that create processes
+  (advice-add 'start-file-process :around #'detached-start-file-process)
+  (advice-add 'start-process-shell-command :around #'detached-start-process-shell-command)
+  (advice-add 'start-file-process-shell-command :around #'detached-start-file-process-shell-command)
+  (advice-add 'make-process :around #'detached-make-process)
+
+  ;; Integrate with other necessary functions
+  (advice-add 'org-babel-sh-evaluate :around #'detached-org-babel-sh-id)
+
+  ;; Integrate with 3rd party packages
+  ;; TODO: Move out from core
+  (advice-add 'dired-rsync :around #'detached-dired-rsync)
+  )
+
+;; TODO: It works to store the full path
+;; (file-remote-p "/ssh:niklas@raspberrypi:" 'host nil)
+
 (provide 'detached)
 
 ;;; detached.el ends here
