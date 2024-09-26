@@ -25,8 +25,11 @@
 
 ;;;;; Public
 
-(defvar detached-process nil
+(defvar detached-process nil ;; TODO: Deprecate
   "The value is t when a detached process should be created.")
+
+(defvar detached-enabled nil
+  "The value is t when a `detached' process should be used.")
 
 (defvar detached-process-mode nil
   "The value describes the mode which is either attach or create.")
@@ -42,6 +45,16 @@
 
 (defvar detached-context nil
   "The value defines the context which uses `detached'.")
+
+(defvar detached-log-type nil
+  "The type of log to record of the `detached' process.  Values are
+  either terminal or text.")
+
+(defvar detached-process-type nil
+  "The value is the type of `detached' process.")
+
+(defvar detached-dtach-type nil
+  "The value is the type used when creating the dtach process.")
 
 (defvar-local detached-attached-process nil
   "If non-nil contains the id of the attached process.")
@@ -88,7 +101,9 @@ ARGS."
 
 The function will either create or attach to a detached process.  The
 advice will alter the command accordingly before calling FN with
-ARGS.")
+ARGS.
+
+This function is used by `async-shell-command'.")
 
 (defun detached-make-process (fn &rest args)
   "Advice around `make-process'.
@@ -97,23 +112,39 @@ The function will either create or attach to a detached process.  The
 advice will alter the command accordingly before calling FN with
 ARGS."
   ;; TODO: Make dtach command solution more generic to avoid code duplication here
-  (when (and detached-process detached-command-transformer)
-    (let* ((command (funcall detached-command-transformer (plist-get args :command)))
-           (id (detached--create-process-id command))
-           (dtach-command
-            `("dtach" "-c"
-              ,(expand-file-name (concat id ".socket") detached-process-directory)
-              "-z" "-r" "none" "bash" "-c"
-              ,(format "script --quiet --flush --return --log-out %s%s"
-                       (expand-file-name (concat id ".log") detached-process-directory)
-                       (format " --command \"%s\"" command)))))
-      (detached-watch-directory detached-process-directory)
-      (detached-db-add-process :id id
-                               :type (symbol-name detached--process-type)
-                               :command command
-                               :directory detached-process-directory
-                               :working-directory default-directory)
-      (setq args (plist-put args :command dtach-command))))
+  (when (and detached-enabled
+             (not detached-current-process)
+             (not (string-match "tramp" (plist-get args :name))))
+    (if (eq 'attach detached-process-mode)
+        ;; Attach
+        (let* ((id (plist-get detached-current-process :id))
+               (dtach-command
+                `("dtach" "-a"
+                  ,(expand-file-name (concat id ".socket") detached-process-directory))))
+          (setq args (plist-put args :command dtach-command)))
+      ;; Create
+      ;; TODO: Use `detached-dtach-type' and `detached-log-typ' to generate a more customized dtach-command
+      (let* ((command (funcall detached-command-transformer (plist-get args :command)))
+             (id (detached--create-process-id command))
+             ;; Using script
+             (dtach-command
+              `("dtach" "-c"
+                ,(expand-file-name (concat id ".socket") detached-process-directory)
+                "-z" "-r" "none" "bash" "-c"
+                ,(format "script --quiet --flush --return --log-out %s%s"
+                         (expand-file-name (concat id ".log") detached-process-directory)
+                         (format " --command \"%s\"" command))))
+             (dtach-command
+              `("/bin/sh" "-c" "dtach -c dtach.socket bash -c \"ls -la\"")))
+        (unless (file-exists-p detached-process-directory)
+          (make-directory detached-process-directory t))
+        (detached-watch-directory detached-process-directory)
+        (detached-db-add-process :id id
+                                 :type (symbol-name detached--process-type)
+                                 :command command
+                                 :directory detached-process-directory
+                                 :working-directory default-directory)
+        (setq args (plist-put args :command dtach-command)))))
   (apply fn args))
 
 (defun detached-start-file-process (fn &rest args)
@@ -122,8 +153,31 @@ ARGS."
 The function will either create or attach to a detached process.  The
 advice will alter the command accordingly before calling FN with
 ARGS."
-  (when detached-process
-    (pcase-let* ((`(,name ,buffer ,program ,program-args) args))
+  ;; TODO: The following works for remote `compile'
+  ;; TODO: Need to make it work generally
+  (when detached-enabled
+    (pcase-let* ((`(,name ,buffer . ,program-and-args) args))
+      (let* ((command (funcall detached-command-transformer program-and-args))
+             (id (detached--create-process-id command))
+             (dtach-command
+              `("-c" ,(format "dtach -c dtach.socket bash -c \"%s\"" command))))
+        (unless (file-exists-p detached-process-directory)
+          (make-directory detached-process-directory t))
+        (detached-watch-directory detached-process-directory)
+        (detached-db-add-process :id id
+                                 :type (symbol-name detached--process-type)
+                                 :command "bash"
+                                 :directory detached-process-directory
+                                 :working-directory default-directory)
+        (setq detached-process-id id)
+        (setq detached-current-process (detached-db-get-process :id id))
+        (with-current-buffer buffer
+          (setq detached-attached-process detached-process-id))
+        (setq args `(,name ,buffer "/bin/bash" ,@dtach-command)))))
+  
+  ;; TODO: Consider deprecating this function
+  (when (and detached-process nil)
+    (pcase-let* ((`(,name ,buffer . ,program-and-args) args))
       (if (eq 'attach detached-process-mode)
           ;; Attach
           (let* ((id (plist-get detached-current-process :id))
@@ -132,8 +186,8 @@ ARGS."
                     ,(expand-file-name (concat id ".socket") detached-process-directory))))
             (setq args `(,name ,buffer "dtach" ,@dtach-command)))
         ;; Create
-        (let* ((id (detached--create-process-id "sh"))
-               (detached--process-type 'session)
+        (let* ((command (funcall detached-command-transformer program-and-args))
+               (id (detached--create-process-id command))
                ;; For run-python with simple setup
                (dtach-command
                 `("-c"
@@ -155,7 +209,15 @@ ARGS."
                   ,(expand-file-name (concat id ".socket") detached-process-directory)
                   "-z" "-r" "none" "bash" "-c"
                   ,(format "{ bash -i; } 2>&1 | tee %s"
-                           (expand-file-name (concat id ".log") detached-process-directory)))))
+                           (expand-file-name (concat id ".log") detached-process-directory))))
+               (dtach-command
+                (if (eq 'command detached-dtach-type)
+                    `("-c"
+                      ,(expand-file-name (concat id ".socket") detached-process-directory)
+                      "-z" "-r" "none" "bash" "-c"
+                      ,(format "script --quiet --flush --return --log-out %s%s"
+                               (expand-file-name (concat id ".log") detached-process-directory)
+                               (format " --command \"%s\"" command))))))
           (unless (file-exists-p detached-process-directory)
             (make-directory detached-process-directory t))
           (detached-watch-directory detached-process-directory)
@@ -168,29 +230,53 @@ ARGS."
           (with-current-buffer buffer
             (setq detached-attached-process detached-process-id))
           (setq args `(,name ,buffer "dtach" ,@dtach-command))))))
+  
   (apply fn args))
 
 ;;;;; Advice functions
 
 (defun detached-compile (fn &rest args)
   "Advice to enable `detached' process before calling FN with ARGS."
-  (let ((detached-process t)
+  (let ((detached-enabled t)
         (detached-process-id nil)
-        (detached-context 'compile))
+        (detached-current-process nil)
+        (detached-context 'compile)
+        (detached-log-type 'terminal)
+        (detached-process-type 'command)
+        (detached-dtach-type 'command)
+        (detached-command-transformer
+         (lambda (command)
+           (pcase-let ((`(,shell ,shell-flag ,args) command))
+             args))))
     (apply fn args)))
 
 (defun detached-async-shell-command (fn &rest args)
   "Advice to enable `detached' process before calling FN with ARGS."
-  (let ((detached-process t)
+  (let ((detached-enabled t)
         (detached-process-id nil)
-        (detached-context 'async-shell-command))
+        (detached-context 'async-shell-command)
+        (detached-log-type 'terminal)
+        (detached-process-type 'command)
+        (detached-dtach-type 'command)
+        (detached-command-transformer
+         (lambda (command)
+           (pcase-let ((`(,shell ,shell-flag ,args) command))
+             args))))
     (apply fn args)))
 
 (defun detached-run-python (fn &rest args)
   "Advice to enable `detached' process before calling FN with ARGS."
-  (let ((detached-process t)
+  (let ((detached-enabled t)
         (detached-process-id nil)
-        (detached-context 'run-python))
+        (detached-context 'run-python)
+        (detached-log-type 'terminal)
+        (detached-process-type 'session)
+        (detached-dtach-type 'command)
+        (detached-command-transformer
+         (lambda (command)
+           (string-join command " "))))
+    ;; TODO: The log doesn't contain the prompt for the python
+    ;; interpreter, can that be solved?
     (apply fn args)))
 
 (defun detached-org-babel-sh (fn &rest args)
@@ -198,20 +284,29 @@ ARGS."
   (pcase-let* ((`(,body ,params) args)
                (detached (equal "t" (cdr (assq :detached params)))))
     (if detached
-        (let ((detached-process t)
+        (let ((detached-enabled t)
               (detached-process-id nil)
               (detached-process-mode 'create)
-              (detached-context 'org-babel-sh))
+              (detached-context 'org-babel-sh)
+              (detached-log-type 'text)
+              (detached-process-type 'session)
+              (detached-dtach-type 'session)
+              (detached-command-transformer
+               (lambda (_command)
+                 (concat "bash" " -i"))))
           (apply fn args))
       (apply fn args))))
 
 (defun detached-dired-rsync (fn &rest args)
   "Advice to enable `detached' process before calling FN with ARGS."
   ;; TODO: Move out from package and into config and README
-  (let ((detached-process t)
+  (let ((detached-enabled t)
         (detached-process-id nil)
         (detached-context 'dired-rsync)
-        (detached-command-transformer #'detached-make-process-command-transformer))
+        (detached-command-transformer
+         (lambda (command)
+           (pcase-let ((`(,_shell-file-name ,_shell-command-switch ,command) command))
+             command))))
     (apply fn args)))
 
 (defun detached-org-babel-sh-id (fn &rest args)
@@ -261,17 +356,12 @@ ARGS."
                  (seq-remove (lambda (it) (file-remote-p it)))
                  (seq-do #'detached-watch-directory))))
 
-(defun detached-make-process-command-transformer (command)
-  "Transform COMMAND list into a `detached' compatible command."
-  (pcase-let ((`(,_shell-file-name ,_shell-command-switch ,command) command))
-    command))
-
 ;;;; Commands
 
 (defun detached-org-babel-sh-attach ()
   "Attach to a `detached' org-babel-sh process."
   (interactive)
-  (let ((detached-process t)
+  (let ((detached-enabled t)
         (detached-process-mode 'attach)
         (detached-current-process (detached-select-process)))
     (cl-letf* (((symbol-function #'org-babel-comint-wait-for-output) #'ignore))
@@ -280,7 +370,7 @@ ARGS."
 (defun detached-run-python-attach ()
   "Attach to a `detached' python process."
   (interactive)
-  (let ((detached-process t)
+  (let ((detached-enabled t)
         (detached-process-mode 'attach)
         (detached-current-process (detached-select-process)))
     (call-interactively #'run-python)))
@@ -509,9 +599,9 @@ Update all processes which resides in DIRECTORY."
   (advice-add 'org-babel-execute:shell :around #'detached-org-babel-sh)
 
   ;; Integrate with low-level functions that create processes
-  (advice-add 'start-file-process :around #'detached-start-file-process)
+  ;;(advice-add 'start-file-process-shell-command :around #'detached-start-file-process-shell-command) ;; TODO: clash with make-process
+  (advice-add 'start-file-process :around #'detached-start-file-process) ;; TODO: clash with make-process
   (advice-add 'start-process-shell-command :around #'detached-start-process-shell-command)
-  (advice-add 'start-file-process-shell-command :around #'detached-start-file-process-shell-command)
   (advice-add 'make-process :around #'detached-make-process)
 
   ;; Integrate with other necessary functions
@@ -519,8 +609,7 @@ Update all processes which resides in DIRECTORY."
 
   ;; Integrate with 3rd party packages
   ;; TODO: Move out from core
-  (advice-add 'dired-rsync :around #'detached-dired-rsync)
-  )
+  (advice-add 'dired-rsync :around #'detached-dired-rsync))
 
 ;; TODO: It works to store the full path
 ;; (file-remote-p "/ssh:niklas@raspberrypi:" 'host nil)
