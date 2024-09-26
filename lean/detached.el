@@ -113,6 +113,7 @@ advice will alter the command accordingly before calling FN with
 ARGS."
   ;; TODO: Make dtach command solution more generic to avoid code duplication here
   (when (and detached-enabled
+             (not (file-remote-p default-directory))
              (not detached-current-process)
              (not (string-match "tramp" (plist-get args :name))))
     (if (eq 'attach detached-process-mode)
@@ -133,9 +134,7 @@ ARGS."
                 "-z" "-r" "none" "bash" "-c"
                 ,(format "script --quiet --flush --return --log-out %s%s"
                          (expand-file-name (concat id ".log") detached-process-directory)
-                         (format " --command \"%s\"" command))))
-             (dtach-command
-              `("/bin/sh" "-c" "dtach -c dtach.socket bash -c \"ls -la\"")))
+                         (format " --command \"%s\"" command)))))
         (unless (file-exists-p detached-process-directory)
           (make-directory detached-process-directory t))
         (detached-watch-directory detached-process-directory)
@@ -155,7 +154,8 @@ advice will alter the command accordingly before calling FN with
 ARGS."
   ;; TODO: The following works for remote `compile'
   ;; TODO: Need to make it work generally
-  (when detached-enabled
+  (when (and detached-enabled
+             (file-remote-p default-directory))
     (pcase-let* ((`(,name ,buffer . ,program-and-args) args))
       (let* ((command (funcall detached-command-transformer program-and-args))
              (id (detached--create-process-id command))
@@ -255,6 +255,7 @@ ARGS."
   (let ((detached-enabled t)
         (detached-process-id nil)
         (detached-context 'async-shell-command)
+        (detached-current-process nil)
         (detached-log-type 'terminal)
         (detached-process-type 'command)
         (detached-dtach-type 'command)
@@ -271,6 +272,7 @@ ARGS."
         (detached-context 'run-python)
         (detached-log-type 'terminal)
         (detached-process-type 'session)
+        (detached-current-process nil)
         (detached-dtach-type 'command)
         (detached-command-transformer
          (lambda (command)
@@ -289,6 +291,7 @@ ARGS."
               (detached-process-mode 'create)
               (detached-context 'org-babel-sh)
               (detached-log-type 'text)
+              (detached-current-process nil)
               (detached-process-type 'session)
               (detached-dtach-type 'session)
               (detached-command-transformer
@@ -303,6 +306,7 @@ ARGS."
   (let ((detached-enabled t)
         (detached-process-id nil)
         (detached-context 'dired-rsync)
+        (detached-current-process nil)
         (detached-command-transformer
          (lambda (command)
            (pcase-let ((`(,_shell-file-name ,_shell-command-switch ,command) command))
