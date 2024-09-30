@@ -13,6 +13,11 @@
 
 ;;;;; Custom
 
+(defcustom detached-dtach-program "dtach"
+  "The program to use for detaching processes."
+  :type 'string
+  :group 'detached)
+
 (defcustom detached-process-directory (expand-file-name "detached" temporary-file-directory)
   "The directory where detached processes are stored."
   :type 'directory
@@ -118,11 +123,8 @@ ARGS."
              (not (string-match "tramp" (plist-get args :name))))
     (if (eq 'attach detached-process-mode)
         ;; Attach
-        (let* ((id (plist-get detached-current-process :id))
-               (dtach-command
-                `("dtach" "-a"
-                  ,(expand-file-name (concat id ".socket") detached-process-directory))))
-          (setq args (plist-put args :command dtach-command)))
+        (setq args (plist-put args :command (detached-process-attach-cmd
+                                             detached-current-process)))
       ;; Create
       ;; TODO: Use `detached-dtach-type' and `detached-log-typ' to generate a more customized dtach-command
       (let* ((command (funcall detached-command-transformer (plist-get args :command)))
@@ -337,6 +339,50 @@ ARGS."
                                               '(change)
                                               #'detached--watch-handler))
        detached--watched-directories))))
+
+;;;;; Getter functions for a process
+
+(defun detached-process-attach-cmd (process)
+  "Return command to attach to PROCESS."
+  (let* ((socket (detached-process-socket process
+                                          :relative-path t)))
+    `(,detached-dtach-program "-a" ,socket)))
+
+(cl-defun detached-process-socket (process &key (relative-path nil))
+  "Return path to socket for PROCESS.
+
+Make the path relative to the process host if RELATIVE-PATH is t."
+  (detached-process--file process :extension ".socket" :relative-path relative-path))
+
+(cl-defun detached-process-log (process &key (relative-path nil))
+  "Return path to log for PROCESS.
+
+Make the path relative to the process host if RELATIVE-PATH is t."
+  (detached-process--file process :extension ".log" :relative-path relative-path))
+
+(cl-defun detached-process--file (process &key extension (relative-path nil))
+  "Return path to file with EXTENSION for PROCESS.
+
+Make the path relative to the process host if RELATIVE-PATH is t."
+  ;; TODO: Move to support section
+  (let* ((file (expand-file-name (concat (detached-process-id process) extension)
+                                 (detached-process-directory process))))
+    (if (and relative-path (detached-process-remote-p process))
+        (string-remove-prefix (file-remote-p (detached-process-directory process)) file)
+      file)))
+
+(defun detached-process-id (process)
+  "Return id for PROCESS."
+  (plist-get process :id))
+
+(defun detached-process-remote-p (process)
+  "Return t if PROCESS is running on a remote host."
+  (file-remote-p
+   (detached-process-directory process)))
+
+(cl-defun detached-process-directory (process)
+  "Return PROCESS directory."
+  (plist-get process :directory))
 
 ;;;;; Other
 
