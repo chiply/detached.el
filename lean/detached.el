@@ -33,6 +33,9 @@
 (defvar detached-process nil ;; TODO: Deprecate
   "The value is t when a detached process should be created.")
 
+(defvar detached-process-config nil
+  "The value when non-nil contains the configuration for a detached process.")
+
 (defvar detached-enabled nil
   "The value is t when a `detached' process should be used.")
 
@@ -48,8 +51,8 @@
 (defvar detached-command-transformer nil
   "Transformer function of commands.")
 
-(defvar detached-context nil
-  "The value defines the context which uses `detached'.")
+(defvar detached-origin nil
+  "The value defines the origin which uses `detached'.")
 
 (defvar detached-log-type nil
   "The type of log to record of the `detached' process.  Values are
@@ -117,17 +120,17 @@ The function will either create or attach to a detached process.  The
 advice will alter the command accordingly before calling FN with
 ARGS."
   ;; TODO: Make dtach command solution more generic to avoid code duplication here
-  (when (and detached-enabled
+  (when (and (detached-process-config :enabled)
              (not (file-remote-p default-directory))
              (not detached-current-process)
              (not (string-match "tramp" (plist-get args :name))))
-    (if (eq 'attach detached-process-mode)
+    (if (eq 'attach (detached-process-config :process-mode))
         ;; Attach
         (setq args (plist-put args :command (detached-process-attach-cmd
                                              detached-current-process)))
       ;; Create
       ;; TODO: Use `detached-dtach-type' and `detached-log-typ' to generate a more customized dtach-command
-      (let* ((command (funcall detached-command-transformer (plist-get args :command)))
+      (let* ((command (funcall (detached-process-config :command-transformer) (plist-get args :command)))
              (id (detached--create-process-id command))
              ;; Using script
              (dtach-command
@@ -237,48 +240,58 @@ ARGS."
 
 ;;;;; Advice functions
 
+(defun detached-process-config (key)
+  "Return the value for KEY."
+  (plist-get detached-process-config key))
+
 (defun detached-compile (fn &rest args)
   "Advice to enable `detached' process before calling FN with ARGS."
-  (let ((detached-enabled t)
+  (let ((detached-process-config
+         `(:enabled t
+                    :origin compile
+                    :log-type terminal
+                    :process-type command
+                    :process-mode create
+                    :dtach-type command
+                    :command-transformer
+                    ,(lambda (command)
+                       (pcase-let ((`(,shell ,shell-flag ,args) command))
+                         args))))
         (detached-process-id nil)
-        (detached-current-process nil)
-        (detached-context 'compile)
-        (detached-log-type 'terminal)
-        (detached-process-type 'command)
-        (detached-dtach-type 'command)
-        (detached-command-transformer
-         (lambda (command)
-           (pcase-let ((`(,shell ,shell-flag ,args) command))
-             args))))
+        (detached-current-process nil))
     (apply fn args)))
 
 (defun detached-async-shell-command (fn &rest args)
   "Advice to enable `detached' process before calling FN with ARGS."
-  (let ((detached-enabled t)
-        (detached-process-id nil)
-        (detached-context 'async-shell-command)
-        (detached-current-process nil)
-        (detached-log-type 'terminal)
-        (detached-process-type 'command)
-        (detached-dtach-type 'command)
-        (detached-command-transformer
-         (lambda (command)
-           (pcase-let ((`(,shell ,shell-flag ,args) command))
-             args))))
-    (apply fn args)))
+  (let ((detached-process-config
+         `(:enabled t
+                    :origin async-shell-command
+                    :log-type terminal
+                    :process-type command
+                    :process-mode create
+                    :dtach-type command
+                    :command-transformer
+                    ,(lambda (command)
+                       (pcase-let ((`(,shell ,shell-flag ,args) command))
+                         args)))
+         (detached-process-id nil)
+         (detached-current-process nil))
+        (apply fn args))))
 
 (defun detached-run-python (fn &rest args)
   "Advice to enable `detached' process before calling FN with ARGS."
-  (let ((detached-enabled t)
+  (let ((detached-process-config
+         `(:enabled t
+                    :origin run-python
+                    :log-type terminal
+                    :process-type session
+                    :process-mode create
+                    :dtach-type command
+                    :command-transformer
+                    ,(lambda (command)
+                       (string-join command " "))))
         (detached-process-id nil)
-        (detached-context 'run-python)
-        (detached-log-type 'terminal)
-        (detached-process-type 'session)
-        (detached-current-process nil)
-        (detached-dtach-type 'command)
-        (detached-command-transformer
-         (lambda (command)
-           (string-join command " "))))
+        (detached-current-process nil))
     ;; TODO: The log doesn't contain the prompt for the python
     ;; interpreter, can that be solved?
     (apply fn args)))
@@ -288,31 +301,37 @@ ARGS."
   (pcase-let* ((`(,body ,params) args)
                (detached (equal "t" (cdr (assq :detached params)))))
     (if detached
-        (let ((detached-enabled t)
+        (let ((detached-process-config
+               `(:enabled t
+                          :origin org-babel-sh
+                          :log-type text
+                          :process-type session
+                          :process-mode create
+                          :dtach-type session
+                          :command-transformer
+                          ,(lambda (_command)
+                             (concat "bash" " -i"))))
               (detached-process-id nil)
-              (detached-process-mode 'create)
-              (detached-context 'org-babel-sh)
-              (detached-log-type 'text)
-              (detached-current-process nil)
-              (detached-process-type 'session)
-              (detached-dtach-type 'session)
-              (detached-command-transformer
-               (lambda (_command)
-                 (concat "bash" " -i"))))
+              (detached-current-process nil))
           (apply fn args))
       (apply fn args))))
 
 (defun detached-dired-rsync (fn &rest args)
   "Advice to enable `detached' process before calling FN with ARGS."
   ;; TODO: Move out from package and into config and README
-  (let ((detached-enabled t)
+  (let ((detached-process-config
+         `(:enabled t
+                    :origin dired-rsync
+                    :log-type text
+                    :process-type session
+                    :process-mode create
+                    :dtach-type session
+                    :command-transformer
+                    ,(lambda (command)
+                       (pcase-let ((`(,_shell-file-name ,_shell-command-switch ,command) command))
+                         command))))
         (detached-process-id nil)
-        (detached-context 'dired-rsync)
-        (detached-current-process nil)
-        (detached-command-transformer
-         (lambda (command)
-           (pcase-let ((`(,_shell-file-name ,_shell-command-switch ,command) command))
-             command))))
+        (detached-current-process nil))
     (apply fn args)))
 
 (defun detached-org-babel-sh-id (fn &rest args)
@@ -411,8 +430,9 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 (defun detached-org-babel-sh-attach ()
   "Attach to a `detached' org-babel-sh process."
   (interactive)
-  (let ((detached-enabled t)
-        (detached-process-mode 'attach)
+  (let ((detached-process-config
+         `(:enabled t
+                    :process-mode attach))
         (detached-current-process (detached-select-process)))
     (cl-letf* (((symbol-function #'org-babel-comint-wait-for-output) #'ignore))
       (org-babel-initiate-session))))
@@ -420,8 +440,9 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 (defun detached-run-python-attach ()
   "Attach to a `detached' python process."
   (interactive)
-  (let ((detached-enabled t)
-        (detached-process-mode 'attach)
+  (let ((detached-process-config
+         `(:enabled t
+                    :process-mode attach))
         (detached-current-process (detached-select-process)))
     (call-interactively #'run-python)))
 
@@ -466,16 +487,16 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   "View the output of a `detached' process."
   (interactive)
   (when-let* ((process (detached-select-process))
-              (filename (concat (plist-get process :id) ".log")))
+              (log (detached-process-log process)))
     ;; TODO: Improve opening of file, add parsing etc.
-    (find-file-other-window (expand-file-name filename (plist-get process :directory)))))
+    (find-file-other-window log)))
 
 (defun detached-tail-process-output ()
   "Tail the output of a `detached' process."
   (interactive)
   (when-let* ((process (detached-select-process))
-              (filename (concat (plist-get process :id) ".log")))
-    (find-file-other-window (expand-file-name filename (plist-get process :directory)))
+              (log (detached-process-log process)))
+    (find-file-other-window log)
     (auto-revert-tail-mode)))
 
 (defun detached-open-process-directory ()
@@ -642,14 +663,14 @@ Update all processes which resides in DIRECTORY."
 
   ;; Hooks
   
-  ;; Integrate with high-level contexts
+  ;; Integrate with command
   (advice-add 'async-shell-command :around #'detached-async-shell-command)
   (advice-add 'compile :around #'detached-compile)
   (advice-add 'run-python :around #'detached-run-python)
   (advice-add 'org-babel-execute:shell :around #'detached-org-babel-sh)
 
   ;; Integrate with low-level functions that create processes
-  ;;(advice-add 'start-file-process-shell-command :around #'detached-start-file-process-shell-command) ;; TODO: clash with make-process
+  ;;(advice-add 'start-file-process-shell-command :around #'detached-start-file-process-shell-command) ;; TODO: clash with make-process can be removed?
   (advice-add 'start-file-process :around #'detached-start-file-process) ;; TODO: clash with make-process
   (advice-add 'start-process-shell-command :around #'detached-start-process-shell-command)
   (advice-add 'make-process :around #'detached-make-process)
