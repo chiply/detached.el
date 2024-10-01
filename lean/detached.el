@@ -97,7 +97,12 @@ ARGS."
       (let* ((command (funcall (detached-process-config :command-transformer) (plist-get args :command)))
              (process (detached-create-process command))
              (dtach-command (detached-process-create-cmd process)))
-        (setq args (plist-put args :command dtach-command)))))
+        (setq detached-process-id (detached-process-id process))
+        (setq args (plist-put args :command dtach-command))
+        (with-current-buffer (plist-get args :buffer)
+          ;; TODO: Make this a more generic solution
+          (setq detached-attached-process detached-process-id)
+          (detached-mode)))))
   (apply fn args))
 
 (defun detached-start-file-process (fn &rest args)
@@ -106,9 +111,7 @@ ARGS."
 The function will either create or attach to a detached process.  The
 advice will alter the command accordingly before calling FN with
 ARGS."
-  ;; TODO: The following works for remote `compile'
-  ;; TODO: Need to make it work generally
-  (when (and detached-enabled
+  (when (and (detached-process-config :enabled)
              (file-remote-p default-directory))
     (pcase-let* ((`(,name ,buffer . ,program-and-args) args))
       (let* ((command (funcall detached-command-transformer program-and-args))
@@ -222,10 +225,10 @@ ARGS."
                     :command-transformer
                     ,(lambda (command)
                        (pcase-let ((`(,shell ,shell-flag ,args) command))
-                         args)))
-         (detached-process-id nil)
-         (detached-current-process nil))
-        (apply fn args))))
+                         args))))
+        (detached-process-id nil)
+        (detached-current-process nil))
+    (apply fn args)))
 
 (defun detached-run-python (fn &rest args)
   "Advice to enable `detached' process before calling FN with ARGS."
@@ -333,36 +336,45 @@ ARGS."
   "Return command to create a `detached' PROCESS.
 
 Optionally specify the RETURN-TYPE."
-  (let ((command  (if (eq (detached-process-log-type process) 'terminal)
-                      `(,detached-dtach-program
-                        "-c" ,(detached-process-socket process)
-                        "-z" "-r" "none" ,detached-process-shell "-c"
-                        ,(detached-process-script-cmd process))
-                    `(,detached-dtach-program
-                      "-c" ,(detached-process-socket process)
-                      "-z" "-r" "none" ,detached-process-shell "-c"
-                      ,(detached-process-tee-cmd process)))))
-    (if (eq 'list return-type)
-        command
-      (string-join command " "))))
+  (let* ((return-string (eq return-type 'string))
+         (command  (if (eq (detached-process-log-type process) 'terminal)
+                       `(,detached-dtach-program
+                         "-c" ,(detached-process-socket process)
+                         "-z" "-r" "none" ,detached-process-shell "-c"
+                         ,(detached-process-script-cmd process return-string))
+                     `(,detached-dtach-program
+                       "-c" ,(detached-process-socket process)
+                       "-z" "-r" "none" ,detached-process-shell "-c"
+                       ,(detached-process-tee-cmd process return-string)))))
+    (if return-string
+        (string-join command " ")
+      command)))
 
-(defun detached-process-script-cmd (process)
-  "Return script command for creating a PROCESS."
-  ;; TODO: Need to support extra escape charachters here as well for m-x shell
+(defun detached-process-script-cmd (process &optional quote)
+  "Return script command for creating a PROCESS.
+
+Optionally QUOTE the command."
   (format "script --quiet --flush --return --log-out %s%s"
           (detached-process-log process :relative-path t)
           (if (eq 'command (detached-process-dtach-type process))
-              (format " --command \"%s\"" (detached-process-command process))
+              (if quote
+                  (format " --command \\\"%s\\\"" (detached-process-command process))
+                (format " --command \"%s\"" (detached-process-command process)))
             "")))
 
-(defun detached-process-tee-cmd (process)
-  "Return tee command for creating a PROCESS."
-  ;; TODO: Need to support extra escape charachters here as well for m-x shell
+(defun detached-process-tee-cmd (process &optional quote)
+  "Return tee command for creating a PROCESS.
+
+Optionally QUOTE the command."
   (format "{ %s; } 2>&1 | tee %s"
           (if (eq 'command (detached-process-dtach-type process))
-              (format "%s -c \"%s\""
-                      detached-process-shell
-                      (detached-process-command process))
+              (if quote
+                  (format "%s -c \\\"%s\\\""
+                          detached-process-shell
+                          (detached-process-command process))
+                (format "%s -c \"%s\""
+                        detached-process-shell
+                        (detached-process-command process)))
             (detached-process-command process))
           (detached-process-log process :relative-path t)))
 
