@@ -85,9 +85,8 @@
 The function will either create or attach to a detached process.  The
 advice will alter the command accordingly before calling FN with
 ARGS."
-  ;; TODO: Remove nil figure out a way to control when to use `make-process' and when to use `start-file-process'
-  (when (and nil (detached-process-config :enabled)
-             (not (file-remote-p default-directory))
+  (when (and (detached-process-config :enabled)
+             (eq (detached-process-config :dispatcher) 'make-process)
              (not (string-match "tramp" (plist-get args :name))))
     (if (eq 'attach (detached-process-config :process-mode))
         ;; Attach
@@ -113,7 +112,7 @@ advice will alter the command accordingly before calling FN with
 ARGS."
   (when (and
          (detached-process-config :enabled)
-         (file-remote-p default-directory))
+         (eq (detached-process-config :dispatcher) 'start-file-process))
     (pcase-let* ((`(,name ,buffer . ,program-and-args) args))
       (if (eq 'attach (detached-process-config :process-mode))
           ;; Attach
@@ -133,10 +132,6 @@ ARGS."
 
 ;;;;; Advice functions
 
-(defun detached-process-config (key)
-  "Return the value for KEY."
-  (plist-get detached-process-config key))
-
 (defun detached-compile (fn &rest args)
   "Advice to enable `detached' process before calling FN with ARGS."
   (let ((detached-process-config
@@ -146,6 +141,9 @@ ARGS."
                     :process-type command
                     :process-mode create
                     :dtach-type command
+                    :dispatcher ,(if (file-remote-p default-directory)
+                                     'start-file-process
+                                   'make-process)
                     :command-transformer
                     ,(lambda (command)
                        (pcase-let ((`(,shell ,shell-flag ,args) command))
@@ -163,6 +161,9 @@ ARGS."
                     :process-type command
                     :process-mode create
                     :dtach-type command
+                    :dispatcher ,(if (file-remote-p default-directory)
+                                     'start-file-process
+                                   'make-process)
                     :command-transformer
                     ,(lambda (command)
                        (pcase-let ((`(,shell ,shell-flag ,args) command))
@@ -180,6 +181,9 @@ ARGS."
                     :process-type session
                     :process-mode create
                     :dtach-type command
+                    :dispatcher ,(if (file-remote-p default-directory)
+                                     'start-file-process
+                                   'make-process)
                     :command-transformer
                     ,(lambda (command)
                        (string-join command " "))))
@@ -201,6 +205,9 @@ ARGS."
                           :process-type session
                           :process-mode create
                           :dtach-type session
+                          :dispatcher ,(if (file-remote-p default-directory)
+                                           'start-file-process
+                                         'make-process)
                           :command-transformer
                           ,(lambda (_command)
                              (concat "bash" " -i"))))
@@ -219,6 +226,9 @@ ARGS."
                     :process-type session
                     :process-mode create
                     :dtach-type session
+                    :dispatcher ,(if (file-remote-p default-directory)
+                                     'start-file-process
+                                   'make-process)
                     :command-transformer
                     ,(lambda (command)
                        (pcase-let ((`(,_shell-file-name ,_shell-command-switch ,command) command))
@@ -234,7 +244,8 @@ ARGS."
                       (with-current-buffer session
                         detached-attached-process))))
         (cl-letf* ((uuid (org-id-uuid))
-                   ((symbol-function #'org-id-uuid) (lambda () (format "%s:%s"id uuid))))
+                   ((symbol-function #'org-id-uuid)
+                    (lambda () (format "%s:%s"id uuid))))
           (apply fn args))
       (apply fn args))))
 
@@ -319,11 +330,16 @@ Optionally QUOTE the command."
             (detached-process-command process))
           (detached-process-log process :relative-path t)))
 
-(defun detached-process-attach-cmd (process)
-  "Return command to attach to PROCESS."
+(cl-defun detached-process-attach-cmd (process &key (return-type 'list))
+  "Return command to attach to PROCESS.
+
+  Optionally specify the RETURN-TYPE."
   (let* ((socket (detached-process-socket process
-                                          :relative-path t)))
-    `(,detached-dtach-program "-a" ,socket)))
+                                          :relative-path t))
+         (command `(,detached-dtach-program "-a" ,socket)))
+    (if (eq 'list return-type)
+        command
+      (string-join command " "))))
 
 (defun detached-process-log-type (process)
   "Return type of log used to log PROCESS output."
@@ -375,6 +391,10 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 
 ;;;;; Other
 
+(defun detached-process-config (key)
+  "Return the value for KEY."
+  (plist-get detached-process-config key))
+
 (defun detached-select-process ()
   "Select a `detached' process."
   (when-let* ((processes (seq-map #'detached-process-id (detached-db-get-processes)))
@@ -407,6 +427,9 @@ Make the path relative to the process host if RELATIVE-PATH is t."
                     :process-type session
                     :process-mode create
                     :dtach-type session
+                    :dispatcher ,(if (file-remote-p default-directory)
+                                     'start-file-process
+                                   'make-process)
                     :command-transformer
                     ,(lambda (command)
                        (string-join command " ")))))
@@ -434,22 +457,21 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 (defun detached-shell-command ()
   "Start a `detached' process of type command."
   (interactive nil 'shell-mode) ;; TODO: Byte compilation complains about this form
-  (let* ((comint-input-sender #'detached--shell-input-sender)
-         (detached--process-type 'command))
-    (comint-send-input)))
-
-(defun detached-shell-session ()
-  "Start a `detached' process of type session."
-  (interactive nil 'shell-mode)
-  (let* ((comint-input-sender #'detached--shell-input-sender)
-         (detached--process-type 'session))
+  (let* ((detached-process-config
+          `(:enabled t
+                     :origin shell
+                     :log-type terminal
+                     :process-type command
+                     :process-mode create
+                     :dtach-type command))
+         (comint-input-sender #'detached--shell-input-sender))
     (comint-send-input)))
 
 (defun detached-shell-attach-to-process ()
   "Attach to a `detached' process."
   (interactive nil 'shell-mode)
   (when-let* ((process (detached-select-process))
-              (command (detached-process-attach-cmd process)))
+              (command (detached-process-attach-cmd process :return-type 'string)))
     (detached-mode)
     (setq detached-attached-process (detached-process-id process))
     ;; TODO: Make this more stealthy
@@ -518,22 +540,6 @@ Update all processes which resides in DIRECTORY."
 
 ;;;; Support functions
 
-(defun detached--get-dtach-command (id command)
-  "Get dtach command for ID and COMMAND."
-  (let* ((detached-process-socket (expand-file-name (concat id ".socket") detached-process-directory))
-         (detached-process-log (expand-file-name (concat id ".log") detached-process-directory)))
-    (unless (file-exists-p detached-process-directory)
-      (make-directory detached-process-directory t))
-    ;; TODO: Split up this function so that the script part is produced by another function.
-    (format "dtach -c %s -z -r none %s %s \"script --quiet --flush --return --log-out %s%s\""
-            detached-process-socket
-            detached-process-shell
-            shell-command-switch
-            detached-process-log
-            (if (eq 'command detached--process-type)
-                (format " --command \\\"%s\\\"" command)
-              ""))))
-
 (defun detached--create-process-id (command)
   "Return a unique id as a filename generated from COMMAND."
   (let* ((id-prefix (detached--command-to-filename command))
@@ -558,17 +564,10 @@ Update all processes which resides in DIRECTORY."
 (defun detached--shell-input-sender (proc string)
   "Create a `detached' process based on STRING and send to PROC."
   (with-connection-local-variables
-   (let* ((command (cond ((eq detached--process-type 'command) string)
-                         ((eq detached--process-type 'session) detached-process-shell)))
-          (id (detached--create-process-id command))
-          (dtach-command (detached--get-dtach-command id command)))
-     (detached-watch-directory detached-process-directory)
-     (detached-db-add-process :id id
-                              :type (symbol-name detached--process-type)
-                              :command command
-                              :directory detached-process-directory
-                              :working-directory default-directory)
-     (setq detached-attached-process id)
+   (let* ((process (detached-create-process string))
+          (dtach-command (string-join (detached-process-create-cmd process :return-type 'list) " ")))
+     ;; TODO: Investigate bug here, it doesn't launch properly
+     (setq detached-attached-process (detached-process-id process))
      (detached-mode)
      (comint-simple-send proc dtach-command))))
 
@@ -629,13 +628,14 @@ Update all processes which resides in DIRECTORY."
 (add-hook 'shell-command-mode-hook (defun detached-enable-hook ()
                                      "Function to enable `detached-mode' when run as a hook."
                                      ;; TODO: Move out into its own function and re-use it
-                                     (detached-mode)
-                                     (setq detached-attached-process detached-process-id)))
+                                     (when detached-process-id
+                                       (detached-mode)
+                                       (setq detached-attached-process detached-process-id))))
 
 (add-hook 'shell-mode-hook (defun detached-enable-hook ()
                              "Function to enable `detached-mode' when run as a hook."
                              ;; TODO: Move out into its own function and re-use it
-                             (when detached-process
+                             (when detached-process-id
                                (detached-mode)
                                (setq detached-attached-process detached-process-id))))
 
