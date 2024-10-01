@@ -110,9 +110,8 @@ ARGS."
 The function will either create or attach to a detached process.  The
 advice will alter the command accordingly before calling FN with
 ARGS."
-  (when (and
-         (detached-process-config :enabled)
-         (eq (detached-process-config :dispatcher) 'start-file-process))
+  (when (and (detached-process-config :enabled)
+             (eq (detached-process-config :dispatcher) 'start-file-process))
     (pcase-let* ((`(,name ,buffer . ,program-and-args) args))
       (if (eq 'attach (detached-process-config :process-mode))
           ;; Attach
@@ -276,8 +275,9 @@ ARGS."
                               :log-type (symbol-name (detached-process-config :log-type))
                               :dtach-type (symbol-name (detached-process-config :dtach-type))
                               :command command
-                              ;; TODO: This needs to take remote host into account
-                              :directory detached-process-directory
+                              :directory (if-let ((remote-prefix (file-remote-p default-directory)))
+                                             (concat remote-prefix detached-process-directory)
+                                           detached-process-directory)
                               :working-directory default-directory)
      ;; Monitor directory where .socket and .log resides
      (unless (file-exists-p detached-process-directory)
@@ -292,11 +292,11 @@ Optionally specify the RETURN-TYPE."
   (let* ((return-string (eq return-type 'string))
          (command  (if (eq (detached-process-log-type process) 'terminal)
                        `(,detached-dtach-program
-                         "-c" ,(detached-process-socket process)
+                         "-c" ,(detached-process-socket process :relative-path t)
                          "-z" "-r" "none" ,detached-process-shell "-c"
                          ,(detached-process-script-cmd process return-string))
                      `(,detached-dtach-program
-                       "-c" ,(detached-process-socket process)
+                       "-c" ,(detached-process-socket process :relative-path t)
                        "-z" "-r" "none" ,detached-process-shell "-c"
                        ,(detached-process-tee-cmd process return-string)))))
     (if return-string
