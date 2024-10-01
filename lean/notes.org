@@ -3,7 +3,7 @@
 As I have used a more minimal Emacs config recently, I find myself not missing a lot of the features that =detached= provides. However to not be able to detached some commands is still a missing feature in my opinion. To me it would make sense to scale back some functionality of =detached= and instead focus on tighter integration in Emacs.
 
 * Architecture
-** TODO Shell
+** DONE Shell
 ** DONE Compile
 ** DONE Async shell command
 
@@ -192,6 +192,16 @@ Test out =detached-make-process=
                   :command '("guix describe")))
 #+end_src
 
+Using =start-file-process= to launch a detached session.
+
+#+begin_src emacs-lisp
+  (start-file-process "detached-bash" "detached-bash" "dtach" "-c" "/tmp/bash.socket" "-z" "-r" "none" "bash" "-c"
+                      "script --quiet --flush --return --log-out /tmp/bash.log")
+#+end_src
+
+#+RESULTS:
+: #<process detached-bash>
+
 *** with bash and log
 
 With =bash= command. *Note*: This doesn't work as intended since the =command prompt= is not being captured, it seems =script= is required for sessions to work properly.
@@ -206,3 +216,113 @@ With a =guix= command.
 #+begin_src sh
   dtach -c /tmp/guix.socket -z -r none bash -c "{ bash -c \"guix pull && guix pull --news --details\"; } 2>&1 | tee /tmp/guix.log"
 #+end_src
+
+** Org babel
+
+Make sure to load =shell= support.
+
+#+begin_src emacs-lisp :results none
+  (require 'ob-shell)
+#+end_src
+
+Async call.
+
+#+begin_src sh :async t :session test2 :detached t
+  sleep 3 && export USER=niklas
+#+end_src
+
+#+RESULTS:
+
+#+begin_src sh :async t :session test2 :detached t
+  echo $USER
+#+end_src
+
+#+RESULTS:
+: niklas
+
+#+begin_src sh :async t :session test2 :detached t
+  guix describe
+#+end_src
+
+#+RESULTS:
+#+begin_example
+Generation 30	Sep 30 2024 21:57:59	(current)
+  nonguix 820e171
+    repository URL: https://gitlab.com/nonguix/nonguix
+    branch: master
+    commit: 820e1715034d4dcabe249cc2adbc440f01cac88d
+  neguix 04bfc56
+    repository URL: https://git.sr.ht/~niklaseklund/neguix
+    branch: main
+    commit: 04bfc56d43afdb2a93c6581cc9632e0a6a405bb1
+  emacs-master fec4906
+    repository URL: https://codeberg.org/akib/guix-channel-emacs-master
+    branch: master
+    commit: fec49066093ffd7e86a3a5479f995256d1a947cf
+  guix 7e63a35
+    repository URL: https://git.savannah.gnu.org/git/guix.git
+    branch: master
+    commit: 7e63a35ff265f5cb6efa8bbe0bbf62bb9c102cf0
+#+end_example
+
+
+#+begin_src sh :detached t
+  ls -la
+#+end_src
+
+#+RESULTS:
+| total      | 68 |        |        |       |     |    |       |                |
+| drwxrwxr-x |  1 | niklas | niklas |   100 | Sep | 25 | 15:58 | .              |
+| drwxrwxr-x |  1 | niklas | niklas |   536 | Sep | 10 | 22:07 | ..             |
+| -rw-rw-r-- |  1 | niklas | niklas |  4154 | Oct |  1 | 13:49 | detached-db.el |
+| -rw-rw-r-- |  1 | niklas | niklas | 30687 | Oct |  1 | 14:04 | detached.el    |
+| -rw-rw-r-- |  1 | niklas | niklas | 12036 | Sep | 21 | 22:45 | detached.elc   |
+| -rw-rw-r-- |  1 | niklas | niklas | 12810 | Sep | 26 | 21:06 | notes.org      |
+| drwxrwxr-x |  1 | niklas | niklas |    70 | Sep | 30 | 12:46 | test           |
+
+** Python
+
+#+begin_src sh
+  dtach -c /tmp/python.socket -z -r none python3 -i "script --quiet --flush --return --log-out /tmp/python.log"
+#+end_src
+
+** Remote
+
+Investigate possibility of advices working with =remote= hosts.
+
+#+begin_src emacs-lisp
+  (let ((default-directory "/ssh:raspberrypi:/"))
+    (compile "/bin/sh -c dtach -c dtach.socket bash -c \"ls -la\""))
+#+end_src
+
+#+RESULTS:
+: #<buffer *compilation*>
+
+#+begin_src emacs-lisp
+  (let ((default-directory "/ssh:raspberrypi:/"))
+    (compile "ls -la"))
+#+end_src
+
+#+RESULTS:
+: #<buffer *compilation*>
+
+Need to ignore when =make-process= is called with the following arguments. For example matching the =:name= property.
+
+#+begin_src text
+  (:name "*tramp/ssh raspberrypi*" :buffer #<buffer *tramp/ssh raspberrypi*> :command ("/bin/sh" "-i"))
+#+end_src
+
+The following works in =compile= manually.
+
+#+begin_src sh
+  dtach -c dtach.socket bash -c 'ls -la'
+#+end_src
+
+Which in =make-process= becomes the following.
+
+#+begin_src emacs-lisp :results raw
+  test
+#+end_src
+
+#+RESULTS:
+(:name compilation :buffer *compilation* :command (/bin/sh -c dtach -c dtach.socket bash -c "ls -la") :stderr nil :noquery nil :file-handler t)
