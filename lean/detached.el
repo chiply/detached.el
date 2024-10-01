@@ -85,9 +85,9 @@
 The function will either create or attach to a detached process.  The
 advice will alter the command accordingly before calling FN with
 ARGS."
-  (when (and (detached-process-config :enabled)
+  ;; TODO: Remove nil figure out a way to control when to use `make-process' and when to use `start-file-process'
+  (when (and nil (detached-process-config :enabled)
              (not (file-remote-p default-directory))
-             (not detached-current-process)
              (not (string-match "tramp" (plist-get args :name))))
     (if (eq 'attach (detached-process-config :process-mode))
         ;; Attach
@@ -111,83 +111,24 @@ ARGS."
 The function will either create or attach to a detached process.  The
 advice will alter the command accordingly before calling FN with
 ARGS."
-  (when (and (detached-process-config :enabled)
-             (file-remote-p default-directory))
+  (when (and
+         (detached-process-config :enabled)
+         (file-remote-p default-directory))
     (pcase-let* ((`(,name ,buffer . ,program-and-args) args))
-      (let* ((command (funcall detached-command-transformer program-and-args))
-             (id (detached--create-process-id command))
-             (dtach-command
-              `("-c" ,(format "dtach -c dtach.socket bash -c \"%s\"" command))))
-        (unless (file-exists-p detached-process-directory)
-          (make-directory detached-process-directory t))
-        (detached-watch-directory detached-process-directory)
-        (detached-db-add-process :id id
-                                 :type (symbol-name detached--process-type)
-                                 :command "bash"
-                                 :directory detached-process-directory
-                                 :working-directory default-directory)
-        (setq detached-process-id id)
-        (setq detached-current-process (detached-db-get-process :id id))
-        (with-current-buffer buffer
-          (setq detached-attached-process detached-process-id))
-        (setq args `(,name ,buffer "/bin/bash" ,@dtach-command)))))
-  
-  ;; TODO: Consider deprecating this function
-  (when (and detached-process nil)
-    (pcase-let* ((`(,name ,buffer . ,program-and-args) args))
-      (if (eq 'attach detached-process-mode)
+      (if (eq 'attach (detached-process-config :process-mode))
           ;; Attach
-          (let* ((id (plist-get detached-current-process :id))
-                 (dtach-command
-                  `("-a"
-                    ,(expand-file-name (concat id ".socket") detached-process-directory))))
-            (setq args `(,name ,buffer "dtach" ,@dtach-command)))
+          (setq args (plist-put args :command (detached-process-attach-cmd
+                                               detached-current-process)))
         ;; Create
-        (let* ((command (funcall detached-command-transformer program-and-args))
-               (id (detached--create-process-id command))
-               ;; For run-python with simple setup
-               (dtach-command
-                `("-c"
-                  ,(expand-file-name (concat id ".socket") detached-process-directory)
-                  "-z" "-r" "none" "bash" "-c"
-                  ,(format "{ python3 -i; } 2>&1 | tee %s"
-                           (expand-file-name (concat id ".log") detached-process-directory))))
-               ;; For run-python with script, this seems to work better, even though the logs will get noisy
-               (dtach-command
-                `("-c"
-                  ,(expand-file-name (concat id ".socket") detached-process-directory)
-                  "-z" "-r" "none" "bash" "-c"
-                  ,(format "script --quiet --flush --return --log-out %s%s"
-                           (expand-file-name (concat id ".log") detached-process-directory)
-                           (format " --command \"%s\"" "python3 -i"))))
-               ;; For org-babel-sh
-               (dtach-command
-                `("-c"
-                  ,(expand-file-name (concat id ".socket") detached-process-directory)
-                  "-z" "-r" "none" "bash" "-c"
-                  ,(format "{ bash -i; } 2>&1 | tee %s"
-                           (expand-file-name (concat id ".log") detached-process-directory))))
-               (dtach-command
-                (if (eq 'command detached-dtach-type)
-                    `("-c"
-                      ,(expand-file-name (concat id ".socket") detached-process-directory)
-                      "-z" "-r" "none" "bash" "-c"
-                      ,(format "script --quiet --flush --return --log-out %s%s"
-                               (expand-file-name (concat id ".log") detached-process-directory)
-                               (format " --command \"%s\"" command))))))
-          (unless (file-exists-p detached-process-directory)
-            (make-directory detached-process-directory t))
-          (detached-watch-directory detached-process-directory)
-          (detached-db-add-process :id id
-                                   :type (symbol-name detached--process-type)
-                                   :command "bash"
-                                   :directory detached-process-directory
-                                   :working-directory default-directory)
-          (setq detached-process-id id)
+        (let* ((command (funcall (detached-process-config :command-transformer) program-and-args))
+               (process (detached-create-process command))
+               (dtach-command (detached-process-create-cmd process)))
+          (setq detached-process-id (detached-process-id process))
+          (setq args `(,name ,buffer ,@dtach-command))
           (with-current-buffer buffer
-            (setq detached-attached-process detached-process-id))
-          (setq args `(,name ,buffer "dtach" ,@dtach-command))))))
-  
+            ;; TODO: Make this a more generic solution
+            (setq detached-attached-process detached-process-id)
+            (detached-mode))))))
   (apply fn args))
 
 ;;;;; Advice functions
