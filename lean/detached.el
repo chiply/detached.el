@@ -276,6 +276,7 @@ ARGS."
                               :log-type (symbol-name (detached-process-config :log-type))
                               :dtach-type (symbol-name (detached-process-config :dtach-type))
                               :command command
+                              ;; TODO: This needs to take remote host into account
                               :directory detached-process-directory
                               :working-directory default-directory)
      ;; Monitor directory where .socket and .log resides
