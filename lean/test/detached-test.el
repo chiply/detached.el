@@ -53,8 +53,10 @@
   (let* ((detached-dtach-program "dtach")
          (process `(:id "1" :directory "/tmp/foo"))
          (remote-process `(:id "2" :directory "/ssh:remote:/tmp/bar")))
-    (should (equal (detached-process-attach-cmd process) `("dtach" "-a" "/tmp/foo/1.socket")))
-    (should (equal (detached-process-attach-cmd remote-process) `("dtach" "-a" "/tmp/bar/2.socket")))))
+    (should (equal (detached-process-attach-cmd process)
+                   `("dtach" "-a" "/tmp/foo/1.socket")))
+    (should (equal (detached-process-attach-cmd remote-process)
+                   `("dtach" "-a" "/tmp/bar/2.socket")))))
 
 (ert-deftest detached-process-config-test ()
   "Test function `detached-process-config'."
@@ -62,6 +64,25 @@
                                            :log-type terminal)))
     (should (equal (detached-process-config :origin) 'test))
     (should (equal (detached-process-config :log-type) 'terminal))))
+
+(ert-deftest detached-process-script-cmd-test ()
+  "Test function `detached-process-script-cmd'."
+  (let* ((command-process `(:id "1" :directory "/ssh:remote:/tmp/bar" :command "foo" :dtach-type command))
+         (session-process `(:id "2" :directory "/ssh:remote:/tmp/bar" :command "bar" :dtach-type session)))
+    (should (equal (detached-process-script-cmd command-process)
+                   "script --quiet --flush --return --log-out /tmp/bar/1.log --command \"foo\""))
+    (should (equal (detached-process-script-cmd session-process)
+                   "script --quiet --flush --return --log-out /tmp/bar/2.log"))))
+
+(ert-deftest detached-process-tee-cmd-test ()
+  "Test function `detached-process-tee-cmd'."
+  (let* ((detached-process-shell "bash")
+         (command-process `(:id "1" :directory "/ssh:remote:/tmp/bar" :command "foo" :dtach-type command))
+         (session-process `(:id "2" :directory "/ssh:remote:/tmp/bar" :command "bar" :dtach-type session)))
+    (should (equal (detached-process-tee-cmd command-process)
+                   "{ bash -c \"foo\"; } 2>&1 | tee /tmp/bar/1.log"))
+    (should (equal (detached-process-tee-cmd session-process)
+                   "{ bar; } 2>&1 | tee /tmp/bar/2.log"))))
 
 (provide 'detached-test)
 
