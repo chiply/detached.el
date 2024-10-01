@@ -119,7 +119,6 @@ This function is used by `async-shell-command'.")
 The function will either create or attach to a detached process.  The
 advice will alter the command accordingly before calling FN with
 ARGS."
-  ;; TODO: Make dtach command solution more generic to avoid code duplication here
   (when (and (detached-process-config :enabled)
              (not (file-remote-p default-directory))
              (not detached-current-process)
@@ -129,25 +128,9 @@ ARGS."
         (setq args (plist-put args :command (detached-process-attach-cmd
                                              detached-current-process)))
       ;; Create
-      ;; TODO: Use `detached-dtach-type' and `detached-log-typ' to generate a more customized dtach-command
       (let* ((command (funcall (detached-process-config :command-transformer) (plist-get args :command)))
-             (id (detached--create-process-id command))
-             ;; Using script
-             (dtach-command
-              `("dtach" "-c"
-                ,(expand-file-name (concat id ".socket") detached-process-directory)
-                "-z" "-r" "none" "bash" "-c"
-                ,(format "script --quiet --flush --return --log-out %s%s"
-                         (expand-file-name (concat id ".log") detached-process-directory)
-                         (format " --command \"%s\"" command)))))
-        (unless (file-exists-p detached-process-directory)
-          (make-directory detached-process-directory t))
-        (detached-watch-directory detached-process-directory)
-        (detached-db-add-process :id id
-                                 :type (symbol-name detached--process-type)
-                                 :command command
-                                 :directory detached-process-directory
-                                 :working-directory default-directory)
+             (process (detached-create-process command))
+             (dtach-command (detached-process-create-cmd process)))
         (setq args (plist-put args :command dtach-command)))))
   (apply fn args))
 
@@ -367,10 +350,10 @@ ARGS."
     ;; TODO: Replace with detached-with-connection-local-variables
     (with-connection-local-variables
      (detached-db-add-process :id id
-                              :process-type (detached-process-config :process-type)
-                              :origin (detached-process-config :origin)
-                              :log-type (detached-process-config :log-type)
-                              :dtach-type (detached-process-config :dtach-type)
+                              :origin (symbol-name (detached-process-config :origin))
+                              :type (symbol-name (detached-process-config :process-type))
+                              :log-type (symbol-name (detached-process-config :log-type))
+                              :dtach-type (symbol-name (detached-process-config :dtach-type))
                               :command command
                               :directory detached-process-directory
                               :working-directory default-directory)
@@ -378,9 +361,9 @@ ARGS."
      (unless (file-exists-p detached-process-directory)
        (make-directory detached-process-directory t))
      (detached-watch-directory detached-process-directory))
-    (detached-db-get-process id)))
+    (detached-db-get-process :id id)))
 
-(cl-defun detached-process-create-cmd (process &key (return-type list))
+(cl-defun detached-process-create-cmd (process &key (return-type 'list))
   "Return command to create a `detached' PROCESS.
 
 Optionally specify the RETURN-TYPE."
@@ -388,11 +371,11 @@ Optionally specify the RETURN-TYPE."
                       `(,detached-dtach-program
                         "-c" ,(detached-process-socket process)
                         "-z" "-r" "none" ,detached-process-shell "-c"
-                        ,(detached-process-script process))
+                        ,(detached-process-script-cmd process))
                     `(,detached-dtach-program
                       "-c" ,(detached-process-socket process)
                       "-z" "-r" "none" ,detached-process-shell "-c"
-                      ,(detached-process-tee process)))))
+                      ,(detached-process-tee-cmd process)))))
     (if (eq 'list return-type)
         command
       (string-join command " "))))
@@ -423,6 +406,10 @@ Optionally specify the RETURN-TYPE."
                                           :relative-path t)))
     `(,detached-dtach-program "-a" ,socket)))
 
+(defun detached-process-log-type (process)
+  "Return type of log used to log PROCESS output."
+  (intern (plist-get process :log-type)))
+
 (cl-defun detached-process-socket (process &key (relative-path nil))
   "Return path to socket for PROCESS.
 
@@ -446,7 +433,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 
 (defun detached-process-dtach-type (process)
   "Return dtach type for PROCESS."
-  (plist-get process :dtach-type))
+  (intern (plist-get process :dtach-type)))
 
 (cl-defun detached-process-directory (process)
   "Return PROCESS directory."
