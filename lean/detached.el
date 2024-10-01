@@ -456,6 +456,21 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 
 ;;;; Commands
 
+(defun detached-shell ()
+  "Launch a `detached' `shell'."
+  (interactive)
+  (let ((detached-process-config
+         `(:enabled t
+                    :origin shell
+                    :log-type terminal
+                    :process-type session
+                    :process-mode create
+                    :dtach-type session
+                    :command-transformer
+                    ,(lambda (command)
+                       (string-join command " ")))))
+    (call-interactively #'shell)))
+
 (defun detached-org-babel-sh-attach ()
   "Attach to a `detached' org-babel-sh process."
   (interactive)
