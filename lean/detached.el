@@ -568,6 +568,7 @@ Update all processes which resides in DIRECTORY."
    (let* ((process (detached-create-process string))
           (dtach-command (string-join (detached-process-create-cmd process :return-type 'list) " ")))
      ;; TODO: Investigate bug here, it doesn't launch properly
+     ;; Used to work in commit 8ceed46099e8c1fc612c7c2cba8b385a4d14532e
      (setq detached-attached-process (detached-process-id process))
      (detached-mode)
      (comint-simple-send proc dtach-command))))
