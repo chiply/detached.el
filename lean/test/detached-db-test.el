@@ -25,8 +25,11 @@
 (cl-defun detached-db-test--create-process (&key id type command directory working-directory status)
   "Create a process property list as the one returned from the database."
   `(:id ,id
-        :type ,(or type "command")
+        :origin "test"
         :command ,(or command "ls")
+        :type ,(or type "command")
+        :log-type "terminal"
+        :dtach-type "command"
         :directory ,(or directory "/tmp/detached")
         :working-directory ,(or working-directory "~/")
         :status ,(or status "running")))
@@ -34,8 +37,11 @@
 (defun detached-db-test--add-process (process)
   "Add PROCESS to the database."
   (detached-db-add-process :id (plist-get process :id)
-                           :type (plist-get process :type)
+                           :origin (plist-get process :origin)
                            :command (plist-get process :command)
+                           :type (plist-get process :type)
+                           :log-type (plist-get process :log-type)
+                           :dtach-type (plist-get process :dtach-type)
                            :directory (plist-get process :directory)
                            :working-directory (plist-get process :working-directory)
                            :status (plist-get process :status)))

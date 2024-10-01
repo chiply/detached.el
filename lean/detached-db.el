@@ -18,8 +18,11 @@
 ;;;;; Private
 
 (defvar detached-db--schema '("id TEXT PRIMARY KEY"
-                              "type TEXT"
+                              "origin TEXT"
                               "command TEXT"
+                              "type TEXT"
+                              "log_type TEXT"
+                              "dtach_type TEXT"
                               "directory TEXT"
                               "working_directory TEXT"
                               "status TEXT")
@@ -39,7 +42,7 @@
                     (format "CREATE TABLE processes (%s);"
                             (string-join detached-db--schema ", ")))))
 
-(cl-defun detached-db-add-process (&key id type command directory working-directory (status "initialized"))
+(cl-defun detached-db-add-process (&key id origin command type log-type dtach-type directory working-directory (status "initialized"))
   "Add a process to the detached database.
 
 ID is the ID of the process.
@@ -49,8 +52,8 @@ DIRECTORY is where the process .socket and .log resides.
 WORKING-DIRECTORY is the directory where the process runs.
 STATUS is the state of the process."
   (sqlite-execute detached-db--connection
-                  "INSERT INTO processes (id, type, command, directory, working_directory, status) VALUES (?, ?, ?, ?, ?, ?);"
-                  `(,id ,type ,command ,directory ,working-directory ,status)))
+                  "INSERT INTO processes (id, origin, command, type, log_type, dtach_type, directory, working_directory, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);"
+                  `(,id ,origin ,command ,type ,log-type ,dtach-type ,directory ,working-directory ,status)))
 
 (cl-defun detached-db-get-process (&key id)
   "Get the process with ID."
@@ -94,10 +97,13 @@ STATUS is the state of the process."
 
 (defun detached-db--process-to-plist (process)
   "Parse a PROCESS list into a property list."
-  (pcase-let* ((`(,id ,type ,command ,directory ,working-directory ,status) process))
+  (pcase-let* ((`(,id ,origin ,command ,type ,log-type ,dtach-type ,directory ,working-directory ,status) process))
     `(:id ,id
-          :type ,type
+          :origin ,origin
           :command ,command
+          :type ,type
+          :log-type ,log-type
+          :dtach-type ,dtach-type
           :directory ,directory
           :working-directory ,working-directory
           :status ,status)))
