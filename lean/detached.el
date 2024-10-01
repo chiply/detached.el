@@ -79,40 +79,6 @@
 
 ;;;; Start processes
 
-(defun detached-start-process-shell-command (fn &rest args)
-  "Advice around `start-process-shell-command'.
-
-The function will either create or attach to a detached process.  The
-advice will alter the command accordingly before calling FN with
-ARGS."
-  (pcase-let* ((`(,name ,buffer ,command) args)
-               (id (detached--create-process-id command))
-               (detached--process-type 'command)
-               (dtach-command (detached--get-dtach-command id command)))
-    (if (not detached-process)
-        (apply fn args)
-      (detached-watch-directory detached-process-directory)
-      (detached-db-add-process :id id
-                               :type (symbol-name detached--process-type)
-                               :command command
-                               :directory detached-process-directory
-                               :working-directory default-directory)
-      (setq args `(,name ,buffer ,dtach-command))
-      (setq detached-process-id id)
-      (with-current-buffer buffer
-        (setq detached-attached-process id)
-        (detached-mode))
-      (apply fn args))))
-
-(defalias 'detached-start-file-process-shell-command 'detached-start-process-shell-command
-  "Advice around `start-file-process-shell-command'.
-
-The function will either create or attach to a detached process.  The
-advice will alter the command accordingly before calling FN with
-ARGS.
-
-This function is used by `async-shell-command'.")
-
 (defun detached-make-process (fn &rest args)
   "Advice around `make-process'.
 
@@ -719,11 +685,9 @@ Update all processes which resides in DIRECTORY."
   (advice-add 'org-babel-execute:shell :around #'detached-org-babel-sh)
 
   ;; Integrate with low-level functions that create processes
-  ;;(advice-add 'start-file-process-shell-command :around #'detached-start-file-process-shell-command) ;; TODO: clash with make-process can be removed?
-  (advice-add 'start-file-process :around #'detached-start-file-process) ;; TODO: clash with make-process
-  (advice-add 'start-process-shell-command :around #'detached-start-process-shell-command)
   (advice-add 'make-process :around #'detached-make-process)
-
+  (advice-add 'start-file-process :around #'detached-start-file-process) ;; TODO: clash with make-process
+  
   ;; Integrate with other necessary functions
   (advice-add 'org-babel-sh-evaluate :around #'detached-org-babel-sh-id)
 
