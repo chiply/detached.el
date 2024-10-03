@@ -487,6 +487,67 @@ Make the path relative to the process host if RELATIVE-PATH is t."
     (detached-mode -1)
     (setq detached-attached-process nil)))
 
+(defun detached-eshell-command ()
+  "Start a `detached' process of type command."
+  ;; TODO: There is a peculiarity with `eshell' chained commands such as:
+  ;; guix pull && guix pull --news --details
+  ;; will be split
+  (interactive nil 'eshell-mode) ;; TODO: Byte compilation complains about this form
+  (let* ((detached-process-config
+          `(:enabled t
+                     :origin eshell
+                     :log-type terminal
+                     :process-type command
+                     :process-mode create
+                     :dtach-type command)))
+    (call-interactively #'eshell-send-input)))
+
+(defun detached-eshell-attach-to-process ()
+  "Attach to `detached' process."
+  (interactive)
+  (when-let* ((detached-process-id (detached-select-process))
+              (process (detached-db-get-process detached-process-id))
+              (dtach-command (detached-process-attach-cmd process :return-type 'string)))
+    (cl-letf* ((symbol-function #'eshell-add-to-history) #'ignore)
+      (let ((kill-ring nil))
+        (eshell-kill-input))
+      ;; Hide the input from the user
+      (let ((begin (point))
+            (end))
+        (insert input)
+        (setq end (point))
+        (overlay-put (make-overlay begin end) 'invisible t)
+        (insert " "))
+      (setq detached-attached-process detached-process-id)
+      (detached-mode)
+      (call-interactively #'eshell-send-input))))
+
+(defun detached-eshell-detach-process ()
+  "Detach current `detached' process."
+  (interactive)
+  (when detached-attached-process
+    (when-let* ((process (detached--eshell-get-dtach-process)))
+      (detached-mode -1)
+      (setq detached-attached-process nil)
+      (process-send-string process "\C-\\"))))
+
+(defun detached-eshell-external-command (orig-fun &rest args)
+  "TBD."
+  (if (detached-process-config :enabled)
+      (let* ((command (string-trim-right (string-join (flatten-list args) " ")))
+             (process (detached-create-process command))
+             (dtach-command (detached-process-create-cmd process :return-type 'list)))
+        (setq detached-attached-process (detached-process-id process))
+        (detached-mode)
+        (apply orig-fun `(,(seq-first dtach-command) ,(seq-rest dtach-command))))
+    (apply orig-fun args)))
+
+(defun detached--eshell-get-dtach-process ()
+  "Return `eshell' process if `detached' is running."
+  (when-let* ((process (and eshell-process-list (caar eshell-process-list))))
+    (and (string= (process-name process) "dtach")
+         process)))
+
 (defun detached-view-process-output ()
   "View the output of a `detached' process."
   (interactive)
@@ -659,6 +720,7 @@ Update all processes which resides in DIRECTORY."
   (advice-add 'compile :around #'detached-compile)
   (advice-add 'run-python :around #'detached-run-python)
   (advice-add 'org-babel-execute:shell :around #'detached-org-babel-sh)
+  (advice-add 'eshell-external-command :around #'detached-eshell-external-command)
 
   ;; Integrate with low-level functions that create processes
   (advice-add 'make-process :around #'detached-make-process)
