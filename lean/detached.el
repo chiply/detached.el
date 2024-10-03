@@ -98,10 +98,11 @@ ARGS."
              (dtach-command (detached-process-create-cmd process)))
         (setq detached-process-id (detached-process-id process))
         (setq args (plist-put args :command dtach-command))
-        (with-current-buffer (plist-get args :buffer)
-          ;; TODO: Make this a more generic solution
-          (setq detached-attached-process detached-process-id)
-          (detached-mode)))))
+        (when-let ((buffer (get-buffer (plist-get args :buffer))))
+          (with-current-buffer buffer
+            ;; TODO: Make this a more generic solution
+            (setq detached-attached-process detached-process-id)
+            (detached-mode))))))
   (apply fn args))
 
 (defun detached-start-file-process (fn &rest args)
