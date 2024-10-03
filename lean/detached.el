@@ -100,7 +100,7 @@ ARGS."
         (setq args (plist-put args :command dtach-command))
         (when-let ((buffer (get-buffer (plist-get args :buffer))))
           (with-current-buffer buffer
-            ;; TODO: Make this a more generic solution
+            ;; TODO: This pattern exists often in the code there should be a solution for it
             (setq detached-attached-process detached-process-id)
             (detached-mode))))))
   (apply fn args))
@@ -667,9 +667,6 @@ Update all processes which resides in DIRECTORY."
   ;; Integrate with 3rd party packages
   ;; TODO: Move out from core
   (advice-add 'dired-rsync :around #'detached-dired-rsync))
-
-;; TODO: It works to store the full path
-;; (file-remote-p "/ssh:niklas@raspberrypi:" 'host nil)
 
 (provide 'detached)
 
