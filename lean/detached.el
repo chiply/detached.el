@@ -294,11 +294,15 @@ Optionally specify the RETURN-TYPE."
                        `(,detached-dtach-program
                          "-c" ,(detached-process-socket process :relative-path t)
                          "-z" "-r" "none" ,detached-process-shell "-c"
-                         ,(detached-process-script-cmd process return-string))
+                         ,(if return-string
+                              (format "\"%s\"" (detached-process-script-cmd process return-string))
+                            (detached-process-script-cmd process return-string)))
                      `(,detached-dtach-program
                        "-c" ,(detached-process-socket process :relative-path t)
                        "-z" "-r" "none" ,detached-process-shell "-c"
-                       ,(detached-process-tee-cmd process return-string)))))
+                       ,(if return-string
+                            (format "\"%s\"" (detached-process-tee-cmd process return-string))
+                          (detached-process-tee-cmd process return-string))))))
     (if return-string
         (string-join command " ")
       command)))
@@ -566,9 +570,7 @@ Update all processes which resides in DIRECTORY."
   "Create a `detached' process based on STRING and send to PROC."
   (with-connection-local-variables
    (let* ((process (detached-create-process string))
-          (dtach-command (string-join (detached-process-create-cmd process :return-type 'list) " ")))
-     ;; TODO: Investigate bug here, it doesn't launch properly
-     ;; Used to work in commit 8ceed46099e8c1fc612c7c2cba8b385a4d14532e
+          (dtach-command (detached-process-create-cmd process :return-type 'string)))
      (setq detached-attached-process (detached-process-id process))
      (detached-mode)
      (comint-simple-send proc dtach-command))))

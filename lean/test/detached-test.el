@@ -84,6 +84,28 @@
     (should (equal (detached-process-tee-cmd session-process)
                    "{ bar; } 2>&1 | tee /tmp/bar/2.log"))))
 
+(ert-deftest detached-process-create-cmd-test ()
+  "Test function `detached-process-create-cmd'."
+  (cl-letf* (((symbol-function #'detached-process-script-cmd)
+              (lambda (&rest _input) "script"))
+             ((symbol-function #'detached-process-tee-cmd)
+              (lambda (&rest _input) "tee"))
+             (detached-dtach-program "dtach")
+             (detached-process-shell "bash")
+             (terminal-log-process `(:id "1" :directory "/ssh:remote:/tmp/foo" :log-type "terminal"))
+             (text-log-process `(:id "2" :directory "/ssh:remote:/tmp/foo" :log-type "text")))
+    ;; Terminal process log
+    (should (equal `("dtach" "-c" "/tmp/foo/1.socket" "-z" "-r" "none" "bash" "-c" "script")
+                   (detached-process-create-cmd terminal-log-process)))
+    (should (string= "dtach -c /tmp/foo/1.socket -z -r none bash -c \"script\""
+                     (detached-process-create-cmd terminal-log-process :return-type 'string)))
+
+    ;; Text process log
+    (should (equal `("dtach" "-c" "/tmp/foo/2.socket" "-z" "-r" "none" "bash" "-c" "tee")
+                   (detached-process-create-cmd text-log-process)))
+    (should (string= "dtach -c /tmp/foo/2.socket -z -r none bash -c \"tee\""
+                     (detached-process-create-cmd text-log-process :return-type 'string)))))
+
 (provide 'detached-test)
 
 ;;; detached-test.el ends here
