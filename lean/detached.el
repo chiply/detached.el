@@ -45,9 +45,6 @@
 (defvar detached-process-id nil
   "The value is the id of the detached process.")
 
-(defvar detached-current-process nil
-  "The value is a process if one exists in the current scope.")
-
 (defvar detached-command-transformer nil
   "Transformer function of commands.")
 
@@ -90,19 +87,20 @@ ARGS."
              (not (string-match "tramp" (plist-get args :name))))
     (if (eq 'attach (detached-process-config :process-mode))
         ;; Attach
-        (setq args (plist-put args :command (detached-process-attach-cmd
-                                             detached-current-process)))
+        (let* ((process (detached-db-get-process :id detached-process-id))
+               (dtach-command (detached-process-attach-cmd process)))
+          (setq args (plist-put args :command dtach-command)))
       ;; Create
       (let* ((command (funcall (detached-process-config :command-transformer) (plist-get args :command)))
              (process (detached-create-process command))
              (dtach-command (detached-process-create-cmd process)))
         (setq detached-process-id (detached-process-id process))
-        (setq args (plist-put args :command dtach-command))
-        (when-let ((buffer (get-buffer (plist-get args :buffer))))
-          (with-current-buffer buffer
-            ;; TODO: This pattern exists often in the code there should be a solution for it
-            (setq detached-attached-process detached-process-id)
-            (detached-mode))))))
+        (setq args (plist-put args :command dtach-command))))
+    (when-let ((buffer (get-buffer (plist-get args :buffer))))
+      (with-current-buffer buffer
+        ;; TODO: This pattern exists often in the code there should be a solution for it
+        (setq detached-attached-process detached-process-id)
+        (detached-mode))))
   (apply fn args))
 
 (defun detached-start-file-process (fn &rest args)
@@ -116,18 +114,19 @@ ARGS."
     (pcase-let* ((`(,name ,buffer . ,program-and-args) args))
       (if (eq 'attach (detached-process-config :process-mode))
           ;; Attach
-          (setq args (plist-put args :command (detached-process-attach-cmd
-                                               detached-current-process)))
+          (let* ((process (detached-db-get-process :id detached-process-id))
+                 (dtach-command (detached-process-attach-cmd process)))
+            (setq args `(,name ,buffer ,@dtach-command)))
         ;; Create
         (let* ((command (funcall (detached-process-config :command-transformer) program-and-args))
                (process (detached-create-process command))
                (dtach-command (detached-process-create-cmd process)))
           (setq detached-process-id (detached-process-id process))
-          (setq args `(,name ,buffer ,@dtach-command))
-          (with-current-buffer buffer
-            ;; TODO: Make this a more generic solution
-            (setq detached-attached-process detached-process-id)
-            (detached-mode))))))
+          (setq args `(,name ,buffer ,@dtach-command))))
+      (with-current-buffer buffer
+        ;; TODO: Make this a more generic solution
+        (setq detached-attached-process detached-process-id)
+        (detached-mode))))
   (apply fn args))
 
 ;;;;; Advice functions
@@ -148,8 +147,7 @@ ARGS."
                     ,(lambda (command)
                        (pcase-let ((`(,shell ,shell-flag ,args) command))
                          args))))
-        (detached-process-id nil)
-        (detached-current-process nil))
+        (detached-process-id nil))
     (apply fn args)))
 
 (defun detached-async-shell-command (fn &rest args)
@@ -168,8 +166,7 @@ ARGS."
                     ,(lambda (command)
                        (pcase-let ((`(,shell ,shell-flag ,args) command))
                          args))))
-        (detached-process-id nil)
-        (detached-current-process nil))
+        (detached-process-id nil))
     (apply fn args)))
 
 (defun detached-run-python (fn &rest args)
@@ -187,8 +184,7 @@ ARGS."
                     :command-transformer
                     ,(lambda (command)
                        (string-join command " "))))
-        (detached-process-id nil)
-        (detached-current-process nil))
+        (detached-process-id nil))
     ;; TODO: The log doesn't contain the prompt for the python
     ;; interpreter, can that be solved?
     (apply fn args)))
@@ -211,8 +207,7 @@ ARGS."
                           :command-transformer
                           ,(lambda (_command)
                              (concat "bash" " -i"))))
-              (detached-process-id nil)
-              (detached-current-process nil))
+              (detached-process-id nil))
           (apply fn args))
       (apply fn args))))
 
@@ -233,8 +228,7 @@ ARGS."
                     ,(lambda (command)
                        (pcase-let ((`(,_shell-file-name ,_shell-command-switch ,command) command))
                          command))))
-        (detached-process-id nil)
-        (detached-current-process nil))
+        (detached-process-id nil))
     (apply fn args)))
 
 (defun detached-org-babel-sh-id (fn &rest args)
@@ -402,10 +396,10 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   (plist-get detached-process-config key))
 
 (defun detached-select-process ()
-  "Select a `detached' process."
+  "Select a `detached' process and return its id."
   (when-let* ((processes (seq-map #'detached-process-id (detached-db-get-processes)))
               (id (completing-read "Select process: " processes)))
-    (detached-db-get-process :id id)))
+    id))
 
 (defun detached-sync-local-directories ()
   "Sync all local `detached' directories."
@@ -447,7 +441,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   (let ((detached-process-config
          `(:enabled t
                     :process-mode attach))
-        (detached-current-process (detached-select-process)))
+        (detached-process-id (detached-select-process)))
     (cl-letf* (((symbol-function #'org-babel-comint-wait-for-output) #'ignore))
       (org-babel-initiate-session))))
 
@@ -457,7 +451,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   (let ((detached-process-config
          `(:enabled t
                     :process-mode attach))
-        (detached-current-process (detached-select-process)))
+        (detached-process-id (detached-select-process)))
     (call-interactively #'run-python)))
 
 (defun detached-shell-command ()
@@ -476,12 +470,11 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 (defun detached-shell-attach-to-process ()
   "Attach to a `detached' process."
   (interactive nil 'shell-mode)
-  (when-let* ((process (detached-select-process))
-              (command (detached-process-attach-cmd process :return-type 'string)))
-    (detached-mode)
-    (setq detached-attached-process (detached-process-id process))
-    ;; TODO: Make this more stealthy
-    (insert command)
+  (when-let* ((detached-process-config
+               `(:enabled t
+                          :process-mode attach))
+              (detached-process-id (detached-select-process))
+              (comint-input-sender #'detached--shell-input-sender))
     (comint-send-input)))
 
 (defun detached-shell-detach-process ()
@@ -497,7 +490,8 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 (defun detached-view-process-output ()
   "View the output of a `detached' process."
   (interactive)
-  (when-let* ((process (detached-select-process))
+  (when-let* ((detached-process-id (detached-select-process))
+              (process (detached-db-get-process :id detached-process-id))
               (log (detached-process-log process)))
     ;; TODO: Improve opening of file, add parsing etc.
     (find-file-other-window log)))
@@ -505,7 +499,8 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 (defun detached-tail-process-output ()
   "Tail the output of a `detached' process."
   (interactive)
-  (when-let* ((process (detached-select-process))
+  (when-let* ((detached-process-id (detached-select-process))
+              (process (detached-db-get-process :id detached-process-id))
               (log (detached-process-log process)))
     (find-file-other-window log)
     (auto-revert-tail-mode)))
@@ -570,11 +565,19 @@ Update all processes which resides in DIRECTORY."
 (defun detached--shell-input-sender (proc string)
   "Create a `detached' process based on STRING and send to PROC."
   (with-connection-local-variables
-   (let* ((process (detached-create-process string))
-          (dtach-command (detached-process-create-cmd process :return-type 'string)))
-     (setq detached-attached-process (detached-process-id process))
-     (detached-mode)
-     (comint-simple-send proc dtach-command))))
+   (if (eq 'attach (detached-process-config :process-mode))
+       ;; Attach
+       (let* ((process (detached-db-get-process :id detached-process-id))
+              (dtach-command (detached-process-attach-cmd process :return-type 'string)))
+         (setq string dtach-command))
+     ;; Create
+     (let* ((process (detached-create-process string))
+            (dtach-command (detached-process-create-cmd process :return-type 'string)))
+       (setq detached-process-id (detached-process-id process))
+       (setq string dtach-command)))
+   (setq detached-attached-process detached-process-id)
+   (detached-mode)
+   (comint-simple-send proc string)))
 
 (defun detached--watch-handler (event)
   "Act on EVENT in a detached process directory."
