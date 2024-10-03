@@ -492,6 +492,12 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   ;; TODO: There is a peculiarity with `eshell' chained commands such as:
   ;; guix pull && guix pull --news --details
   ;; will be split
+
+  ;; A possible solution could be to advice `eshell-parse-arguments' which is used in `eshell-parse-command'
+
+  ;; Use the following to extract the current command
+  ;; (buffer-substring-no-properties
+  ;;			       eshell-last-output-end (1- (point)))
   (interactive nil 'eshell-mode) ;; TODO: Byte compilation complains about this form
   (let* ((detached-process-config
           `(:enabled t
@@ -499,22 +505,24 @@ Make the path relative to the process host if RELATIVE-PATH is t."
                      :log-type terminal
                      :process-type command
                      :process-mode create
-                     :dtach-type command)))
+                     :dtach-type command))
+         (detached-process-id nil))
     (call-interactively #'eshell-send-input)))
 
 (defun detached-eshell-attach-to-process ()
   "Attach to `detached' process."
   (interactive)
   (when-let* ((detached-process-id (detached-select-process))
-              (process (detached-db-get-process detached-process-id))
+              (process (detached-db-get-process :id detached-process-id))
               (dtach-command (detached-process-attach-cmd process :return-type 'string)))
-    (cl-letf* ((symbol-function #'eshell-add-to-history) #'ignore)
+    (cl-letf* (((symbol-function #'eshell-add-to-history) #'ignore))
       (let ((kill-ring nil))
         (eshell-kill-input))
+      ;; TODO: Hiding the input doesn't work
       ;; Hide the input from the user
       (let ((begin (point))
             (end))
-        (insert input)
+        (insert dtach-command)
         (setq end (point))
         (overlay-put (make-overlay begin end) 'invisible t)
         (insert " "))
@@ -531,16 +539,30 @@ Make the path relative to the process host if RELATIVE-PATH is t."
       (setq detached-attached-process nil)
       (process-send-string process "\C-\\"))))
 
-(defun detached-eshell-external-command (orig-fun &rest args)
+(defun detached-eshell-parse-arguments (orig-fun &rest args)
   "TBD."
   (if (detached-process-config :enabled)
-      (let* ((command (string-trim-right (string-join (flatten-list args) " ")))
+      (let* ((command (buffer-substring-no-properties
+			           eshell-last-output-end (1- (point))))
              (process (detached-create-process command))
              (dtach-command (detached-process-create-cmd process :return-type 'list)))
         (setq detached-attached-process (detached-process-id process))
         (detached-mode)
-        (apply orig-fun `(,(seq-first dtach-command) ,(seq-rest dtach-command))))
+        dtach-command)
     (apply orig-fun args)))
+
+(advice-add 'eshell-parse-arguments :around #'detached-eshell-parse-arguments)
+
+;; (defun detached-eshell-external-command (orig-fun &rest args)
+;;   "TBD."
+;;   (if (detached-process-config :enabled)
+;;       (let* ((command (string-trim-right (string-join (flatten-list args) " ")))
+;;              (process (detached-create-process command))
+;;              (dtach-command (detached-process-create-cmd process :return-type 'list)))
+;;         (setq detached-attached-process (detached-process-id process))
+;;         (detached-mode)
+;;         (apply orig-fun `(,(seq-first dtach-command) ,(seq-rest dtach-command))))
+;;     (apply orig-fun args)))
 
 (defun detached--eshell-get-dtach-process ()
   "Return `eshell' process if `detached' is running."
@@ -720,7 +742,8 @@ Update all processes which resides in DIRECTORY."
   (advice-add 'compile :around #'detached-compile)
   (advice-add 'run-python :around #'detached-run-python)
   (advice-add 'org-babel-execute:shell :around #'detached-org-babel-sh)
-  (advice-add 'eshell-external-command :around #'detached-eshell-external-command)
+  ;; TODO: Bring back this advice
+  ;;(advice-add 'eshell-external-command :around #'detached-eshell-external-command)
 
   ;; Integrate with low-level functions that create processes
   (advice-add 'make-process :around #'detached-make-process)
