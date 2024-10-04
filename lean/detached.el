@@ -30,36 +30,11 @@
 
 ;;;;; Public
 
-(defvar detached-process nil ;; TODO: Deprecate
-  "The value is t when a detached process should be created.")
-
 (defvar detached-process-config nil
   "The value when non-nil contains the configuration for a detached process.")
 
-(defvar detached-enabled nil
-  "The value is t when a `detached' process should be used.")
-
-(defvar detached-process-mode nil
-  "The value describes the mode which is either attach or create.")
-
 (defvar detached-process-id nil
   "The value is the id of the detached process.")
-
-(defvar detached-command-transformer nil
-  "Transformer function of commands.")
-
-(defvar detached-origin nil
-  "The value defines the origin which uses `detached'.")
-
-(defvar detached-log-type nil
-  "The type of log to record of the `detached' process.  Values are
-  either terminal or text.")
-
-(defvar detached-process-type nil
-  "The value is the type of `detached' process.")
-
-(defvar detached-dtach-type nil
-  "The value is the type used when creating the dtach process.")
 
 (defvar-local detached-attached-process nil
   "If non-nil contains the id of the attached process.")
@@ -489,15 +464,6 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 
 (defun detached-eshell-command ()
   "Start a `detached' process of type command."
-  ;; TODO: There is a peculiarity with `eshell' chained commands such as:
-  ;; guix pull && guix pull --news --details
-  ;; will be split
-
-  ;; A possible solution could be to advice `eshell-parse-arguments' which is used in `eshell-parse-command'
-
-  ;; Use the following to extract the current command
-  ;; (buffer-substring-no-properties
-  ;;			       eshell-last-output-end (1- (point)))
   (interactive nil 'eshell-mode) ;; TODO: Byte compilation complains about this form
   (let* ((detached-process-config
           `(:enabled t
@@ -518,14 +484,14 @@ Make the path relative to the process host if RELATIVE-PATH is t."
     (cl-letf* (((symbol-function #'eshell-add-to-history) #'ignore))
       (let ((kill-ring nil))
         (eshell-kill-input))
-      ;; TODO: Hiding the input doesn't work
       ;; Hide the input from the user
       (let ((begin (point))
             (end))
         (insert dtach-command)
         (setq end (point))
-        (overlay-put (make-overlay begin end) 'invisible t)
-        (insert " "))
+        (put-text-property begin end 'invisible t)
+        (insert "\n"))
+      ;; Enable detached mode
       (setq detached-attached-process detached-process-id)
       (detached-mode)
       (call-interactively #'eshell-send-input))))
@@ -533,6 +499,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 (defun detached-eshell-detach-process ()
   "Detach current `detached' process."
   (interactive)
+  ;; TODO: Is this function necessary, C-c C-c works to detach.
   (when detached-attached-process
     (when-let* ((process (detached--eshell-get-dtach-process)))
       (detached-mode -1)
@@ -540,7 +507,9 @@ Make the path relative to the process host if RELATIVE-PATH is t."
       (process-send-string process "\C-\\"))))
 
 (defun detached-eshell-parse-arguments (orig-fun &rest args)
-  "TBD."
+  "Override ORIG-FUN parser and ARGS.
+
+Replace the output with `detached' generated command."
   (if (detached-process-config :enabled)
       (let* ((command (buffer-substring-no-properties
 			           eshell-last-output-end (1- (point))))
@@ -550,19 +519,6 @@ Make the path relative to the process host if RELATIVE-PATH is t."
         (detached-mode)
         dtach-command)
     (apply orig-fun args)))
-
-(advice-add 'eshell-parse-arguments :around #'detached-eshell-parse-arguments)
-
-;; (defun detached-eshell-external-command (orig-fun &rest args)
-;;   "TBD."
-;;   (if (detached-process-config :enabled)
-;;       (let* ((command (string-trim-right (string-join (flatten-list args) " ")))
-;;              (process (detached-create-process command))
-;;              (dtach-command (detached-process-create-cmd process :return-type 'list)))
-;;         (setq detached-attached-process (detached-process-id process))
-;;         (detached-mode)
-;;         (apply orig-fun `(,(seq-first dtach-command) ,(seq-rest dtach-command))))
-;;     (apply orig-fun args)))
 
 (defun detached--eshell-get-dtach-process ()
   "Return `eshell' process if `detached' is running."
@@ -742,8 +698,7 @@ Update all processes which resides in DIRECTORY."
   (advice-add 'compile :around #'detached-compile)
   (advice-add 'run-python :around #'detached-run-python)
   (advice-add 'org-babel-execute:shell :around #'detached-org-babel-sh)
-  ;; TODO: Bring back this advice
-  ;;(advice-add 'eshell-external-command :around #'detached-eshell-external-command)
+  (advice-add 'eshell-parse-arguments :around #'detached-eshell-parse-arguments)
 
   ;; Integrate with low-level functions that create processes
   (advice-add 'make-process :around #'detached-make-process)
