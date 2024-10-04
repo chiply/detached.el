@@ -36,6 +36,8 @@
 (require 'filenotify)
 (require 'subr-x)
 
+;;;;; Forward declarations
+
 (declare-function eshell-send-input "esh-mode")
 (declare-function eshell-kill-input "esh-mode")
 (declare-function eshell-add-to-history "em-hist")
