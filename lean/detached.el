@@ -7,14 +7,22 @@
 ;;;; Requirements
 
 (require 'filenotify)
+(require 'subr-x)
 
 (declare-function eshell-send-input "esh-mode")
 (declare-function eshell-kill-input "esh-mode")
 (declare-function eshell-add-to-history "em-hist")
 
 (declare-function org-babel-initiate-session "ob-core")
-(declare-function org-babel-comint-wait-for-input "ob-comint")
+(declare-function org-babel-comint-wait-for-output "ob-comint")
 (declare-function org-id-uuid "ob-macs")
+
+(declare-function comint-simple-send "comint")
+(declare-function comint-send-input "comint")
+
+(defvar comint-input-sender)
+(defvar eshell-last-output-end)
+(defvar eshell-process-list)
 
 ;;;; Variables
 
@@ -389,11 +397,11 @@ STATUS is the state of the process."
 
 (cl-defun detached-db-get-process (&key id)
   "Get the process with ID."
-  (let ((process (sqlite-execute detached-db--connection
-                                 "SELECT * FROM processes WHERE id = ?;"
-                                 `(,id))))
-    (when (listp process)
-      (thread-last process
+  (let ((processes (sqlite-execute detached-db--connection
+                                   "SELECT * FROM processes WHERE id = ?;"
+                                   `(,id))))
+    (when (listp processes)
+      (thread-last processes
                    (seq-map #'detached-db--process-to-plist)
                    (car)))))
 
