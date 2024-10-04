@@ -15,7 +15,7 @@
   "Initialize a `detached' database and evaluate BODY."
   `(let* ((temp-directory (make-temp-file "detached-db-test" t))
 		  (detached-db-file (expand-file-name "detached.db" temp-directory))
-          (detached-db--connection nil))
+          (detached--db-connection nil))
 	 (unwind-protect
 		 (progn
 		   (detached-db-init)
@@ -53,7 +53,7 @@
 (ert-deftest detached-db-init-test ()
   "Test `detached-db-init'."
   (detached-db-test--with-temp-database
-   (should (sqlitep detached-db--connection))))
+   (should (sqlitep detached--db-connection))))
 
 (ert-deftest detached-db-add-process-test ()
   "Test `detached-db-add-process'."

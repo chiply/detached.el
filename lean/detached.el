@@ -71,7 +71,7 @@
 
 ;;;;; Private
 
-(defconst detached-db--schema '("id TEXT PRIMARY KEY"
+(defconst detached--db-schema '("id TEXT PRIMARY KEY"
                                 "origin TEXT"
                                 "command TEXT"
                                 "type TEXT"
@@ -82,7 +82,7 @@
                                 "status TEXT")
   "The schema of the `detached' database.")
 
-(defvar detached-db--connection nil
+(defvar detached--db-connection nil
   "The connection to the detached database.")
 
 (defvar detached--watched-directories nil
@@ -376,11 +376,11 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 (defun detached-db-init ()
   "Initialize the detached database."
   (if (file-exists-p detached-db-file)
-      (setq detached-db--connection (sqlite-open detached-db-file))
-    (setq detached-db--connection (sqlite-open detached-db-file))
-    (sqlite-execute detached-db--connection
+      (setq detached--db-connection (sqlite-open detached-db-file))
+    (setq detached--db-connection (sqlite-open detached-db-file))
+    (sqlite-execute detached--db-connection
                     (format "CREATE TABLE processes (%s);"
-                            (string-join detached-db--schema ", ")))))
+                            (string-join detached--db-schema ", ")))))
 
 (cl-defun detached-db-add-process (&key id origin command type log-type dtach-type directory working-directory (status "initialized"))
   "Add a process to the detached database.
@@ -391,37 +391,37 @@ COMMAND is the command of the process.
 DIRECTORY is where the process .socket and .log resides.
 WORKING-DIRECTORY is the directory where the process runs.
 STATUS is the state of the process."
-  (sqlite-execute detached-db--connection
+  (sqlite-execute detached--db-connection
                   "INSERT INTO processes (id, origin, command, type, log_type, dtach_type, directory, working_directory, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);"
                   `(,id ,origin ,command ,type ,log-type ,dtach-type ,directory ,working-directory ,status)))
 
 (cl-defun detached-db-get-process (&key id)
   "Get the process with ID."
-  (let ((processes (sqlite-execute detached-db--connection
+  (let ((processes (sqlite-execute detached--db-connection
                                    "SELECT * FROM processes WHERE id = ?;"
                                    `(,id))))
     (when (listp processes)
       (thread-last processes
-                   (seq-map #'detached-db--process-to-plist)
+                   (seq-map #'detached--db-process-to-plist)
                    (car)))))
 
 (defun detached-db-get-processes ()
   "Get all the processes in the detached database."
-  (let ((processes (sqlite-execute detached-db--connection
+  (let ((processes (sqlite-execute detached--db-connection
                                    "SELECT * FROM processes;")))
     (when (listp processes)
       (thread-last processes
-                   (seq-map #'detached-db--process-to-plist)))))
+                   (seq-map #'detached--db-process-to-plist)))))
 
 (defun detached-db-delete-process (&key id)
   "Delete the process with ID."
-  (sqlite-execute detached-db--connection
+  (sqlite-execute detached--db-connection
                   "DELETE FROM processes WHERE id = ?;"
                   `(,id)))
 
 (cl-defun detached-db-update-process-value (&key id key value)
   "Update the value of KEY to VALUE for the process with ID."
-  (sqlite-execute detached-db--connection
+  (sqlite-execute detached--db-connection
                   (format "UPDATE processes SET %s = ? WHERE id = ?;"
                           key)
                   `(,value ,id)))
@@ -701,7 +701,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
                (string= "log" (file-name-extension file)))
       (detached-db-delete-process :id (file-name-base file)))))
 
-(defun detached-db--process-to-plist (process)
+(defun detached--db-process-to-plist (process)
   "Parse a PROCESS list into a property list."
   (pcase-let* ((`(,id ,origin ,command ,type ,log-type ,dtach-type ,directory ,working-directory ,status) process))
     `(:id ,id
