@@ -33,6 +33,16 @@
 (defvar detached-process-config nil
   "The value when non-nil contains the configuration for a detached process.")
 
+(defvar detached-process-default-config `(:enabled t
+                                                   :origin unspecified
+                                                   :process-mode create
+                                                   :process-type command
+                                                   :log-type terminal
+                                                   :dtach-type command
+                                                   :local nil
+                                                   :command-transformer nil)
+  "The default config to use when creating a process.")
+
 (defvar detached-process-id nil
   "The value is the id of the detached process.")
 
@@ -46,6 +56,18 @@
 
 (defvar detached--process-type nil
   "Specifying the type of detached process to create.")
+
+;;;; Macros
+
+(defmacro detached-process (&rest body)
+  "A macro that configures `detached' to be used before executing BODY."
+  `(let ((detached-process-config detached-process-default-config)
+         (detached-process-id nil))
+     (detached-process-config-set :key (if (file-remote-p default-directory)
+                                           'start-file-process
+                                         'make-process))
+     (progn
+       ,@body)))
 
 ;;;; Functions
 
@@ -104,107 +126,56 @@ ARGS."
         (detached-mode))))
   (apply fn args))
 
-;;;;; Advice functions
+;;;;; High level ddvice functions
 
 (defun detached-compile (fn &rest args)
   "Advice to enable `detached' process before calling FN with ARGS."
-  (let ((detached-process-config
-         `(:enabled t
-                    :origin compile
-                    :log-type terminal
-                    :process-type command
-                    :process-mode create
-                    :dtach-type command
-                    :dispatcher ,(if (file-remote-p default-directory)
-                                     'start-file-process
-                                   'make-process)
-                    :command-transformer
-                    ,(lambda (command)
-                       (pcase-let ((`(,shell ,shell-flag ,args) command))
-                         args))))
-        (detached-process-id nil))
-    (apply fn args)))
+  (detached-process
+   (detached-process-config-set :origin 'compile)
+   (detached-process-config-set :command-transformer
+                                (lambda (command)
+                                  (pcase-let ((`(,shell ,shell-flag ,args) command))
+                                    args)))
+   (apply fn args)))
 
 (defun detached-async-shell-command (fn &rest args)
   "Advice to enable `detached' process before calling FN with ARGS."
-  (let ((detached-process-config
-         `(:enabled t
-                    :origin async-shell-command
-                    :log-type terminal
-                    :process-type command
-                    :process-mode create
-                    :dtach-type command
-                    :dispatcher ,(if (file-remote-p default-directory)
-                                     'start-file-process
-                                   'make-process)
-                    :command-transformer
-                    ,(lambda (command)
-                       (pcase-let ((`(,shell ,shell-flag ,args) command))
-                         args))))
-        (detached-process-id nil))
-    (apply fn args)))
+  (detached-process
+   (detached-process-config-set :origin 'async-shell-command)
+   (detached-process-config-set :command-transformer
+                                (lambda (command)
+                                  (pcase-let ((`(,shell ,shell-flag ,args) command))
+                                    args)))
+   (apply fn args)))
 
 (defun detached-run-python (fn &rest args)
   "Advice to enable `detached' process before calling FN with ARGS."
-  (let ((detached-process-config
-         `(:enabled t
-                    :origin run-python
-                    :log-type terminal
-                    :process-type session
-                    :process-mode create
-                    :dtach-type command
-                    :dispatcher ,(if (file-remote-p default-directory)
-                                     'start-file-process
-                                   'make-process)
-                    :command-transformer
-                    ,(lambda (command)
-                       (string-join command " "))))
-        (detached-process-id nil))
-    ;; TODO: The log doesn't contain the prompt for the python
-    ;; interpreter, can that be solved?
-    (apply fn args)))
+  (detached-process
+   (detached-process-config-set :origin 'async-shell-command)
+   (detached-process-config-set :process-type 'session)
+   (detached-process-config-set :command-transformer
+                                (lambda (command)
+                                  (pcase-let ((`(,shell ,shell-flag ,args) command))
+                                    args)))
+   (apply fn args)))
 
 (defun detached-org-babel-sh (fn &rest args)
   "Advice to enable `detached' process before calling FN with ARGS."
   (pcase-let* ((`(,body ,params) args)
                (detached (equal "t" (cdr (assq :detached params)))))
     (if detached
-        (let ((detached-process-config
-               `(:enabled t
-                          :origin org-babel-sh
-                          :log-type text
-                          :process-type session
-                          :process-mode create
-                          :dtach-type session
-                          :dispatcher ,(if (file-remote-p default-directory)
-                                           'start-file-process
-                                         'make-process)
-                          :command-transformer
-                          ,(lambda (_command)
-                             (concat "bash" " -i"))))
-              (detached-process-id nil))
-          (apply fn args))
+        (detached-process
+         (detached-process-config-set :origin 'org-babel-sh)
+         (detached-process-config-set :log-type 'text)
+         (detached-process-config-set :process-type 'session)
+         (detached-process-config-set :dtach-type 'session)
+         (detached-process-config-set :command-transformer
+                                      (lambda (_command)
+                                        (concat "bash" " -i")))
+         (apply fn args))
       (apply fn args))))
 
-(defun detached-dired-rsync (fn &rest args)
-  "Advice to enable `detached' process before calling FN with ARGS."
-  ;; TODO: Move out from package and into config and README
-  (let ((detached-process-config
-         `(:enabled t
-                    :origin dired-rsync
-                    :log-type text
-                    :process-type session
-                    :process-mode create
-                    :dtach-type session
-                    :dispatcher ,(if (file-remote-p default-directory)
-                                     'start-file-process
-                                   'make-process)
-                    :command-transformer
-                    ,(lambda (command)
-                       (pcase-let ((`(,_shell-file-name ,_shell-command-switch ,command) command))
-                         command))))
-        (detached-process-id nil))
-    (apply fn args)))
+;;;;; Other advice functions
 
 (defun detached-org-babel-sh-id (fn &rest args)
   "Advice to alter the uuid to use before calling FN with ARGS."
@@ -217,6 +188,21 @@ ARGS."
                     (lambda () (format "%s:%s"id uuid))))
           (apply fn args))
       (apply fn args))))
+
+(defun detached-eshell-parse-arguments (fn &rest args)
+  "Override FN parser and ARGS.
+
+Replace the output with `detached' generated command."
+  ;; TODO: Use an override advice instead of arround
+  (if (detached-process-config :enabled)
+      (let* ((command (buffer-substring-no-properties
+			           eshell-last-output-end (1- (point))))
+             (process (detached-create-process command))
+             (dtach-command (detached-process-create-cmd process :return-type 'list)))
+        (setq detached-attached-process (detached-process-id process))
+        (detached-mode)
+        dtach-command)
+    (apply orig-fun args)))
 
 ;;;;; Monitoring sessions
 
@@ -370,6 +356,10 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   "Return the value for KEY."
   (plist-get detached-process-config key))
 
+(defun detached-process-config-set (key value)
+  "Set KEY to VALUE in process config."
+  (plist-put detached-process-config key value))
+
 (defun detached-select-process ()
   "Select a `detached' process and return its id."
   (when-let* ((processes (seq-map #'detached-process-id (detached-db-get-processes)))
@@ -505,20 +495,6 @@ Make the path relative to the process host if RELATIVE-PATH is t."
       (detached-mode -1)
       (setq detached-attached-process nil)
       (process-send-string process "\C-\\"))))
-
-(defun detached-eshell-parse-arguments (orig-fun &rest args)
-  "Override ORIG-FUN parser and ARGS.
-
-Replace the output with `detached' generated command."
-  (if (detached-process-config :enabled)
-      (let* ((command (buffer-substring-no-properties
-			           eshell-last-output-end (1- (point))))
-             (process (detached-create-process command))
-             (dtach-command (detached-process-create-cmd process :return-type 'list)))
-        (setq detached-attached-process (detached-process-id process))
-        (detached-mode)
-        dtach-command)
-    (apply orig-fun args)))
 
 (defun detached--eshell-get-dtach-process ()
   "Return `eshell' process if `detached' is running."
@@ -698,7 +674,6 @@ Update all processes which resides in DIRECTORY."
   (advice-add 'compile :around #'detached-compile)
   (advice-add 'run-python :around #'detached-run-python)
   (advice-add 'org-babel-execute:shell :around #'detached-org-babel-sh)
-  (advice-add 'eshell-parse-arguments :around #'detached-eshell-parse-arguments)
 
   ;; Integrate with low-level functions that create processes
   (advice-add 'make-process :around #'detached-make-process)
@@ -706,10 +681,7 @@ Update all processes which resides in DIRECTORY."
   
   ;; Integrate with other necessary functions
   (advice-add 'org-babel-sh-evaluate :around #'detached-org-babel-sh-id)
-
-  ;; Integrate with 3rd party packages
-  ;; TODO: Move out from core
-  (advice-add 'dired-rsync :around #'detached-dired-rsync))
+  (advice-add 'eshell-parse-arguments :around #'detached-eshell-parse-arguments))
 
 (provide 'detached)
 
