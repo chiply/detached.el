@@ -9,6 +9,14 @@
 (require 'detached-db)
 (require 'filenotify)
 
+(declare-function eshell-send-input "esh-mode")
+(declare-function eshell-kill-input "esh-mode")
+(declare-function eshell-add-to-history "em-hist")
+
+(declare-function org-babel-initiate-session "ob-core")
+(declare-function org-babel-comint-wait-for-input "ob-comint")
+(declare-function org-id-uuid "ob-macs")
+
 ;;;; Variables
 
 ;;;;; Custom
@@ -130,11 +138,12 @@ ARGS."
 
 (defun detached-compile (fn &rest args)
   "Advice to enable `detached' process before calling FN with ARGS."
+  ;; TODO: The transformer used here is the same in some of the other advices, maybe we can have a function for it
   (detached-process
    (detached-process-config-set :origin 'compile)
    (detached-process-config-set :command-transformer
                                 (lambda (command)
-                                  (pcase-let ((`(,shell ,shell-flag ,args) command))
+                                  (pcase-let ((`(,_shell ,_shell-flag ,args) command))
                                     args)))
    (apply fn args)))
 
@@ -144,7 +153,7 @@ ARGS."
    (detached-process-config-set :origin 'async-shell-command)
    (detached-process-config-set :command-transformer
                                 (lambda (command)
-                                  (pcase-let ((`(,shell ,shell-flag ,args) command))
+                                  (pcase-let ((`(,_shell ,_shell-flag ,args) command))
                                     args)))
    (apply fn args)))
 
@@ -155,13 +164,13 @@ ARGS."
    (detached-process-config-set :process-type 'session)
    (detached-process-config-set :command-transformer
                                 (lambda (command)
-                                  (pcase-let ((`(,shell ,shell-flag ,args) command))
+                                  (pcase-let ((`(,_shell ,_shell-flag ,args) command))
                                     args)))
    (apply fn args)))
 
 (defun detached-org-babel-sh (fn &rest args)
   "Advice to enable `detached' process before calling FN with ARGS."
-  (pcase-let* ((`(,body ,params) args)
+  (pcase-let* ((`(,_body ,params) args)
                (detached (equal "t" (cdr (assq :detached params)))))
     (if detached
         (detached-process
@@ -179,7 +188,7 @@ ARGS."
 
 (defun detached-org-babel-sh-id (fn &rest args)
   "Advice to alter the uuid to use before calling FN with ARGS."
-  (pcase-let* ((`(,session ,body ,params ,stdin ,cdmline) args))
+  (pcase-let* ((`(,session ,_body ,_params ,_stdin ,_cdmline) args))
     (if-let ((id (and session
                       (with-current-buffer session
                         detached-attached-process))))
@@ -202,7 +211,7 @@ Replace the output with `detached' generated command."
         (setq detached-attached-process (detached-process-id process))
         (detached-mode)
         dtach-command)
-    (apply orig-fun args)))
+    (apply fn args)))
 
 ;;;;; Monitoring sessions
 
@@ -339,17 +348,6 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   "Return command running in PROCESS."
   (plist-get process :command))
 
-(cl-defun detached-process--file (process &key extension (relative-path nil))
-  "Return path to file with EXTENSION for PROCESS.
-
-Make the path relative to the process host if RELATIVE-PATH is t."
-  ;; TODO: Move to support section
-  (let* ((file (expand-file-name (concat (detached-process-id process) extension)
-                                 (detached-process-directory process))))
-    (if (and relative-path (detached-process-remote-p process))
-        (string-remove-prefix (file-remote-p (detached-process-directory process)) file)
-      file)))
-
 ;;;;; Other
 
 (defun detached-process-config (key)
@@ -385,20 +383,14 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 (defun detached-shell ()
   "Launch a `detached' `shell'."
   (interactive)
-  (let ((detached-process-config
-         `(:enabled t
-                    :origin shell
-                    :log-type terminal
-                    :process-type session
-                    :process-mode create
-                    :dtach-type session
-                    :dispatcher ,(if (file-remote-p default-directory)
-                                     'start-file-process
-                                   'make-process)
-                    :command-transformer
-                    ,(lambda (command)
-                       (string-join command " ")))))
-    (call-interactively #'shell)))
+  (detached-process
+   (detached-process-config-set :origin 'shell)
+   (detached-process-config-set :process-type 'session)
+   (detached-process-config-set :dtach-type 'session)
+   (detached-process-config-set :command-transformer
+                                (lambda (command)
+                                  (string-join command " ")))
+   (call-interactively #'shell)))
 
 (defun detached-org-babel-sh-attach ()
   "Attach to a `detached' org-babel-sh process."
@@ -421,7 +413,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 
 (defun detached-shell-command ()
   "Start a `detached' process of type command."
-  (interactive nil 'shell-mode) ;; TODO: Byte compilation complains about this form
+  (interactive)
   (detached-process
    (detached-process-config-set :origin 'shell)
    (let ((comint-input-sender #'detached--shell-input-sender))
@@ -429,7 +421,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 
 (defun detached-shell-attach-to-process ()
   "Attach to a `detached' process."
-  (interactive nil 'shell-mode)
+  (interactive)
   (when-let* ((detached-process-config
                `(:enabled t
                           :process-mode attach))
@@ -439,7 +431,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 
 (defun detached-shell-detach-process ()
   "Detach current `detached' process."
-  (interactive nil 'shell-mode)
+  (interactive)
   (when-let* ((is-attached detached-attached-process)
               (shell-process (get-buffer-process (current-buffer))))
     (comint-simple-send shell-process "\C-\\")
@@ -449,7 +441,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 
 (defun detached-eshell-command ()
   "Start a `detached' process of type command."
-  (interactive nil 'eshell-mode) ;; TODO: Byte compilation complains about this form
+  (interactive)
   (detached-process
    (detached-process-config-set :origin 'eshell)
    (detached-process-config-set :dispatcher nil)
@@ -546,6 +538,16 @@ Update all processes which resides in DIRECTORY."
 
 ;;;; Support functions
 
+(cl-defun detached-process--file (process &key extension (relative-path nil))
+  "Return path to file with EXTENSION for PROCESS.
+
+Make the path relative to the process host if RELATIVE-PATH is t."
+  (let* ((file (expand-file-name (concat (detached-process-id process) extension)
+                                 (detached-process-directory process))))
+    (if (and relative-path (detached-process-remote-p process))
+        (string-remove-prefix (file-remote-p (detached-process-directory process)) file)
+      file)))
+
 (defun detached--create-process-id (command)
   "Return a unique id as a filename generated from COMMAND."
   (let* ((id-prefix (detached--command-to-filename command))
@@ -632,32 +634,25 @@ Update all processes which resides in DIRECTORY."
 
 ;;;; Setup
 
-;;;;; Advices
-
-;;;;; Database
-
-;;;;; Hooks
-
-(add-hook 'shell-command-mode-hook (defun detached-enable-hook ()
-                                     "Function to enable `detached-mode' when run as a hook."
-                                     ;; TODO: Move out into its own function and re-use it
-                                     (when detached-process-id
-                                       (detached-mode)
-                                       (setq detached-attached-process detached-process-id))))
-
-(add-hook 'shell-mode-hook (defun detached-enable-hook ()
-                             "Function to enable `detached-mode' when run as a hook."
-                             ;; TODO: Move out into its own function and re-use it
-                             (when detached-process-id
-                               (detached-mode)
-                               (setq detached-attached-process detached-process-id))))
-
 (defun detached-setup ()
   "Setup integration of `detached'."
   ;; Initialize the database
   (detached-db-init)
 
   ;; Hooks
+  (add-hook 'shell-command-mode-hook (defun detached-enable-hook ()
+                                       "Function to enable `detached-mode' when run as a hook."
+                                       ;; TODO: Move out into its own function and re-use it
+                                       (when detached-process-id
+                                         (detached-mode)
+                                         (setq detached-attached-process detached-process-id))))
+
+  (add-hook 'shell-mode-hook (defun detached-enable-hook ()
+                               "Function to enable `detached-mode' when run as a hook."
+                               ;; TODO: Move out into its own function and re-use it
+                               (when detached-process-id
+                                 (detached-mode)
+                                 (setq detached-attached-process detached-process-id))))
   
   ;; Integrate with command
   (advice-add 'async-shell-command :around #'detached-async-shell-command)
@@ -667,7 +662,7 @@ Update all processes which resides in DIRECTORY."
 
   ;; Integrate with low-level functions that create processes
   (advice-add 'make-process :around #'detached-make-process)
-  (advice-add 'start-file-process :around #'detached-start-file-process) ;; TODO: clash with make-process
+  (advice-add 'start-file-process :around #'detached-start-file-process)
   
   ;; Integrate with other necessary functions
   (advice-add 'org-babel-sh-evaluate :around #'detached-org-babel-sh-id)
