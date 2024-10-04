@@ -422,15 +422,10 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 (defun detached-shell-command ()
   "Start a `detached' process of type command."
   (interactive nil 'shell-mode) ;; TODO: Byte compilation complains about this form
-  (let* ((detached-process-config
-          `(:enabled t
-                     :origin shell
-                     :log-type terminal
-                     :process-type command
-                     :process-mode create
-                     :dtach-type command))
-         (comint-input-sender #'detached--shell-input-sender))
-    (comint-send-input)))
+  (detached-process
+   (detached-process-config-set :origin 'shell)
+   (let ((comint-input-sender #'detached--shell-input-sender))
+     (comint-send-input))))
 
 (defun detached-shell-attach-to-process ()
   "Attach to a `detached' process."
@@ -455,15 +450,10 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 (defun detached-eshell-command ()
   "Start a `detached' process of type command."
   (interactive nil 'eshell-mode) ;; TODO: Byte compilation complains about this form
-  (let* ((detached-process-config
-          `(:enabled t
-                     :origin eshell
-                     :log-type terminal
-                     :process-type command
-                     :process-mode create
-                     :dtach-type command))
-         (detached-process-id nil))
-    (call-interactively #'eshell-send-input)))
+  (detached-process
+   (detached-process-config-set :origin 'eshell)
+   (detached-process-config-set :dispatcher nil)
+   (call-interactively #'eshell-send-input)))
 
 (defun detached-eshell-attach-to-process ()
   "Attach to `detached' process."
