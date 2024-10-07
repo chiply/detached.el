@@ -89,7 +89,7 @@
                                                    :log-type terminal
                                                    :dtach-type command
                                                    :local nil
-                                                   :command-transformer nil)
+                                                   :command-transformer detached-command-transformer)
   "The default config to use when creating a process.")
 
 (defvar detached-process-id nil
@@ -193,20 +193,12 @@ ARGS."
   ;; TODO: The transformer used here is the same in some of the other advices, maybe we can have a function for it
   (detached-process
    (detached-process-config-set :origin 'compile)
-   (detached-process-config-set :command-transformer
-                                (lambda (command)
-                                  (pcase-let ((`(,_shell ,_shell-flag ,args) command))
-                                    args)))
    (apply fn args)))
 
 (defun detached-async-shell-command (fn &rest args)
   "Advice to enable `detached' process before calling FN with ARGS."
   (detached-process
    (detached-process-config-set :origin 'async-shell-command)
-   (detached-process-config-set :command-transformer
-                                (lambda (command)
-                                  (pcase-let ((`(,_shell ,_shell-flag ,args) command))
-                                    args)))
    (apply fn args)))
 
 (defun detached-run-python (fn &rest args)
@@ -214,10 +206,6 @@ ARGS."
   (detached-process
    (detached-process-config-set :origin 'async-shell-command)
    (detached-process-config-set :process-type 'session)
-   (detached-process-config-set :command-transformer
-                                (lambda (command)
-                                  (pcase-let ((`(,_shell ,_shell-flag ,args) command))
-                                    args)))
    (apply fn args)))
 
 (defun detached-org-babel-sh (fn &rest args)
@@ -463,6 +451,11 @@ STATUS is the state of the process."
                  (seq-uniq))))
 
 ;;;;; Other
+
+(defun detached-command-transformer (input)
+  "Transform INPUT to a command."
+  (pcase-let ((`(,_shell ,_shell-flag ,args) input))
+    args))
 
 (defun detached-process-config (key)
   "Return the value for KEY."
