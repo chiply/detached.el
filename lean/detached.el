@@ -404,6 +404,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   "Add a process to the detached database.
 
 ID is the ID of the process.
+ORIGIN is the identifier of the process origin.
 TYPE is the type of the process.
 COMMAND is the command of the process.
 DIRECTORY is where the process .socket and .log resides.
