@@ -84,6 +84,7 @@
   "The value when non-nil contains the configuration for a detached process.")
 
 (defvar detached-process-default-config `(:enabled t
+                                                   :name nil
                                                    :origin unspecified
                                                    :process-mode create
                                                    :process-type command
@@ -496,6 +497,7 @@ STATUS is the state of the process."
    (detached-process-config-set :origin 'shell)
    (detached-process-config-set :process-type 'session)
    (detached-process-config-set :dtach-type 'session)
+   (detached-process-config-set :name "shell")
    (detached-process-config-set :command-transformer
                                 (lambda (command)
                                   (string-join command " ")))
@@ -667,9 +669,13 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 
 (defun detached--create-process-id (command)
   "Return a unique id as a filename generated from COMMAND."
-  (let* ((id-prefix (detached--command-to-filename command))
+  (let* ((id-prefix (or (detached-process-config :name)
+                        (detached--command-to-filename command)))
+         (current-time (format-time-string "%Y%m%dT%H%M%S" (current-time)))
          (revision 0)
-         (id (concat id-prefix "_" (number-to-string revision))))
+         (id (concat id-prefix "_"
+                     current-time "_"
+                     (number-to-string revision))))
     (while (detached-db-get-process :id id)
       (setq revision (1+ revision))
       (setq id (concat id-prefix "_" (number-to-string revision))))
@@ -678,12 +684,11 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 (defun detached--command-to-filename (command)
   "Convert COMMAND to a string which can be used as filename."
   ;; TODO: Add variable to control truncation of filename at specific length
-  (let ((current-time (format-time-string "%Y%m%dT%H%M%S" (current-time)))
-        (filename (downcase command)))
+  (let ((filename (downcase command)))
     (setq filename (string-trim filename))
     (setq filename (replace-regexp-in-string " " "_" filename))
     (setq filename (replace-regexp-in-string "[^a-z0-9_]" "" filename))
-    (setq filename (concat filename "_" current-time))
+    (setq filename (truncate-string-to-width filename 20))
     filename))
 
 (defun detached--shell-input-sender (proc string)
