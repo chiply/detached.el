@@ -603,9 +603,17 @@ STATUS is the state of the process."
   (interactive)
   (when-let* ((detached-process-id (detached-select-process))
               (process (detached-db-get-process :id detached-process-id))
-              (log (detached-process-log process)))
-    ;; TODO: Improve opening of file, add parsing etc.
-    (find-file-other-window log)))
+              (log (detached-process-log process))
+              (buffer (get-buffer-create (format "*detached: %s*" detached-process-id))))
+    ;; TODO: Further improve the output parsing
+    (with-current-buffer buffer
+      (insert-file-literally log)
+      (ansi-color-apply-on-region (point-min) (point-max))
+      (visual-line-mode)
+      (replace-string-in-region "" "
+")
+      (goto-char (point-max))
+      (pop-to-buffer buffer))))
 
 (defun detached-tail-process-output ()
   "Tail the output of a `detached' process."
