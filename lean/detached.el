@@ -33,6 +33,7 @@
 
 ;;;; Requirements
 
+(require 'ansi-color)
 (require 'filenotify)
 (require 'subr-x)
 
@@ -600,7 +601,7 @@ STATUS is the state of the process."
               (buffer (get-buffer-create (format "*detached: %s*" detached-process-id))))
     ;; TODO: Further improve the output parsing
     (with-current-buffer buffer
-      (insert-file-literally log)
+      (insert-file-contents-literally log)
       (ansi-color-apply-on-region (point-min) (point-max))
       (visual-line-mode)
       (replace-string-in-region "" "
