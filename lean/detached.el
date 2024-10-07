@@ -123,7 +123,7 @@
 
 (defmacro detached-process (&rest body)
   "A macro that configures `detached' to be used before executing BODY."
-  `(let ((detached-process-config detached-process-default-config)
+  `(let ((detached-process-config (seq-copy detached-process-default-config))
          (detached-process-id nil))
      (detached-process-config-set :dispatcher (if (file-remote-p default-directory)
                                                   'start-file-process
