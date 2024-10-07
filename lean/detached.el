@@ -220,6 +220,9 @@ ARGS."
          (detached-process-config-set :log-type 'text)
          (detached-process-config-set :process-type 'session)
          (detached-process-config-set :dtach-type 'session)
+         (detached-process-config-set :name (format "ob_sh_file_%s_session_%s"
+                                                    (file-name-base (buffer-file-name))
+                                                    (cdr (assq :session params))))
          (detached-process-config-set :command-transformer
                                       (lambda (_command)
                                         (concat "bash" " -i")))
