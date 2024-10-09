@@ -22,7 +22,7 @@
 		   ,@body)
 	   (delete-directory temp-directory t))))
 
-(cl-defun detached-db-test--create-process (&key id type command directory working-directory status)
+(cl-defun detached-db-test--create-process (&key id type command directory working-directory status exit-code)
   "Create a process property list as the one returned from the database."
   `(:id ,id
         :origin "test"
@@ -32,7 +32,8 @@
         :dtach-type "command"
         :directory ,(or directory "/tmp/detached")
         :working-directory ,(or working-directory "~/")
-        :status ,(or status "running")))
+        :status ,(or status "running")
+        :exit-code ,(or exit-code 0)))
 
 (defun detached-db-test--add-process (process)
   "Add PROCESS to the database."
@@ -44,7 +45,8 @@
                            :dtach-type (plist-get process :dtach-type)
                            :directory (plist-get process :directory)
                            :working-directory (plist-get process :working-directory)
-                           :status (plist-get process :status)))
+                           :status (plist-get process :status)
+                           :exit-code (plist-get process :exit-code)))
 
 ;;;; Tests
 

@@ -90,7 +90,7 @@
                                                    :process-type command
                                                    :log-type terminal
                                                    :dtach-type command
-                                                   :local nil
+                                                   :local nil ;; TODO: Implement support for local
                                                    :command-transformer detached-command-transformer)
   "The default config to use when creating a process.")
 
@@ -110,7 +110,8 @@
                                 "dtach_type TEXT"
                                 "directory TEXT"
                                 "working_directory TEXT"
-                                "status TEXT")
+                                "status TEXT"
+                                "exit_code INTEGER")
   "The schema of the `detached' database.")
 
 (defvar detached--db-connection nil
@@ -192,7 +193,6 @@ ARGS."
 
 (defun detached-compile (fn &rest args)
   "Advice to enable `detached' process before calling FN with ARGS."
-  ;; TODO: The transformer used here is the same in some of the other advices, maybe we can have a function for it
   (detached-process
    (detached-process-config-set :origin 'compile)
    (apply fn args)))
@@ -288,7 +288,9 @@ Replace the output with `detached' generated command."
                               :directory (if-let ((remote-prefix (file-remote-p default-directory)))
                                              (concat remote-prefix detached-process-directory)
                                            detached-process-directory)
-                              :working-directory default-directory)
+                              :working-directory default-directory
+                              :status "initialized"
+                              :exit-code 0)
      ;; Monitor directory where .socket and .log resides
      (unless (file-exists-p detached-process-directory)
        (make-directory detached-process-directory t))
@@ -404,7 +406,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
                     (format "CREATE TABLE processes (%s);"
                             (string-join detached--db-schema ", ")))))
 
-(cl-defun detached-db-add-process (&key id origin command type log-type dtach-type directory working-directory (status "initialized"))
+(cl-defun detached-db-add-process (&key id origin command type log-type dtach-type directory working-directory status exit-code)
   "Add a process to the detached database.
 
 ID is the ID of the process.
@@ -415,8 +417,8 @@ DIRECTORY is where the process .socket and .log resides.
 WORKING-DIRECTORY is the directory where the process runs.
 STATUS is the state of the process."
   (sqlite-execute detached--db-connection
-                  "INSERT INTO processes (id, origin, command, type, log_type, dtach_type, directory, working_directory, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);"
-                  `(,id ,origin ,command ,type ,log-type ,dtach-type ,directory ,working-directory ,status)))
+                  "INSERT INTO processes (id, origin, command, type, log_type, dtach_type, directory, working_directory, status, exit_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);"
+                  `(,id ,origin ,command ,type ,log-type ,dtach-type ,directory ,working-directory ,status ,exit-code)))
 
 (cl-defun detached-db-get-process (&key id)
   "Get the process with ID."
@@ -743,7 +745,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 
 (defun detached--db-process-to-plist (process)
   "Parse a PROCESS list into a property list."
-  (pcase-let* ((`(,id ,origin ,command ,type ,log-type ,dtach-type ,directory ,working-directory ,status) process))
+  (pcase-let* ((`(,id ,origin ,command ,type ,log-type ,dtach-type ,directory ,working-directory ,status ,exit-code) process))
     `(:id ,id
           :origin ,origin
           :command ,command
@@ -752,7 +754,8 @@ Make the path relative to the process host if RELATIVE-PATH is t."
           :dtach-type ,dtach-type
           :directory ,directory
           :working-directory ,working-directory
-          :status ,status)))
+          :status ,status
+          :exit-code ,exit-code)))
 
 ;;;; Modes
 
