@@ -224,8 +224,8 @@ ARGS."
                                                     (file-name-base (buffer-file-name))
                                                     (cdr (assq :session params))))
          (detached-process-config-set :command-transformer
-                                      (lambda (_command)
-                                        (concat "bash" " -i")))
+                                      (lambda (command)
+                                        (string-join command " ")))
          (apply fn args))
       (apply fn args))))
 
