@@ -815,6 +815,7 @@ The default value is 0 if no exit code is found in the log."
   ;; Integrate with command
   (advice-add 'async-shell-command :around #'detached-async-shell-command)
   (advice-add 'compile :around #'detached-compile)
+  (advice-add 'recompile :around #'detached-compile)
   (advice-add 'run-python :around #'detached-run-python)
   (advice-add 'org-babel-execute:shell :around #'detached-org-babel-sh)
 
