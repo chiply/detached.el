@@ -696,6 +696,19 @@ Make the path relative to the process host if RELATIVE-PATH is t."
     (setq filename (truncate-string-to-width filename 20))
     filename))
 
+(defun detached--parse-exit-code (process)
+  "Parse PROCESS log and return its exit code.
+
+The default value is 0 if no exit code is found in the log."
+  (let ((regexp (rx "[COMMAND_EXIT_CODE=\"" (group (one-or-more digit)) "\"]")))
+    (with-temp-buffer
+      (insert-file-contents (detached-process-log process))
+      (goto-char (point-max))
+      (beginning-of-line)
+      (if (search-forward-regexp regexp)
+          (string-to-number (match-string 1))
+        0))))
+
 (defun detached--shell-input-sender (proc string)
   "Create a `detached' process based on STRING and send to PROC."
   (with-connection-local-variables
@@ -719,18 +732,22 @@ Make the path relative to the process host if RELATIVE-PATH is t."
     ;; Process is terminated
     (when (and (eq action 'deleted)
                (string= "socket" (file-name-extension file)))
-      ;; Update database
-      (detached-db-update-process-value :id (file-name-base file)
-                                        :key "status"
-                                        :value "terminated")
-      ;; Update buffers
-      (thread-last (buffer-list)
-                   (seq-filter (lambda (buffer)
-                                 (with-current-buffer buffer detached-attached-process)))
-                   (seq-do (lambda (buffer)
-                             (with-current-buffer buffer
-                               (setq detached-attached-process nil)
-                               (detached-mode -1))))))
+      (let ((process (detached-db-get-process :id (file-name-base file))))
+        ;; Update database
+        (detached-db-update-process-value :id (file-name-base file)
+                                          :key "status"
+                                          :value "terminated")
+        (detached-db-update-process-value :id (detached-process-id process)
+                                          :key "exit_code"
+                                          :value (detached--parse-exit-code process))
+        ;; Update buffers
+        (thread-last (buffer-list)
+                     (seq-filter (lambda (buffer)
+                                   (with-current-buffer buffer detached-attached-process)))
+                     (seq-do (lambda (buffer)
+                               (with-current-buffer buffer
+                                 (setq detached-attached-process nil)
+                                 (detached-mode -1)))))))
     ;; Process is running
     (when (and (eq action 'created)
                (string= "log" (file-name-extension file)))
