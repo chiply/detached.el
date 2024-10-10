@@ -55,6 +55,7 @@
 
 (defvar comint-input-sender)
 (defvar dired-re-dot)
+(defvar dired-marker-char)
 (defvar eshell-last-output-end)
 (defvar eshell-process-list)
 
