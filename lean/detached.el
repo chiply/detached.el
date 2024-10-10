@@ -39,6 +39,12 @@
 
 ;;;;; Forward declarations
 
+(declare-function comint-simple-send "comint")
+(declare-function comint-send-input "comint")
+
+(declare-function dired-get-filename "dired")
+(declare-function dired-mark-if "dired")
+
 (declare-function eshell-send-input "esh-mode")
 (declare-function eshell-kill-input "esh-mode")
 (declare-function eshell-add-to-history "em-hist")
@@ -47,10 +53,8 @@
 (declare-function org-babel-comint-wait-for-output "ob-comint")
 (declare-function org-id-uuid "ob-macs")
 
-(declare-function comint-simple-send "comint")
-(declare-function comint-send-input "comint")
-
 (defvar comint-input-sender)
+(defvar dired-re-dot)
 (defvar eshell-last-output-end)
 (defvar eshell-process-list)
 
@@ -378,6 +382,10 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   "Return id for PROCESS."
   (plist-get process :id))
 
+(defun detached-process-exit-code (process)
+  "Return the exit code for PROCESS."
+  (plist-get process :exit-code))
+
 (defun detached-process-remote-p (process)
   "Return t if PROCESS is running on a remote host."
   (file-remote-p
@@ -494,6 +502,57 @@ STATUS is the state of the process."
                  (seq-do #'detached-watch-directory))))
 
 ;;;; Commands
+
+(defun detached-dired-mark-files-command-regexp (regexp &optional marker-char)
+  "Mark files which process commands matches REGEXP.
+
+Optionally provide a prefix-argument MARKER-CHAR to unmark files instead."
+  (interactive
+   (list (read-regexp (concat (if current-prefix-arg "Unmark" "Mark")
+                              " commands (regexp): "))
+         (if current-prefix-arg ?\s)))
+  (let ((dired-marker-char (or marker-char dired-marker-char)))
+    (dired-mark-if
+     (and (not (looking-at-p dired-re-dot))
+	      (not (eolp))			; empty line
+	      (when-let* ((fn (dired-get-filename t t))
+                      (id (file-name-base fn))
+                      (process (detached-db-get-process :id id)))
+            (string-match regexp (detached-process-command process))))
+     "matching file")))
+
+(defun detached-dired-mark-files-succesful-process (&optional marker-char)
+  "Mark all files which process is succesful.
+
+Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
+  ;; TODO: Dired commands could perhaps be unified
+  (interactive
+   (list (if current-prefix-arg ?\s)))
+  (let ((dired-marker-char (or marker-char dired-marker-char)))
+    (dired-mark-if
+     (and (not (looking-at-p dired-re-dot))
+	      (not (eolp))			; empty line
+	      (when-let* ((fn (dired-get-filename t t))
+                      (id (file-name-base fn))
+                      (process (detached-db-get-process :id id)))
+            (= 0 (detached-process-exit-code process))))
+     "matching file")))
+
+(defun detached-dired-mark-files-failed-process (&optional marker-char)
+  "Mark all files which process is failed.
+
+Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
+  (interactive
+   (list (if current-prefix-arg ?\s)))
+  (let ((dired-marker-char (or marker-char dired-marker-char)))
+    (dired-mark-if
+     (and (not (looking-at-p dired-re-dot))
+	      (not (eolp))			; empty line
+	      (when-let* ((fn (dired-get-filename t t))
+                      (id (file-name-base fn))
+                      (process (detached-db-get-process :id id)))
+            (not (= 0 (detached-process-exit-code process)))))
+     "matching file")))
 
 (defun detached-shell ()
   "Launch a `detached' `shell'."
@@ -704,6 +763,7 @@ The default value is 0 if no exit code is found in the log."
     (with-temp-buffer
       (insert-file-contents (detached-process-log process))
       (goto-char (point-max))
+      (forward-line -1)
       (beginning-of-line)
       (if (search-forward-regexp regexp)
           (string-to-number (match-string 1))
