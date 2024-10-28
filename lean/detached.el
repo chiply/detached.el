@@ -694,7 +694,8 @@ If multiple exists in the database the user can select which one to open."
     (if (= (length directories) 1)
         (find-file (car directories))
       (when-let ((directory (completing-read "Select directory: " directories)))
-        (find-file directory)))))
+        (find-file directory)
+        (detached-dired-info-mode)))))
 
 (defun detached-db-sync-directory (directory)
   "Sync database with DIRECTORY.
