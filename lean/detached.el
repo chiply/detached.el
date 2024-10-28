@@ -851,6 +851,58 @@ The default value is 0 if no exit code is found in the log."
   :keymap (let ((map (make-sparse-keymap)))
 			map))
 
+(define-minor-mode detached-dired-info-mode
+  "Minor mode to alter the display and commands for `dired' mode."
+  :keymap (let ((map (make-sparse-keymap)))
+			map)
+  (if detached-dired-info-mode
+      (progn
+        (add-hook 'dired-before-readin-hook #'detached-dired-remove-overlays nil t)
+        (add-hook 'dired-after-readin-hook #'detached-dired-info nil t)
+        (detached-dired-info))
+    (remove-hook 'dired-before-readin-hook #'detached-dired-remove-overlays t)
+    (remove-hook 'dired-after-readin-hook #'detached-dired-info t)
+    (detached-dired-remove-overlays)
+    (dired-revert)))
+
+(defun detached-dired-remove-overlays ()
+  "TBD."
+  (remove-overlays (point-min)
+                   (point-max)
+                   'detached
+                   t))
+
+(defun detached-dired-info ()
+  "TBD."
+  ;; Remove any existing overlays
+  (detached-dired-remove-overlays)
+
+  ;; Hide socket files
+  (dired-mark-if
+   (and (not (looking-at-p dired-re-dot))
+	    (not (eolp))			; empty line
+	    (let ((fn (dired-get-filename t t)))
+	      (and fn (string-match-p ".*\.socket" fn))))
+   nil)
+  (dired-do-kill-lines nil "")
+
+  ;; Ater display of filenames
+  (goto-char (point-min))
+  (let ((text-property nil))
+    (while (setq text-property (text-property-search-forward 'dired-filename))
+      (when-let* ((filename (dired-get-filename 'no-dir t))
+                  (extension (file-name-extension filename))
+                  (is-log (string-match "log" extension)))
+        (let* ((beg (prop-match-beginning text-property))
+               (end (prop-match-end text-property))
+               (overlay (make-overlay beg end))
+               (id (file-name-base filename))
+               (process (detached-db-get-process :id id)))
+          ;; TODO: Replace with something more meaningful
+          (overlay-put overlay 'detached t)
+          (overlay-put overlay 'display (detached-process-command process))
+          (overlay-put overlay 'after-string (propertize " info" 'face 'font-lock-comment-face)))))))
+
 ;;;; Setup
 
 (defun detached-setup ()
@@ -888,5 +940,6 @@ The default value is 0 if no exit code is found in the log."
   (advice-add 'org-babel-sh-evaluate :around #'detached-org-babel-sh-id)
   (advice-add 'eshell-parse-arguments :around #'detached-eshell-parse-arguments))
 
-(provide 'detached)
+;;;; WIP
+
 ;;; detached.el ends here
