@@ -944,4 +944,6 @@ The default value is 0 if no exit code is found in the log."
 
 ;;;; WIP
 
+(provide 'detached)
+
 ;;; detached.el ends here
