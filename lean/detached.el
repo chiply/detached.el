@@ -141,7 +141,7 @@
 
 ;;;; Start processes
 
-(defun detached-kill-process ()
+(defun detached-terminate-process ()
   "TBD."
   ;; TODO: Cleanup
   (let* ((buffer (get-buffer-create "*detached-test*")))
