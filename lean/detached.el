@@ -141,6 +141,24 @@
 
 ;;;; Start processes
 
+(defun detached-kill-process ()
+  "TBD."
+  ;; TODO: Cleanup
+  (let* ((buffer (get-buffer-create "*detached-test*")))
+    (detached-process
+     (setq detached-process-id (detached-select-process))
+     (plist-put detached-process-config :process-mode 'attach)
+     (let* ((termination-delay 0.5)
+            (comint-exec-hook
+             `(,(lambda ()
+                  (run-with-timer termination-delay nil
+                                  (lambda ()
+                                    (with-current-buffer buffer
+                                      (call-interactively #'comint-send-eof)
+                                      (let ((kill-buffer-query-functions nil))
+                                        (kill-buffer)))))))))
+       (make-comint-in-buffer "detached-test" buffer "foo" nil nil)))))
+
 (defun detached-make-process (fn &rest args)
   "Advice around `make-process'.
 
