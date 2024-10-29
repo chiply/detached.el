@@ -901,8 +901,9 @@ The default value is 0 if no exit code is found in the log."
                (process (detached-db-get-process :id id)))
           ;; TODO: Replace with something more meaningful
           (overlay-put overlay 'detached t)
-          (overlay-put overlay 'display (detached-process-command process))
-          (overlay-put overlay 'after-string (propertize " info" 'face 'font-lock-comment-face)))))))
+          (overlay-put overlay 'display (concat (detached-process-command process)
+                                                (propertize (format " %s" (plist-get process :working-directory))
+                                                            'face 'font-lock-comment-face))))))))
 
 ;;;; Setup
 
