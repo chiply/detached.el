@@ -41,9 +41,12 @@
 
 (declare-function comint-simple-send "comint")
 (declare-function comint-send-input "comint")
+(declare-function comint-send-eof "comint")
 
 (declare-function dired-get-filename "dired")
 (declare-function dired-mark-if "dired")
+(declare-function dired-revert "dired")
+(declare-function dired-do-kill-lines "dired-aux")
 
 (declare-function eshell-send-input "esh-mode")
 (declare-function eshell-kill-input "esh-mode")
@@ -54,8 +57,11 @@
 (declare-function org-id-uuid "ob-macs")
 
 (defvar comint-input-sender)
+(defvar comint-exec-hook)
+
 (defvar dired-re-dot)
 (defvar dired-marker-char)
+
 (defvar eshell-last-output-end)
 (defvar eshell-process-list)
 
