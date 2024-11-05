@@ -253,9 +253,9 @@ ARGS."
          (detached-process-config-set :log-type 'text)
          (detached-process-config-set :process-type 'session)
          (detached-process-config-set :dtach-type 'session)
-         (detached-process-config-set :name (format "ob_sh_file_%s_session_%s"
-                                                    (file-name-base (buffer-file-name))
-                                                    (cdr (assq :session params))))
+         (detached-process-config-set :annotation (format "ob shell file: %s, session: %s"
+                                                          (file-name-base (buffer-file-name))
+                                                          (cdr (assq :session params))))
          (detached-process-config-set :command-transformer
                                       (lambda (command)
                                         (string-join command " ")))
@@ -322,6 +322,9 @@ Replace the output with `detached' generated command."
                                              (concat remote-prefix detached-process-directory)
                                            detached-process-directory)
                               :working-directory default-directory
+                              :name (detached-process-config :name)
+                              :annotation (detached-process-config :annotation)
+                              :start-time (time-to-seconds)
                               :status "initialized"
                               :exit-code 0)
      ;; Monitor directory where .socket and .log resides
@@ -432,9 +435,23 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   "Return command running in PROCESS."
   (plist-get process :command))
 
+(defun detached-process-name (process)
+  "Return name running in PROCESS."
+  (plist-get process :name))
+
+(defun detached-process-annotation (process)
+  "Return annotation running in PROCESS."
+  (plist-get process :annotation))
+
 (defun detached-process-status (process)
   "Return the status of PROCESS."
   (plist-get process :status))
+
+(defun detached-process-duration (process)
+  "Return duration of PROCESS."
+  (- (or (plist-get process :end-time)
+         (time-to-seconds))
+     (plist-get process :start-time)))
 
 ;;;;; Database
 
@@ -550,6 +567,7 @@ Optionally provide a prefix-argument MARKER-CHAR to unmark files instead."
 	      (not (eolp))			; empty line
 	      (when-let* ((fn (dired-get-filename t t))
                       (id (file-name-base fn))
+                      ;; TODO: Now not only commands are displayed but name or annotation. Need to update this function to search through what is being displayed
                       (process (detached-db-get-process :id id)))
             (string-match regexp (detached-process-command process))))
      "matching file")))
@@ -594,7 +612,7 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
    (detached-process-config-set :origin 'shell)
    (detached-process-config-set :process-type 'session)
    (detached-process-config-set :dtach-type 'session)
-   (detached-process-config-set :name "shell")
+   (detached-process-config-set :name "detached shell")
    (detached-process-config-set :command-transformer
                                 (lambda (command)
                                   (string-join command " ")))
@@ -758,8 +776,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 
 (defun detached--create-process-id (command)
   "Return a unique id as a filename generated from COMMAND."
-  (let* ((id-prefix (or (detached-process-config :name)
-                        (detached--command-to-filename command)))
+  (let* ((id-prefix (detached--command-to-filename command))
          (current-time (format-time-string "%Y%m%dT%H%M%S" (current-time)))
          (revision 0)
          (id (concat id-prefix "_"
@@ -819,12 +836,15 @@ The default value is 0 if no exit code is found in the log."
                (string= "socket" (file-name-extension file)))
       (let ((process (detached-db-get-process :id (file-name-base file))))
         ;; Update database
-        (detached-db-update-process-value :id (file-name-base file)
+        (detached-db-update-process-value :id (detached-process-id process)
                                           :key "status"
                                           :value "terminated")
         (detached-db-update-process-value :id (detached-process-id process)
                                           :key "exit_code"
                                           :value (detached--parse-exit-code process))
+        (detached-db-update-process-value :id (detached-process-id process)
+                                          :key "end_time"
+                                          :value (time-to-seconds))
         ;; Update buffers
         (thread-last (buffer-list)
                      (seq-filter (lambda (buffer)
@@ -965,12 +985,15 @@ The default value is 0 if no exit code is found in the log."
                (end (prop-match-end text-property))
                (overlay (make-overlay beg end))
                (id (file-name-base filename))
-               (process (detached-db-get-process :id id)))
+               (process (detached-db-get-process :id id))
+               (name (or (detached-process-annotation process)
+                         (detached-process-name process)
+                         (detached-process-command process))))
           ;; TODO: Re-use functionality for completing-read annotations here
           ;; TODO: Implement support for eldoc to show the full command in the echo area
           (overlay-put overlay 'detached t)
           (overlay-put overlay 'detached-process-id id)
-          (overlay-put overlay 'display (concat (detached-process-command process)
+          (overlay-put overlay 'display (concat name
                                                 (propertize (format " %s" (abbreviate-file-name (plist-get process :working-directory)))
                                                             'face 'font-lock-comment-face))))))))
 
