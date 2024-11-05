@@ -448,6 +448,10 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   "Return the status of PROCESS."
   (plist-get process :status))
 
+(defun detached-process-start-time (process)
+  "Return the start time of PROCESS."
+  (plist-get process :start-time))
+
 (defun detached-process-duration (process)
   "Return duration of PROCESS."
   (- (or (plist-get process :end-time)
