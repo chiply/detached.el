@@ -432,6 +432,10 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   "Return command running in PROCESS."
   (plist-get process :command))
 
+(defun detached-process-status (process)
+  "Return the status of PROCESS."
+  (plist-get process :status))
+
 ;;;;; Database
 
 (defun detached-db-init ()
