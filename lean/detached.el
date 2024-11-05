@@ -697,17 +697,8 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
   (interactive)
   (when-let* ((detached-process-id (detached-select-process))
               (process (detached-db-get-process :id detached-process-id))
-              (log (detached-process-log process))
-              (buffer (get-buffer-create (format "*detached: %s*" detached-process-id))))
-    ;; TODO: Further improve the output parsing
-    (with-current-buffer buffer
-      (insert-file-contents-literally log)
-      (ansi-color-apply-on-region (point-min) (point-max))
-      (visual-line-mode)
-      (replace-string-in-region "" "
-")
-      (goto-char (point-max))
-      (pop-to-buffer buffer))))
+              (log (detached-process-log process)))
+    (find-file log)))
 
 (defun detached-tail-process-output ()
   "Tail the output of a `detached' process."
@@ -873,6 +864,45 @@ The default value is 0 if no exit code is found in the log."
           :exit-code ,exit-code)))
 
 ;;;; Modes
+
+;;;; Major modes
+
+;; Define major mode for detached processes outputs
+
+(define-derived-mode detached-output-mode special-mode "Detached"
+  "Major mode for detached process output."
+  (let ((buffer-read-only nil))
+    (comint-carriage-motion (point-min) (point-max))
+    (ansi-color-apply-on-region (point-min) (point-max) 'preserve-sequences)
+    (when-let* ((process (detached-get-filename-process
+                          (buffer-file-name))))
+      (detached-output-hide-script-output process))
+    (set-buffer-modified-p nil))
+  (setq buffer-read-only t))
+
+(defun detached-output-hide-script-output (process)
+  "Hide script output from PROCESS."
+  (when (eq 'terminal (detached-process-log-type process))
+    ;; Remove header
+    (save-excursion
+      (goto-char (point-min))
+      (let ((overlay (make-overlay (point)
+                                   (progn (forward-line 1) (point)))))
+        (overlay-put overlay 'invisible t)))
+
+    (when (equal "terminated" (detached-process-status process))
+      ;; Remove footer
+      (save-excursion
+        (goto-char (point-max))
+        (let ((overlay (make-overlay
+                        (point)
+                        (progn (forward-line -2) (point)))))
+          (overlay-put overlay 'invisible t))))))
+
+(defun detached-get-filename-process (filename)
+  "Return FILENAME's process."
+  (detached-db-get-process :id
+                           (file-name-base filename)))
 
 ;;;; Minor modes
 
