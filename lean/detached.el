@@ -42,6 +42,7 @@
 (declare-function comint-simple-send "comint")
 (declare-function comint-send-input "comint")
 (declare-function comint-send-eof "comint")
+(declare-function comint-carriage-motion "comint")
 
 (declare-function dired-get-filename "dired")
 (declare-function dired-mark-if "dired")
