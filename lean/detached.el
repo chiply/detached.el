@@ -914,12 +914,13 @@ The default value is 0 if no exit code is found in the log."
   ;; Remove any existing overlays
   (detached-dired-remove-overlays)
 
-  ;; Hide socket files
+  ;; Hide everything except log files
   (dired-mark-if
-   (and (not (looking-at-p dired-re-dot))
-	    (not (eolp))			; empty line
-	    (let ((fn (dired-get-filename t t)))
-	      (and fn (string-match-p ".*\.socket" fn))))
+   (if (looking-at-p dired-re-dot)
+       t
+     (and (not (eolp))			; empty line
+	      (let ((fn (dired-get-filename t t)))
+	        (and fn (not (string-match-p ".*\.detached" fn))))))
    nil)
   (dired-do-kill-lines nil "")
 
@@ -935,10 +936,12 @@ The default value is 0 if no exit code is found in the log."
                (overlay (make-overlay beg end))
                (id (file-name-base filename))
                (process (detached-db-get-process :id id)))
-          ;; TODO: Replace with something more meaningful
+          ;; TODO: Re-use functionality for completing-read annotations here
+          ;; TODO: Implement support for eldoc to show the full command in the echo area
           (overlay-put overlay 'detached t)
+          (overlay-put overlay 'detached-process-id id)
           (overlay-put overlay 'display (concat (detached-process-command process)
-                                                (propertize (format " %s" (plist-get process :working-directory))
+                                                (propertize (format " %s" (abbreviate-file-name (plist-get process :working-directory)))
                                                             'face 'font-lock-comment-face))))))))
 
 ;;;; Setup
