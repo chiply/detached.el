@@ -121,6 +121,10 @@
                                 "dtach_type TEXT"
                                 "directory TEXT"
                                 "working_directory TEXT"
+                                "name TEXT"
+                                "annotation TEXT"
+                                "start_time REAL"
+                                "end_time REAL"
                                 "status TEXT"
                                 "exit_code INTEGER")
   "The schema of the `detached' database.")
@@ -401,7 +405,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   "Return path to log for PROCESS.
 
 Make the path relative to the process host if RELATIVE-PATH is t."
-  (detached-process--file process :extension ".log" :relative-path relative-path))
+  (detached-process--file process :extension ".detached" :relative-path relative-path))
 
 (defun detached-process-id (process)
   "Return id for PROCESS."
@@ -439,7 +443,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
                     (format "CREATE TABLE processes (%s);"
                             (string-join detached--db-schema ", ")))))
 
-(cl-defun detached-db-add-process (&key id origin command type log-type dtach-type directory working-directory status exit-code)
+(cl-defun detached-db-add-process (&key id origin command type log-type dtach-type directory working-directory name annotation start-time end-time status exit-code)
   "Add a process to the detached database.
 
 ID is the ID of the process.
@@ -450,8 +454,8 @@ DIRECTORY is where the process .socket and .log resides.
 WORKING-DIRECTORY is the directory where the process runs.
 STATUS is the state of the process."
   (sqlite-execute detached--db-connection
-                  "INSERT INTO processes (id, origin, command, type, log_type, dtach_type, directory, working_directory, status, exit_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);"
-                  `(,id ,origin ,command ,type ,log-type ,dtach-type ,directory ,working-directory ,status ,exit-code)))
+                  "INSERT INTO processes (id, origin, command, type, log_type, dtach_type, directory, working_directory, name, annotation, start_time, end_time, status, exit_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);"
+                  `(,id ,origin ,command ,type ,log-type ,dtach-type ,directory ,working-directory ,name ,annotation ,start-time ,end-time ,status ,exit-code)))
 
 (cl-defun detached-db-get-process (&key id)
   "Get the process with ID."
@@ -736,13 +740,13 @@ Update all processes which resides in DIRECTORY."
     ;; Verify running processes
     (thread-last directory-processes
                  (seq-remove (lambda (it) (string= "terminated" (plist-get it :status))))
-                 (seq-remove (lambda (it) (file-exists-p (expand-file-name (concat (plist-get it :id) ".socket") (plist-get it :directory)))))
+                 (seq-remove (lambda (it) (file-exists-p (detached-process-socket it))))
                  (seq-do (lambda (it) (detached-db-update-process-value :id (plist-get it :id) :key "status" :value "terminated"))))
 
     ;; Delete missing processes
     (thread-last directory-processes
                  (seq-filter (lambda (it) (string= "terminated" (plist-get it :status))))
-                 (seq-remove (lambda (it) (file-exists-p (expand-file-name (concat (plist-get it :id) ".log") (plist-get it :directory)))))
+                 (seq-remove (lambda (it) (file-exists-p (detached-process-log it))))
                  (seq-do (lambda (it) (detached-db-delete-process :id (plist-get it :id)))))))
 
 ;;;; Support functions
@@ -848,7 +852,7 @@ The default value is 0 if no exit code is found in the log."
 
 (defun detached--db-process-to-plist (process)
   "Parse a PROCESS list into a property list."
-  (pcase-let* ((`(,id ,origin ,command ,type ,log-type ,dtach-type ,directory ,working-directory ,status ,exit-code) process))
+  (pcase-let* ((`(,id ,origin ,command ,type ,log-type ,dtach-type ,directory ,working-directory ,name ,annotation ,start-time ,end-time ,status ,exit-code) process))
     `(:id ,id
           :origin ,origin
           :command ,command
@@ -857,6 +861,10 @@ The default value is 0 if no exit code is found in the log."
           :dtach-type ,dtach-type
           :directory ,directory
           :working-directory ,working-directory
+          :name ,name
+          :annotation ,annotation
+          :start-time ,start-time
+          :end-time ,end-time
           :status ,status
           :exit-code ,exit-code)))
 
@@ -917,7 +925,7 @@ The default value is 0 if no exit code is found in the log."
     (while (setq text-property (text-property-search-forward 'dired-filename))
       (when-let* ((filename (dired-get-filename 'no-dir t))
                   (extension (file-name-extension filename))
-                  (is-log (string-match "log" extension)))
+                  (is-log (string-match "detached" extension)))
         (let* ((beg (prop-match-beginning text-property))
                (end (prop-match-end text-property))
                (overlay (make-overlay beg end))
