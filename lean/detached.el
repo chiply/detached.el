@@ -189,7 +189,10 @@ ARGS."
              (process (detached-create-process command))
              (dtach-command (detached-process-create-cmd process)))
         (setq detached-process-id (detached-process-id process))
-        (setq args (plist-put args :command dtach-command))))
+        (setq args (plist-put args :command dtach-command))
+        ;; TODO: Dispatch timer closure which should verify that the process is actually started
+        ;; Same in other places of the code which starts processes
+        ))
     (when-let ((buffer (get-buffer (plist-get args :buffer))))
       (with-current-buffer buffer
         ;; TODO: This pattern exists often in the code there should be a solution for it
