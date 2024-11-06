@@ -112,6 +112,9 @@
 (defvar-local detached-attached-process nil
   "If non-nil contains the id of the attached process.")
 
+(defvar-local detached-auto-revert-tail-pos nil
+  "The previous position in detached tail mode.")
+
 ;;;;; Private
 
 (defconst detached--db-schema '("id TEXT PRIMARY KEY"
@@ -732,8 +735,21 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
   (when-let* ((detached-process-id (detached-select-process))
               (process (detached-db-get-process :id detached-process-id))
               (log (detached-process-log process)))
-    (find-file-other-window log)
-    (auto-revert-tail-mode)))
+    (find-file-literally log)
+    (add-hook 'after-revert-hook #'detached-revert-tail-buffer nil t)
+    (setq-local auto-revert-interval 1)
+    (setq detached-auto-revert-tail-pos (point-min))
+    (detached-revert-tail-buffer)
+    (auto-revert-tail-mode)
+    (goto-char (point-max))))
+
+(defun detached-revert-tail-buffer ()
+  "TBD."
+  (let ((buffer-read-only nil))
+    (comint-carriage-motion detached-auto-revert-tail-pos (point-max))
+    (ansi-color-apply-on-region detached-auto-revert-tail-pos (point-max) 'preserve-sequences)
+    (setq detached-auto-revert-tail-pos (point-max))
+    (set-buffer-modified-p nil)))
 
 (defun detached-open-process-directory ()
   "Open the detached process directory.
