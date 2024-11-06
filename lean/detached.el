@@ -331,7 +331,7 @@ Replace the output with `detached' generated command."
                               :directory (if-let ((remote-prefix (file-remote-p default-directory)))
                                              (concat remote-prefix detached-process-directory)
                                            detached-process-directory)
-                              :working-directory default-directory
+                              :working-directory (abbreviate-file-name default-directory)
                               :name (detached-process-config :name)
                               :annotation (detached-process-config :annotation)
                               :start-time (time-to-seconds)
