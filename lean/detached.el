@@ -1175,7 +1175,8 @@ The default value is 0 if no exit code is found in the log."
 
 (defun detached-completing-read (processes)
   "Select a process from PROCESSES through `completing-read'."
-  (let* ((candidates (detached-process-candidates processes))
+  (let* ((sorted-processes (seq-sort-by #'detached-process-start-time #'> processes))
+         (candidates (detached-process-candidates sorted-processes))
          (metadata `(metadata
                      (category . detached)
                      (cycle-sort-function . identity)
