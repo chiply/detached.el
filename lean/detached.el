@@ -424,6 +424,12 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   "Return id for PROCESS."
   (plist-get process :id))
 
+(defun detached-process-identifier (process)
+  "Return identifier for PROCESS."
+  (or (detached-process-annotation process)
+      (detached-process-name process)
+      (detached-process-command process)))
+
 (defun detached-process-exit-code (process)
   "Return the exit code for PROCESS."
   (plist-get process :exit-code))
@@ -551,9 +557,8 @@ STATUS is the state of the process."
 
 (defun detached-select-process ()
   "Select a `detached' process and return its id."
-  (when-let* ((processes (seq-map #'detached-process-id (detached-db-get-processes)))
-              (id (completing-read "Select process: " processes)))
-    id))
+  (when-let* ((process (detached-completing-read (detached-db-get-processes))))
+    (detached-process-id process)))
 
 (defun detached-sync-local-directories ()
   "Sync all local `detached' directories."
@@ -764,7 +769,9 @@ If multiple exists in the database the user can select which one to open."
   (interactive)
   (when-let ((directories (detached-db-get-process-directories)))
     (if (= (length directories) 1)
-        (find-file (car directories))
+        (progn
+          (find-file (car directories))
+          (detached-dired-info-mode))
       (when-let ((directory (completing-read "Select directory: " directories)))
         (find-file directory)
         (detached-dired-info-mode)))))
@@ -1005,28 +1012,26 @@ The default value is 0 if no exit code is found in the log."
    nil)
   (dired-do-kill-lines nil "")
 
+  ;; TODO: Utilize annotation-info here
   ;; Ater display of filenames
-  (goto-char (point-min))
-  (let ((text-property nil))
-    (while (setq text-property (text-property-search-forward 'dired-filename))
-      (when-let* ((filename (dired-get-filename 'no-dir t))
-                  (extension (file-name-extension filename))
-                  (is-log (string-match "detached" extension)))
-        (let* ((beg (prop-match-beginning text-property))
-               (end (prop-match-end text-property))
-               (overlay (make-overlay beg end))
-               (id (file-name-base filename))
-               (process (detached-db-get-process :id id))
-               (name (or (detached-process-annotation process)
-                         (detached-process-name process)
-                         (detached-process-command process))))
-          ;; TODO: Re-use functionality for completing-read annotations here
-          ;; TODO: Implement support for eldoc to show the full command in the echo area
-          (overlay-put overlay 'detached t)
-          (overlay-put overlay 'detached-process-id id)
-          (overlay-put overlay 'display (concat name
-                                                (propertize (format " %s" (abbreviate-file-name (plist-get process :working-directory)))
-                                                            'face 'font-lock-comment-face))))))))
+  (let ((candidates (detached-process-candidates (detached-db-get-processes))))
+    (goto-char (point-min))
+    (let ((text-property nil))
+      (while (setq text-property (text-property-search-forward 'dired-filename))
+        (when-let* ((filename (dired-get-filename 'no-dir t))
+                    (extension (file-name-extension filename))
+                    (is-log (string-match "detached" extension)))
+          (let* ((beg (prop-match-beginning text-property))
+                 (end (prop-match-end text-property))
+                 (overlay (make-overlay beg end))
+                 (id (file-name-base filename))
+                 (process (detached-db-get-process :id id))
+                 (name (thread-last candidates
+                                    (seq-find (lambda (it) (string-equal (detached-process-id (cdr it)) id)))
+                                    (car))))
+            (overlay-put overlay 'detached t)
+            (overlay-put overlay 'detached-process-id id)
+            (overlay-put overlay 'display (concat name (detached-process-annotation-info name)))))))))
 
 ;;;; Setup
 
@@ -1065,7 +1070,179 @@ The default value is 0 if no exit code is found in the log."
   (advice-add 'org-babel-sh-evaluate :around #'detached-org-babel-sh-id)
   (advice-add 'eshell-parse-arguments :around #'detached-eshell-parse-arguments))
 
-;;;; WIP
+;;;; Completion
+
+(defface detached-failure-face
+  '((t :inherit error))
+  "Face used to highlight failure in `detached'.")
+
+(defface detached-duration-face
+  '((t :inherit font-lock-builtin-face))
+  "Face used to highlight duration in `detached'.")
+
+(defface detached-creation-face
+  '((t :inherit font-lock-comment-face))
+  "Face used to highlight date in `detached'.")
+
+(defface detached-working-dir-face
+  '((t :inherit font-lock-variable-name-face))
+  "Face used to highlight working directory in `detached'.")
+
+(defvar detached--annotation-widths nil
+  "An alist of widths to use for annotation.")
+
+(defvar detached--process-candidates nil
+  "An alist of process candidates.")
+
+(defcustom detached-annotation-format
+  ;; TODO: Add more annotations?
+  '((:width 3 :padding 2 :function detached--status-str :face detached-failure-face)
+    (:width 40 :padding 4 :function detached-process-working-directory :face detached-working-dir-face)
+    (:width 10 :padding 4 :function detached--duration-str :face detached-duration-face)
+    (:width 12 :padding 4 :function detached--creation-str :face detached-creation-face))
+  "The format of the annotations."
+  :type '(repeat symbol)
+  :group 'detached)
+
+(defcustom detached-command-format
+  '(:width 90 :padding 4 :function detached-command-str)
+  "The format for displaying the command."
+  :type 'integer
+  :group 'detached)
+
+(defun detached--status-str (process)
+  "Return string if PROCESS has failed."
+  (if (equal "terminated" (detached-process-status process))
+      (if (= (detached-process-exit-code process) 0)
+          ""
+        "!")
+    ""))
+
+(defun detached--creation-str (process)
+  "Return PROCESS's creation time."
+  (format-time-string
+   "%b %d %H:%M"
+   (detached-process-start-time process)))
+
+(defun detached--duration-str (process)
+  "Return PROCESS's duration time."
+  (let* ((duration (round (detached-process-duration process)))
+         (hours (/ duration 3600))
+         (minutes (/ (mod duration 3600) 60))
+         (seconds (mod duration 60)))
+    (cond ((> duration (* 60 60)) (format "%sh %sm %ss" hours minutes seconds))
+          ((> duration 60) (format "%sm %ss" minutes seconds))
+          (t (format "%ss" seconds)))))
+
+(defun detached-process-candidates (processes)
+  "Return an alist of PROCESSES candidates."
+  (when processes
+    (setq detached--annotation-widths
+          (detached--annotation-widths processes detached-annotation-format))
+    (let ((command-length
+           (thread-last processes
+                        (seq-map #'detached-process-identifier)
+                        (seq-map #'length)
+                        (seq-max)
+                        (min (plist-get detached-command-format :width)))))
+      (let ((command-fun (plist-get detached-command-format :function)))
+        (setq detached--process-candidates
+              (thread-last processes
+                           (seq-map (lambda (it)
+                                      `(,(apply command-fun `(,it ,command-length))
+                                        . ,it)))
+                           (detached--process-deduplicate)
+                           (seq-map (lambda (it)
+                                      `(,(concat (car it)
+                                                 (make-string (plist-get detached-command-format :padding) ?\s))
+                                        . ,(cdr it))))))))))
+
+(defun detached-process-annotation-info (item)
+  "Associate ITEM to a process and return ts annotation."
+  (let ((process (cdr (assoc item detached--process-candidates))))
+    (string-join
+     (cl-loop for annotation in detached-annotation-format
+              collect (let ((str (funcall (plist-get annotation :function) process))
+                            (width (alist-get (plist-get annotation :function) detached--annotation-widths)))
+                        (when (> width 0)
+                          (concat
+                           (truncate-string-to-width
+                            (propertize str 'face (plist-get annotation :face))
+                            width
+                            0 ?\s)
+                           (make-string (plist-get annotation :padding) ?\s)))))
+     "")))
+
+(defun detached-completing-read (processes)
+  "Select a process from PROCESSES through `completing-read'."
+  (let* ((candidates (detached-process-candidates processes))
+         (metadata `(metadata
+                     (category . detached)
+                     (cycle-sort-function . identity)
+                     (display-sort-function . identity)
+                     (annotation-function . detached-process-annotation-info)
+                     (affixation-function .
+                                          ,(lambda (cands)
+                                             (seq-map (lambda (s)
+                                                        `(,s nil ,(detached-process-annotation-info s)))
+                                                      cands)))))
+         (collection (lambda (string predicate action)
+                       (if (eq action 'metadata)
+                           metadata
+                         (complete-with-action action candidates string predicate))))
+         (cand (completing-read "Select process: " collection nil t)))
+    (detached--decode-process cand)))
+
+(defun detached-command-str (process max-length)
+  "Return PROCESS's command as a string restrict it to MAX-LENGTH."
+  (let ((command (detached-process-identifier process)))
+    (if (<= (length command) max-length)
+        (truncate-string-to-width
+         command
+         max-length
+         0 ?\s)
+      (concat (substring (detached-process-identifier process) 0 (- max-length 3)) "..."))))
+
+(defun detached--decode-process (item)
+  "Return the process associated with ITEM."
+  (cdr (assoc item detached--process-candidates)))
+
+(defun detached--process-deduplicate (processes)
+  "Make car of PROCESSES unique by adding an identifier to it."
+  (let* ((ht (make-hash-table :test #'equal :size (length processes)))
+         (occurences
+          (thread-last processes
+                       (seq-group-by #'car)
+                       (seq-map (lambda (it) (seq-length (cdr it))))
+                       (seq-max)))
+         (identifier-width (if (> occurences 1)
+                               (+ (length (number-to-string occurences)) 3)
+                             0))
+         (reverse-processes (seq-reverse processes)))
+    (dolist (process reverse-processes)
+      (if-let (count (gethash (car process) ht))
+          (setcar process (format "%s%s" (car process)
+                                  (truncate-string-to-width
+                                   (propertize (format " (%s)" (puthash (car process) (1+ count) ht)) 'face 'detached-identifier-face)
+                                   identifier-width 0 ?\s)))
+        (puthash (car process) 0 ht)
+        (setcar process (format "%s%s" (car process) (make-string identifier-width ?\s)))))
+    (seq-reverse reverse-processes)))
+
+(defun detached--annotation-widths (processes annotation-format)
+  "Return widths for ANNOTATION-FORMAT based on PROCESSES."
+  (seq-map (lambda (it) (detached--annotation-width processes it)) annotation-format))
+
+(defun detached--annotation-width (processes annotation)
+  "Determine width for ANNOTATION based on PROCESSES."
+  (let ((annotation-fun (plist-get annotation :function))
+        (width (plist-get annotation :width)))
+    `(,annotation-fun .
+                      ,(thread-last processes
+                                    (seq-map annotation-fun)
+                                    (seq-map #'length)
+                                    (seq-max)
+                                    (min width)))))
 
 (provide 'detached)
 
