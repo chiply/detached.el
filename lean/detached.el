@@ -467,6 +467,10 @@ Make the path relative to the process host if RELATIVE-PATH is t."
          (time-to-seconds))
      (plist-get process :start-time)))
 
+(defun detached-process-working-directory (process)
+  "Return the working directory of PROCESS."
+  (plist-get process :working-directory))
+
 ;;;;; Database
 
 (defun detached-db-init ()
