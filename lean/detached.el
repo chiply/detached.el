@@ -95,17 +95,6 @@
 (defvar detached-process-config nil
   "The value when non-nil contains the configuration for a detached process.")
 
-(defvar detached-process-default-config `(:enabled t
-                                                   :name nil
-                                                   :origin unspecified
-                                                   :process-mode create
-                                                   :process-type command
-                                                   :log-type terminal
-                                                   :dtach-type command
-                                                   :local nil ;; TODO: Implement support for local
-                                                   :command-transformer detached-command-transformer)
-  "The default config to use when creating a process.")
-
 (defvar detached-process-id nil
   "The value is the id of the detached process.")
 
@@ -143,9 +132,6 @@
 
 (defmacro detached-process (&rest body)
   "A macro that configures `detached' to be used before executing BODY."
-  ;; TODO: Since users could use this macro in advices that might be
-  ;; called after each other we should make sure to not override the
-  ;; detached-process-config if it is already set
   `(let ((detached-process-config (seq-copy detached-process-default-config))
          (detached-process-id nil))
      (detached-process-config-set :dispatcher (if (file-remote-p default-directory)
@@ -153,6 +139,39 @@
                                                 'make-process))
      (progn
        ,@body)))
+
+(defmacro define-detached-function (fn &rest args)
+  "Define an advice 'detached-fn' for the function fn."
+  (let ((advice-name (intern (concat "detached-" (symbol-name fn))))
+        (params args))
+    `(progn
+       (defun ,advice-name (adviced-fn &rest adviced-args)
+         "Advice for function ADVICED-FN."
+         (if detached-process-config
+             (apply adviced-fn adviced-args)
+           (let* ((detached-process-config nil)
+                  (detached-process-id nil)
+                  (argument-parser (or ,(plist-get params :argument-parser) (lambda (_) t))))
+             (if (not (funcall argument-parser adviced-args))
+                 (apply adviced-fn adviced-args)
+               (detached-process-config-set :dispatcher (if (file-remote-p default-directory)
+                                                            'start-file-process
+                                                          'make-process))
+               (plist-put detached-process-config :origin (or ,(plist-get params :origin) (quote ,fn)))
+               (plist-put detached-process-config :name ,(plist-get params :name))
+               (plist-put detached-process-config :process-mode (or ,(plist-get params :process-mode) 'create))
+               (plist-put detached-process-config :process-type (or ,(plist-get params :process-type) 'command))
+               (plist-put detached-process-config :log-type (or ,(plist-get params :log-type) 'terminal))
+               (plist-put detached-process-config :dtach-type (or ,(plist-get params :dtach-type) 'command))
+               ;; Annotation: Make it either a static string or a function that can generate a string
+               (plist-put detached-process-config :annotation (let ((annotation ,(plist-get params :annotation)))
+                                                                (if (functionp annotation)
+                                                                    (funcall annotation)
+                                                                  annotation)))
+               (plist-put detached-process-config :local ,(plist-get params :local))
+               (plist-put detached-process-config :command-transformer (or ,(plist-get params :command-transformer) #'detached-command-transformer))
+               (apply adviced-fn adviced-args)))))
+       (advice-add #',fn :around #',advice-name))))
 
 ;;;; Functions
 
@@ -182,7 +201,7 @@
 The function will either create or attach to a detached process.  The
 advice will alter the command accordingly before calling FN with
 ARGS."
-  (when (and (detached-process-config :enabled)
+  (when (and detached-process-config
              (eq (detached-process-config :dispatcher) 'make-process)
              (not (string-match "tramp" (plist-get args :name))))
     (if (eq 'attach (detached-process-config :process-mode))
@@ -212,7 +231,7 @@ ARGS."
 The function will either create or attach to a detached process.  The
 advice will alter the command accordingly before calling FN with
 ARGS."
-  (when (and (detached-process-config :enabled)
+  (when (and detached-process-config
              (eq (detached-process-config :dispatcher) 'start-file-process))
     (pcase-let* ((`(,name ,buffer . ,program-and-args) args))
       (if (eq 'attach (detached-process-config :process-mode))
@@ -234,27 +253,28 @@ ARGS."
 
 ;;;;; High level ddvice functions
 
-(defun detached-compile (fn &rest args)
-  "Advice to enable `detached' process before calling FN with ARGS."
-  (detached-process
-   (detached-process-config-set :origin 'compile)
-   (apply fn args)))
+;; (defun detached-compile (fn &rest args)
+;;   "Advice to enable `detached' process before calling FN with ARGS."
+;;   (detached-process
+;;    (detached-process-config-set :origin 'compile)
+;;    (apply fn args)))
 
-(defun detached-async-shell-command (fn &rest args)
-  "Advice to enable `detached' process before calling FN with ARGS."
-  (detached-process
-   (detached-process-config-set :origin 'async-shell-command)
-   (apply fn args)))
+;; (defun detached-async-shell-command (fn &rest args)
+;;   "Advice to enable `detached' process before calling FN with ARGS."
+;;   (detached-process
+;;    (detached-process-config-set :origin 'async-shell-command)
+;;    (apply fn args)))
 
-(defun detached-run-python (fn &rest args)
-  "Advice to enable `detached' process before calling FN with ARGS."
-  (detached-process
-   (detached-process-config-set :origin 'async-shell-command)
-   (detached-process-config-set :process-type 'session)
-   (apply fn args)))
+;; (defun detached-run-python (fn &rest args)
+;;   "Advice to enable `detached' process before calling FN with ARGS."
+;;   (detached-process
+;;    (detached-process-config-set :origin 'async-shell-command)
+;;    (detached-process-config-set :process-type 'session)
+;;    (apply fn args)))
 
 (defun detached-org-babel-sh (fn &rest args)
   "Advice to enable `detached' process before calling FN with ARGS."
+  ;; TODO: This has a more tricky use-case for the macro to handle
   (pcase-let* ((`(,_body ,params) args)
                (detached (equal "t" (cdr (assq :detached params)))))
     (if detached
@@ -291,7 +311,7 @@ ARGS."
 
 Replace the output with `detached' generated command."
   ;; TODO: Use an override advice instead of arround
-  (if (detached-process-config :enabled)
+  (if detached-process-config
       (let* ((command (buffer-substring-no-properties
 			           eshell-last-output-end (1- (point))))
              (process (detached-create-process command))
@@ -644,9 +664,7 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
 (defun detached-org-babel-sh-attach ()
   "Attach to a `detached' org-babel-sh process."
   (interactive)
-  (let ((detached-process-config
-         `(:enabled t
-                    :process-mode attach))
+  (let ((detached-process-config `(:process-mode attach))
         (detached-process-id (detached-select-process)))
     (cl-letf* (((symbol-function #'org-babel-comint-wait-for-output) #'ignore))
       (org-babel-initiate-session))))
@@ -654,9 +672,7 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
 (defun detached-run-python-attach ()
   "Attach to a `detached' python process."
   (interactive)
-  (let ((detached-process-config
-         `(:enabled t
-                    :process-mode attach))
+  (let ((detached-process-config `(:process-mode attach))
         (detached-process-id (detached-select-process)))
     (call-interactively #'run-python)))
 
@@ -671,9 +687,7 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
 (defun detached-shell-attach-to-process ()
   "Attach to a `detached' process."
   (interactive)
-  (when-let* ((detached-process-config
-               `(:enabled t
-                          :process-mode attach))
+  (when-let* ((detached-process-config `(:process-mode attach))
               (detached-process-id (detached-select-process))
               (comint-input-sender #'detached--shell-input-sender))
     (comint-send-input)))
@@ -1056,11 +1070,24 @@ The default value is 0 if no exit code is found in the log."
                                  (setq detached-attached-process detached-process-id))))
   
   ;; Integrate with command
-  (advice-add 'async-shell-command :around #'detached-async-shell-command)
-  (advice-add 'compile :around #'detached-compile)
-  (advice-add 'recompile :around #'detached-compile)
-  (advice-add 'run-python :around #'detached-run-python)
-  (advice-add 'org-babel-execute:shell :around #'detached-org-babel-sh)
+  (define-detached-function async-shell-command)
+  (define-detached-function compile)
+  (define-detached-function project-compile)
+  (define-detached-function recompile :origin 'compile)
+  (define-detached-function run-python :process-type 'session)
+  (define-detached-function org-babel-execute:shell
+                            :log-type 'text
+                            :process-type 'session
+                            :dtach-type 'session
+                            :annotation (lambda ()
+                                          (format "ob shell file: %s, session: %s"
+                                                  (file-name-base (buffer-file-name))
+                                                  (cdr (assq :session params))))
+                            :command-transformer (lambda (command)
+                                                   (string-join command " "))
+                            :argument-parser (lambda (args)
+                                               (pcase-let* ((`(,_body ,params) args))
+                                                 (equal "t" (cdr (assq :detached params))))))
 
   ;; Integrate with low-level functions that create processes
   (advice-add 'make-process :around #'detached-make-process)
