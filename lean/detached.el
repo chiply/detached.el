@@ -130,46 +130,57 @@
 
 ;;;; Macros
 
-(defmacro detached-process (&rest body)
+(defmacro detached-process (&rest args)
   "A macro that configures `detached' to be used before executing BODY."
-  `(let ((detached-process-config (seq-copy detached-process-default-config))
-         (detached-process-id nil))
-     (detached-process-config-set :dispatcher (if (file-remote-p default-directory)
-                                                  'start-file-process
-                                                'make-process))
-     (progn
-       ,@body)))
+  (let* ((origin (plist-get args :origin))
+         (name (plist-get args :name))
+         (process-mode (or (plist-get args :process-mode) (quote 'created)))
+         (process-type (or (plist-get args :process-type) (quote 'command)))
+         (log-type (or (plist-get args :log-type) (quote 'terminal)))
+         (dtach-type (or (plist-get args :dtach-type) (quote 'command)))
+         (annotation (plist-get args :annotation))
+         (local (plist-get args :local))
+         (command-transformer (or (plist-get args :command-transformer) (quote #'detached-command-transformer)))
+         (condition (or (plist-get args :condition) t))
+         (body (plist-get args :body)))
+    `(if detached-process-config
+         ;; detached already configured, evaluate body
+         (progn
+           ,body)
+       ;; configure detached before evaluating the body
+       (let* ((detached-process-config nil)
+              (detached-process-id nil))
+         (if (not ,condition)
+             (progn
+               ,body)
+           (setq detached-process-config (plist-put detached-process-config :dispatcher (if (file-remote-p default-directory)
+                                                                                            'start-file-process
+                                                                                          'make-process)))
+           (setq detached-process-config (plist-put detached-process-config :origin ,origin))
+           (setq detached-process-config (plist-put detached-process-config :name ,name))
+           (setq detached-process-config (plist-put detached-process-config :process-mode ,process-mode))
+           (setq detached-process-config (plist-put detached-process-config :process-type ,process-type))
+           (setq detached-process-config (plist-put detached-process-config :log-type ,log-type))
+           (setq detached-process-config (plist-put detached-process-config :dtach-type ,dtach-type))
+           (setq detached-process-config (plist-put detached-process-config :annotation ,annotation))
+           (setq detached-process-config (plist-put detached-process-config :local ,local))
+           (setq detached-process-config (plist-put detached-process-config :command-transformer ,command-transformer))
+           (progn
+             ,body))))))
 
 (defmacro define-detached-function (fn &rest args)
-  "Define an advice 'detached-fn' for the function fn."
+  "Define an advice `detached-fn' for the function FN using configuration from ARGS."
   (let ((advice-name (intern (concat "detached-" (symbol-name fn))))
-        (params args))
+        (params (seq-copy args))
+        (origin (or (plist-get :origin args) fn)))
     `(progn
        (defun ,advice-name (adviced-fn &rest adviced-args)
          "Advice for function ADVICED-FN."
-         (if detached-process-config
-             (apply adviced-fn adviced-args)
-           (let* ((detached-process-config nil)
-                  (detached-process-id nil)
-                  (argument-parser (or ,(plist-get params :argument-parser) (lambda (_) t))))
-             (if (not (funcall argument-parser adviced-args))
-                 (apply adviced-fn adviced-args)
-               (setq detached-process-config (plist-put detached-process-config :dispatcher (if (file-remote-p default-directory)
-                                                                                                'start-file-process
-                                                                                              'make-process)))
-               (setq detached-process-config (plist-put detached-process-config :origin (or ,(plist-get params :origin) (quote ,fn))))
-               (setq detached-process-config (plist-put detached-process-config :name ,(plist-get params :name)))
-               (setq detached-process-config (plist-put detached-process-config :process-mode (or ,(plist-get params :process-mode) 'create)))
-               (setq detached-process-config (plist-put detached-process-config :process-type (or ,(plist-get params :process-type) 'command)))
-               (setq detached-process-config (plist-put detached-process-config :log-type (or ,(plist-get params :log-type) 'terminal)))
-               (setq detached-process-config (plist-put detached-process-config :dtach-type (or ,(plist-get params :dtach-type) 'command)))
-               (setq detached-process-config (plist-put detached-process-config :annotation (let ((annotation ,(plist-get params :annotation)))
-                                                                                              (if (functionp annotation)
-                                                                                                  (funcall annotation)
-                                                                                                annotation))))
-               (setq detached-process-config (plist-put detached-process-config :local ,(plist-get params :local)))
-               (setq detached-process-config (plist-put detached-process-config :command-transformer (or ,(plist-get params :command-transformer) #'detached-command-transformer)))
-               (apply adviced-fn adviced-args)))))
+         (progn
+           (detached-process ,@params
+                             :origin (quote ,origin)
+                             :attach (quote ,origin) ;; TODO: Add attach function here as well?
+                             :body (apply adviced-fn adviced-args))))
        (advice-add #',fn :around #',advice-name))))
 
 ;;;; Functions
@@ -271,25 +282,25 @@ ARGS."
 ;;    (detached-process-config-set :process-type 'session)
 ;;    (apply fn args)))
 
-(defun detached-org-babel-sh (fn &rest args)
-  "Advice to enable `detached' process before calling FN with ARGS."
-  ;; TODO: This has a more tricky use-case for the macro to handle
-  (pcase-let* ((`(,_body ,params) args)
-               (detached (equal "t" (cdr (assq :detached params)))))
-    (if detached
-        (detached-process
-         (detached-process-config-set :origin 'org-babel-sh)
-         (detached-process-config-set :log-type 'text)
-         (detached-process-config-set :process-type 'session)
-         (detached-process-config-set :dtach-type 'session)
-         (detached-process-config-set :annotation (format "ob shell file: %s, session: %s"
-                                                          (file-name-base (buffer-file-name))
-                                                          (cdr (assq :session params))))
-         (detached-process-config-set :command-transformer
-                                      (lambda (command)
-                                        (string-join command " ")))
-         (apply fn args))
-      (apply fn args))))
+;; (defun detached-org-babel-sh (fn &rest args)
+;;   "Advice to enable `detached' process before calling FN with ARGS."
+;;   ;; TODO: This has a more tricky use-case for the macro to handle
+;;   (pcase-let* ((`(,_body ,params) args)
+;;                (detached (equal "t" (cdr (assq :detached params)))))
+;;     (if detached
+;;         (detached-process
+;;          (detached-process-config-set :origin 'org-babel-sh)
+;;          (detached-process-config-set :log-type 'text)
+;;          (detached-process-config-set :process-type 'session)
+;;          (detached-process-config-set :dtach-type 'session)
+;;          (detached-process-config-set :annotation (format "ob shell file: %s, session: %s"
+;;                                                           (file-name-base (buffer-file-name))
+;;                                                           (cdr (assq :session params))))
+;;          (detached-process-config-set :command-transformer
+;;                                       (lambda (command)
+;;                                         (string-join command " ")))
+;;          (apply fn args))
+;;       (apply fn args))))
 
 ;;;;; Other advice functions
 
@@ -651,14 +662,12 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
   "Launch a `detached' `shell'."
   (interactive)
   (detached-process
-   (detached-process-config-set :origin 'shell)
-   (detached-process-config-set :process-type 'session)
-   (detached-process-config-set :dtach-type 'session)
-   (detached-process-config-set :name "detached shell")
-   (detached-process-config-set :command-transformer
-                                (lambda (command)
-                                  (string-join command " ")))
-   (call-interactively #'shell)))
+   :origin 'shell
+   :process-type 'session
+   :dtach-type 'session
+   :name "detached shell"
+   :command-transformer (lambda (command) (string-join command " "))
+   :body (call-interactively #'shell)))
 
 (defun detached-org-babel-sh-attach ()
   "Attach to a `detached' org-babel-sh process."
@@ -1070,23 +1079,24 @@ The default value is 0 if no exit code is found in the log."
   
   ;; Integrate with command
   (define-detached-function async-shell-command)
-  (define-detached-function compile)
+  (define-detached-function compile) ;; TODO: Should it need to handle sessions based on argument input, e.g. comint with a macro this should be possible
   (define-detached-function project-compile)
-  (define-detached-function recompile :origin 'compile)
+  ;; TODO: Cleanup example code
+  (define-detached-function recompile
+                            :origin 'compile)
   (define-detached-function run-python :process-type 'session)
   (define-detached-function org-babel-execute:shell
                             :log-type 'text
                             :process-type 'session
                             :dtach-type 'session
-                            :annotation (lambda ()
-                                          (format "ob shell file: %s, session: %s"
-                                                  (file-name-base (buffer-file-name))
+                            :annotation (format "ob shell file: %s, session: %s"
+                                                (file-name-base (buffer-file-name))
+                                                (pcase-let* ((`(,_body ,params) adviced-args))
                                                   (cdr (assq :session params))))
                             :command-transformer (lambda (command)
                                                    (string-join command " "))
-                            :argument-parser (lambda (args)
-                                               (pcase-let* ((`(,_body ,params) args))
-                                                 (equal "t" (cdr (assq :detached params))))))
+                            :condition (pcase-let* ((`(,_body ,params) adviced-args))
+                                         (equal "t" (cdr (assq :detached params)))))
 
   ;; Integrate with low-level functions that create processes
   (advice-add 'make-process :around #'detached-make-process)
