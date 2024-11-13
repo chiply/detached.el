@@ -261,47 +261,6 @@ ARGS."
         (detached-mode))))
   (apply fn args))
 
-;;;;; High level ddvice functions
-
-;; (defun detached-compile (fn &rest args)
-;;   "Advice to enable `detached' process before calling FN with ARGS."
-;;   (detached-process
-;;    (detached-process-config-set :origin 'compile)
-;;    (apply fn args)))
-
-;; (defun detached-async-shell-command (fn &rest args)
-;;   "Advice to enable `detached' process before calling FN with ARGS."
-;;   (detached-process
-;;    (detached-process-config-set :origin 'async-shell-command)
-;;    (apply fn args)))
-
-;; (defun detached-run-python (fn &rest args)
-;;   "Advice to enable `detached' process before calling FN with ARGS."
-;;   (detached-process
-;;    (detached-process-config-set :origin 'async-shell-command)
-;;    (detached-process-config-set :process-type 'session)
-;;    (apply fn args)))
-
-;; (defun detached-org-babel-sh (fn &rest args)
-;;   "Advice to enable `detached' process before calling FN with ARGS."
-;;   ;; TODO: This has a more tricky use-case for the macro to handle
-;;   (pcase-let* ((`(,_body ,params) args)
-;;                (detached (equal "t" (cdr (assq :detached params)))))
-;;     (if detached
-;;         (detached-process
-;;          (detached-process-config-set :origin 'org-babel-sh)
-;;          (detached-process-config-set :log-type 'text)
-;;          (detached-process-config-set :process-type 'session)
-;;          (detached-process-config-set :dtach-type 'session)
-;;          (detached-process-config-set :annotation (format "ob shell file: %s, session: %s"
-;;                                                           (file-name-base (buffer-file-name))
-;;                                                           (cdr (assq :session params))))
-;;          (detached-process-config-set :command-transformer
-;;                                       (lambda (command)
-;;                                         (string-join command " ")))
-;;          (apply fn args))
-;;       (apply fn args))))
-
 ;;;;; Other advice functions
 
 (defun detached-org-babel-sh-id (fn &rest args)
