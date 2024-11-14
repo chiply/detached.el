@@ -205,21 +205,23 @@
 
 (defun detached-terminate-process ()
   "TBD."
-  ;; TODO: Cleanup
-  (let* ((buffer (get-buffer-create "*detached-test*")))
+  (when-let* ((detached-process-id (detached-select-process))
+              (buffer (get-buffer-create (format "*%s*" detached-process-id))))
     (detached-process
-     (setq detached-process-id (detached-select-process))
-     (plist-put detached-process-config :process-mode 'attach)
+     :process-mode 'attach
+     :body
+     ;; TODO: Make termination-delay a configurable option
      (let* ((termination-delay 0.5)
             (comint-exec-hook
              `(,(lambda ()
                   (run-with-timer termination-delay nil
                                   (lambda ()
                                     (with-current-buffer buffer
-                                      (call-interactively #'comint-send-eof)
+                                      (call-interactively #'comint-interrupt-subjob)
                                       (let ((kill-buffer-query-functions nil))
                                         (kill-buffer)))))))))
-       (make-comint-in-buffer "detached-test" buffer "foo" nil nil)))))
+       (make-comint-in-buffer (format "detached-terminate-%s" detached-process-id)
+                              buffer "detached" nil nil)))))
 
 (defun detached-make-process (fn &rest args)
   "Advice around `make-process'.
