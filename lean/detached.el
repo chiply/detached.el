@@ -135,7 +135,7 @@
   "A macro that configures `detached' to be used before executing BODY."
   (let* ((origin (plist-get args :origin))
          (name (plist-get args :name))
-         (process-mode (or (plist-get args :process-mode) (quote 'created)))
+         (process-mode (or (plist-get args :process-mode) (quote 'create)))
          (process-type (or (plist-get args :process-type) (quote 'command)))
          (log-type (or (plist-get args :log-type) (quote 'terminal)))
          (dtach-type (or (plist-get args :dtach-type) (quote 'command)))
@@ -232,20 +232,26 @@ ARGS."
   (when (and detached-process-config
              (eq (detached-process-config :dispatcher) 'make-process)
              (not (string-match "tramp" (plist-get args :name))))
-    (if (eq 'attach (detached-process-config :process-mode))
-        ;; Attach
-        (let* ((process (detached-db-get-process :id detached-process-id))
-               (dtach-command (detached-process-attach-cmd process)))
-          (setq args (plist-put args :command dtach-command)))
-      ;; Create
-      (let* ((command (funcall (detached-process-config :command-transformer) (plist-get args :command)))
-             (process (detached-create-process command))
-             (dtach-command (detached-process-create-cmd process)))
-        (setq detached-process-id (detached-process-id process))
-        (setq args (plist-put args :command dtach-command))
-        ;; TODO: Dispatch timer closure which should verify that the process is actually started
-        ;; Same in other places of the code which starts processes
-        ))
+    (cond ((eq 'attach (detached-process-config :process-mode))
+           (and detached-process-id
+                (let* ((process (detached-db-get-process :id detached-process-id))
+                       (dtach-command (detached-process-attach-cmd process)))
+                  (setq args (plist-put args :command dtach-command)))))
+          ((eq 'create (detached-process-config :process-mode))
+           (let* ((command (funcall (detached-process-config :command-transformer) (plist-get args :command)))
+                  (process (detached-create-process command))
+                  (dtach-command (detached-process-create-cmd process)))
+             (setq detached-process-id (detached-process-id process))
+             (setq args (plist-put args :command dtach-command))
+             ;; TODO: Dispatch timer closure which should verify that the process is actually started
+             ;; Same in other places of the code which starts processes
+             ))
+          ((eq 'tail (detached-process-config :process-mode))
+           ;; Create a function to generate the tail command as well
+           (and detached-process-id
+                (setq args (plist-put args :command `("tail" "-F" "-n" "50" ,(detached-process-log (detached-db-get-process :id detached-process-id)))))))
+          ;; TODO: Should not end up here
+          (t nil))
     (when-let ((buffer (get-buffer (plist-get args :buffer))))
       (with-current-buffer buffer
         ;; TODO: This pattern exists often in the code there should be a solution for it
@@ -262,17 +268,23 @@ ARGS."
   (when (and detached-process-config
              (eq (detached-process-config :dispatcher) 'start-file-process))
     (pcase-let* ((`(,name ,buffer . ,program-and-args) args))
-      (if (eq 'attach (detached-process-config :process-mode))
-          ;; Attach
-          (let* ((process (detached-db-get-process :id detached-process-id))
-                 (dtach-command (detached-process-attach-cmd process)))
-            (setq args `(,name ,buffer ,@dtach-command)))
-        ;; Create
-        (let* ((command (funcall (detached-process-config :command-transformer) program-and-args))
-               (process (detached-create-process command))
-               (dtach-command (detached-process-create-cmd process)))
-          (setq detached-process-id (detached-process-id process))
-          (setq args `(,name ,buffer ,@dtach-command))))
+      (cond ((eq 'attach (detached-process-config :process-mode))
+             (and detached-process-id
+                  (let* ((process (detached-db-get-process :id detached-process-id))
+                         (dtach-command (detached-process-attach-cmd process)))
+                    (setq args `(,name ,buffer ,@dtach-command)))))
+            ((eq 'create (detached-process-config :process-mode))
+             (let* ((command (funcall (detached-process-config :command-transformer) program-and-args))
+                    (process (detached-create-process command))
+                    (dtach-command (detached-process-create-cmd process)))
+               (setq detached-process-id (detached-process-id process))
+               (setq args `(,name ,buffer ,@dtach-command))))
+            ((eq 'tail (detached-process-config :process-mode))
+             ;; Create a function to generate the tail command as well
+             (and detached-process-id
+                  (setq args (plist-put args :command (string-join `("tail" "-F" "-n" "50" ,(detached-process-log (detached-db-get-process :id detached-process-id))) " ")))))
+            ;; TODO: Should not end up here
+            (t nil))
       (with-current-buffer buffer
         ;; TODO: Make this a more generic solution
         (setq detached-attached-process detached-process-id)
@@ -646,6 +658,18 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
                                                         (intern (plist-get process :origin)))))))
     (funcall attach-fun process)))
 
+(defun detached-tail-process ()
+  "Tail a process."
+  (interactive)
+  (when-let* ((detached-process-id (detached-select-process))
+              (process (detached-db-get-process :id detached-process-id))
+              (buffer (get-buffer-create (format "*detached-%s*" detached-process-id))))
+    (detached-process
+     :process-mode 'tail
+     :body (progn (make-comint-in-buffer (format "detached-tail-%s" detached-process-id)
+                                         buffer "detached" nil nil)
+                  (pop-to-buffer buffer)))))
+
 (defun detached-shell ()
   "Launch a `detached' `shell'."
   (interactive)
@@ -750,28 +774,6 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
               (process (detached-db-get-process :id detached-process-id))
               (log (detached-process-log process)))
     (find-file log)))
-
-(defun detached-tail-process-output ()
-  "Tail the output of a `detached' process."
-  (interactive)
-  (when-let* ((detached-process-id (detached-select-process))
-              (process (detached-db-get-process :id detached-process-id))
-              (log (detached-process-log process)))
-    (find-file-literally log)
-    (add-hook 'after-revert-hook #'detached-revert-tail-buffer nil t)
-    (setq-local auto-revert-interval 1)
-    (setq detached-auto-revert-tail-pos (point-min))
-    (detached-revert-tail-buffer)
-    (auto-revert-tail-mode)
-    (goto-char (point-max))))
-
-(defun detached-revert-tail-buffer ()
-  "TBD."
-  (let ((buffer-read-only nil))
-    (comint-carriage-motion detached-auto-revert-tail-pos (point-max))
-    (ansi-color-apply-on-region detached-auto-revert-tail-pos (point-max) 'preserve-sequences)
-    (setq detached-auto-revert-tail-pos (point-max))
-    (set-buffer-modified-p nil)))
 
 (defun detached-open-process-directory ()
   "Open the detached process directory.
