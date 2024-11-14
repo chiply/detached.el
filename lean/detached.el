@@ -41,8 +41,10 @@
 
 (declare-function comint-simple-send "comint")
 (declare-function comint-send-input "comint")
-(declare-function comint-send-eof "comint")
+(declare-function comint-interrupt-subjob "comint")
 (declare-function comint-carriage-motion "comint")
+
+(declare-function compilation-read-command "compile")
 
 (declare-function dired-get-filename "dired")
 (declare-function dired-mark-if "dired")
@@ -172,7 +174,7 @@
              ,body))))))
 
 (defmacro define-detached-function (fn &rest args)
-  "Define an advice `detached-fn' for the function FN using configuration from ARGS."
+  "Define an advice for the function FN using configuration from ARGS."
   (let ((advice-name (intern (concat "detached-" (symbol-name fn))))
         (params (seq-copy args))
         (origin (or (plist-get :origin args) fn)))
@@ -189,8 +191,7 @@
   "Define an attach function for FN based on config in ARGS."
   (let* ((attach-name (intern (concat "detached-" (symbol-name fn) "-attach")))
          (body (plist-get args :body))
-         (overrides (or (plist-get args :overrides) (quote (ignore t))))
-         (params (seq-copy args)))
+         (overrides (or (plist-get args :overrides) (quote (ignore t)))))
     `(progn
        (defun ,attach-name (process)
          "Function to attach to PROCESS."
@@ -1038,7 +1039,6 @@ The default value is 0 if no exit code is found in the log."
                  (end (prop-match-end text-property))
                  (overlay (make-overlay beg end))
                  (id (file-name-base filename))
-                 (process (detached-db-get-process :id id))
                  (name (thread-last candidates
                                     (seq-find (lambda (it) (string-equal (detached-process-id (cdr it)) id)))
                                     (car))))
@@ -1067,41 +1067,42 @@ The default value is 0 if no exit code is found in the log."
                                (when detached-process-id
                                  (detached-mode)
                                  (setq detached-attached-process detached-process-id))))
-  
-  ;; Create detached functions
-  (define-detached-function async-shell-command)
-  (define-detached-function compile
-                            :attach 'async-shell-command)
-  (define-detached-function project-compile)
-  (define-detached-function recompile
-                            :origin 'compile)
-  (define-detached-function run-python :process-type 'session)
-  (define-detached-function org-babel-execute:shell
-                            :log-type 'text
-                            :process-type 'session
-                            :dtach-type 'session
-                            :annotation (format "ob shell file: %s, session: %s"
-                                                (file-name-base (buffer-file-name))
-                                                (pcase-let* ((`(,_body ,params) adviced-args))
-                                                  (cdr (assq :session params))))
-                            :command-transformer (lambda (command)
-                                                   (string-join command " "))
-                            :condition (pcase-let* ((`(,_body ,params) adviced-args))
-                                         (equal "t" (cdr (assq :detached params)))))
 
-  ;; Create attach functions
-  (define-detached-attach-function compile
-                                   :body (call-interactively #'compile)
-                                   :overrides ((symbol-function #'compilation-read-command)
-                                               (lambda (_command)
-                                                 ;; Avoid recording the command when attaching
-                                                 (detached-process-command process))))
-  (define-detached-attach-function async-shell-command
-                                   :body (call-interactively #'async-shell-command)
-                                   :overrides ((symbol-function #'read-shell-command)
-                                               (lambda (&rest _args)
-                                                 ;; Avoid recording the command when attaching
-                                                 (detached-process-command process))))
+  (eval-when-compile
+    ;; Create detached functions
+    (define-detached-function async-shell-command)
+    (define-detached-function compile
+                              :attach 'async-shell-command)
+    (define-detached-function project-compile)
+    (define-detached-function recompile
+                              :origin 'compile)
+    (define-detached-function run-python :process-type 'session)
+    (define-detached-function org-babel-execute:shell
+                              :log-type 'text
+                              :process-type 'session
+                              :dtach-type 'session
+                              :annotation (format "ob shell file: %s, session: %s"
+                                                  (file-name-base (buffer-file-name))
+                                                  (pcase-let* ((`(,_body ,params) adviced-args))
+                                                    (cdr (assq :session params))))
+                              :command-transformer (lambda (command)
+                                                     (string-join command " "))
+                              :condition (pcase-let* ((`(,_body ,params) adviced-args))
+                                           (equal "t" (cdr (assq :detached params)))))
+
+    ;; Create attach functions
+    (define-detached-attach-function compile
+                                     :body (call-interactively #'compile)
+                                     :overrides ((symbol-function #'compilation-read-command)
+                                                 (lambda (_command)
+                                                   ;; Avoid recording the command when attaching
+                                                   (detached-process-command process))))
+    (define-detached-attach-function async-shell-command
+                                     :body (call-interactively #'async-shell-command)
+                                     :overrides ((symbol-function #'read-shell-command)
+                                                 (lambda (&rest _args)
+                                                   ;; Avoid recording the command when attaching
+                                                   (detached-process-command process)))))
 
 
   ;; Integrate with low-level functions that create processes
