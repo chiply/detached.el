@@ -148,8 +148,7 @@
          (progn
            ,body)
        ;; configure detached before evaluating the body
-       (let* ((detached-process-config nil)
-              (detached-process-id nil))
+       (let* ((detached-process-config nil))
          (if (not ,condition)
              (progn
                ,body)
@@ -182,6 +181,20 @@
                              :attach (quote ,origin) ;; TODO: Add attach function here as well?
                              :body (apply adviced-fn adviced-args))))
        (advice-add #',fn :around #',advice-name))))
+
+(defmacro define-detached-attach-function (fn &rest args)
+  "Define an attach function for FN based on config in ARGS."
+  (let* ((attach-name (intern (concat "detached-" (symbol-name fn) "-attach")))
+         (body (plist-get args :body))
+         (overrides (or (plist-get args :overrides) (quote (ignore t))))
+         (params (seq-copy args)))
+    `(progn
+       (defun ,attach-name (process)
+         "Function to attach to PROCESS."
+         (cl-letf* ((default-directory (detached-process-working-directory process))
+                    (detached-process-id (detached-process-id process))
+                    ,overrides)
+           (detached-process :process-mode 'attach :body ,body))))))
 
 ;;;; Functions
 
@@ -1036,11 +1049,10 @@ The default value is 0 if no exit code is found in the log."
                                  (detached-mode)
                                  (setq detached-attached-process detached-process-id))))
   
-  ;; Integrate with command
+  ;; Create detached functions
   (define-detached-function async-shell-command)
-  (define-detached-function compile) ;; TODO: Should it need to handle sessions based on argument input, e.g. comint with a macro this should be possible
+  (define-detached-function compile)
   (define-detached-function project-compile)
-  ;; TODO: Cleanup example code
   (define-detached-function recompile
                             :origin 'compile)
   (define-detached-function run-python :process-type 'session)
@@ -1056,6 +1068,21 @@ The default value is 0 if no exit code is found in the log."
                                                    (string-join command " "))
                             :condition (pcase-let* ((`(,_body ,params) adviced-args))
                                          (equal "t" (cdr (assq :detached params)))))
+
+  ;; Create attach functions
+  (define-detached-attach-function compile
+                                   :body (call-interactively #'compile)
+                                   :overrides ((symbol-function #'compilation-read-command)
+                                               (lambda (_command)
+                                                 ;; Avoid recording the command when attaching
+                                                 (detached-process-command process))))
+  (define-detached-attach-function async-shell-command
+                                   :body (call-interactively #'async-shell-command)
+                                   :overrides ((symbol-function #'read-shell-command)
+                                               (lambda (&rest _args)
+                                                 ;; Avoid recording the command when attaching
+                                                 (detached-process-command process))))
+
 
   ;; Integrate with low-level functions that create processes
   (advice-add 'make-process :around #'detached-make-process)
