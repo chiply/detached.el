@@ -148,7 +148,8 @@
          (progn
            ,body)
        ;; configure detached before evaluating the body
-       (let* ((detached-process-config nil))
+       (let* ((detached-process-config nil)
+              (detached-process-id detached-process-id))
          (if (not ,condition)
              (progn
                ,body)
@@ -629,6 +630,13 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
                       (process (detached-db-get-process :id id)))
             (not (= 0 (detached-process-exit-code process)))))
      "matching file")))
+
+(defun detached-attach-to-process ()
+  "Attach to a process."
+  (interactive)
+  (when-let* ((detached-process-id (detached-select-process)))
+    ;; TODO: Make this more generic
+    (detached-compile-attach (detached-db-get-process :id detached-process-id))))
 
 (defun detached-shell ()
   "Launch a `detached' `shell'."
