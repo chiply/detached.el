@@ -34,6 +34,7 @@
         :working-directory ,(or working-directory "~/")
         :name "test"
         :annotation "this is a test"
+        :attach "compile"
         :start-time 0.0
         :end-time 1.1
         :status ,(or status "running")
@@ -52,6 +53,7 @@
                            :status (plist-get process :status)
                            :name (plist-get process :name)
                            :annotation (plist-get process :annotation)
+                           :attach (plist-get process :attach)
                            :start-time (plist-get process :start-time)
                            :end-time (plist-get process :end-time)
                            :exit-code (plist-get process :exit-code)))

@@ -116,6 +116,7 @@
                                 "working_directory TEXT"
                                 "name TEXT"
                                 "annotation TEXT"
+                                "attach TEXT"
                                 "start_time REAL"
                                 "end_time REAL"
                                 "status TEXT"
@@ -139,6 +140,7 @@
          (log-type (or (plist-get args :log-type) (quote 'terminal)))
          (dtach-type (or (plist-get args :dtach-type) (quote 'command)))
          (annotation (plist-get args :annotation))
+         (attach (plist-get args :attach))
          (local (plist-get args :local))
          (command-transformer (or (plist-get args :command-transformer) (quote #'detached-command-transformer)))
          (condition (or (plist-get args :condition) t))
@@ -163,6 +165,7 @@
            (setq detached-process-config (plist-put detached-process-config :log-type ,log-type))
            (setq detached-process-config (plist-put detached-process-config :dtach-type ,dtach-type))
            (setq detached-process-config (plist-put detached-process-config :annotation ,annotation))
+           (setq detached-process-config (plist-put detached-process-config :attach ,attach))
            (setq detached-process-config (plist-put detached-process-config :local ,local))
            (setq detached-process-config (plist-put detached-process-config :command-transformer ,command-transformer))
            (progn
@@ -179,7 +182,6 @@
          (progn
            (detached-process ,@params
                              :origin (quote ,origin)
-                             :attach (quote ,origin) ;; TODO: Add attach function here as well?
                              :body (apply adviced-fn adviced-args))))
        (advice-add #',fn :around #',advice-name))))
 
@@ -337,6 +339,7 @@ Replace the output with `detached' generated command."
                               :working-directory (abbreviate-file-name default-directory)
                               :name (detached-process-config :name)
                               :annotation (detached-process-config :annotation)
+                              :attach (symbol-name (detached-process-config :attach))
                               :start-time (time-to-seconds)
                               :status "initialized"
                               :exit-code 0)
@@ -491,7 +494,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
                     (format "CREATE TABLE processes (%s);"
                             (string-join detached--db-schema ", ")))))
 
-(cl-defun detached-db-add-process (&key id origin command type log-type dtach-type directory working-directory name annotation start-time end-time status exit-code)
+(cl-defun detached-db-add-process (&key id origin command type log-type dtach-type directory working-directory name annotation attach start-time end-time status exit-code)
   "Add a process to the detached database.
 
 ID is the ID of the process.
@@ -502,8 +505,8 @@ DIRECTORY is where the process .socket and .log resides.
 WORKING-DIRECTORY is the directory where the process runs.
 STATUS is the state of the process."
   (sqlite-execute detached--db-connection
-                  "INSERT INTO processes (id, origin, command, type, log_type, dtach_type, directory, working_directory, name, annotation, start_time, end_time, status, exit_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);"
-                  `(,id ,origin ,command ,type ,log-type ,dtach-type ,directory ,working-directory ,name ,annotation ,start-time ,end-time ,status ,exit-code)))
+                  "INSERT INTO processes (id, origin, command, type, log_type, dtach_type, directory, working_directory, name, annotation, attach, start_time, end_time, status, exit_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);"
+                  `(,id ,origin ,command ,type ,log-type ,dtach-type ,directory ,working-directory ,name ,annotation ,attach ,start-time ,end-time ,status ,exit-code)))
 
 (cl-defun detached-db-get-process (&key id)
   "Get the process with ID."
@@ -634,9 +637,12 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
 (defun detached-attach-to-process ()
   "Attach to a process."
   (interactive)
-  (when-let* ((detached-process-id (detached-select-process)))
-    ;; TODO: Make this more generic
-    (detached-compile-attach (detached-db-get-process :id detached-process-id))))
+  (when-let* ((detached-process-id (detached-select-process))
+              (process (detached-db-get-process :id detached-process-id))
+              (attach-fun
+               (intern (format "detached-%s-attach" (or (intern (plist-get process :attach))
+                                                        (intern (plist-get process :origin)))))))
+    (funcall attach-fun process)))
 
 (defun detached-shell ()
   "Launch a `detached' `shell'."
@@ -907,7 +913,7 @@ The default value is 0 if no exit code is found in the log."
 
 (defun detached--db-process-to-plist (process)
   "Parse a PROCESS list into a property list."
-  (pcase-let* ((`(,id ,origin ,command ,type ,log-type ,dtach-type ,directory ,working-directory ,name ,annotation ,start-time ,end-time ,status ,exit-code) process))
+  (pcase-let* ((`(,id ,origin ,command ,type ,log-type ,dtach-type ,directory ,working-directory ,name ,annotation ,attach ,start-time ,end-time ,status ,exit-code) process))
     `(:id ,id
           :origin ,origin
           :command ,command
@@ -918,6 +924,7 @@ The default value is 0 if no exit code is found in the log."
           :working-directory ,working-directory
           :name ,name
           :annotation ,annotation
+          :attach ,attach
           :start-time ,start-time
           :end-time ,end-time
           :status ,status
@@ -1059,7 +1066,8 @@ The default value is 0 if no exit code is found in the log."
   
   ;; Create detached functions
   (define-detached-function async-shell-command)
-  (define-detached-function compile)
+  (define-detached-function compile
+                            :attach 'async-shell-command)
   (define-detached-function project-compile)
   (define-detached-function recompile
                             :origin 'compile)
