@@ -37,7 +37,7 @@
 (require 'filenotify)
 (require 'subr-x)
 
-;;;;; Forward declarations
+;;;; Forward declarations
 
 (declare-function comint-simple-send "comint")
 (declare-function comint-send-input "comint")
@@ -100,9 +100,6 @@
 (defvar-local detached-attached-process nil
   "If non-nil contains the id of the attached process.")
 
-(defvar-local detached-auto-revert-tail-pos nil
-  "The previous position in detached tail mode.")
-
 ;;;;; Private
 
 (defconst detached--db-schema '("id TEXT PRIMARY KEY"
@@ -133,7 +130,7 @@
 
 ;;;; Macros
 
-(defmacro detached-process (&rest args)
+(defmacro with-detached-process (&rest args)
   "A macro that configures `detached' to be used before executing BODY."
   (let* ((origin (plist-get args :origin))
          (name (plist-get args :name))
@@ -182,9 +179,9 @@
        (defun ,advice-name (adviced-fn &rest adviced-args)
          "Advice for function ADVICED-FN."
          (progn
-           (detached-process ,@params
-                             :origin (quote ,origin)
-                             :body (apply adviced-fn adviced-args))))
+           (with-detached-process ,@params
+                                  :origin (quote ,origin)
+                                  :body (apply adviced-fn adviced-args))))
        (advice-add #',fn :around #',advice-name))))
 
 (defmacro define-detached-attach-function (fn &rest args)
@@ -198,11 +195,11 @@
          (cl-letf* ((default-directory (detached-process-working-directory process))
                     (detached-process-id (detached-process-id process))
                     ,overrides)
-           (detached-process :process-mode 'attach :body ,body))))))
+           (with-detached-process :process-mode 'attach :body ,body))))))
 
 ;;;; Functions
 
-;;;; Start processes
+;;;; Make processes
 
 (defun detached-make-process (fn &rest args)
   "Advice around `make-process'.
@@ -272,7 +269,7 @@ ARGS."
         (detached-mode))))
   (apply fn args))
 
-;;;;; Other advice functions
+;;;;; Advices
 
 (defun detached-org-babel-sh-id (fn &rest args)
   "Advice to alter the uuid to use before calling FN with ARGS."
@@ -301,7 +298,7 @@ Replace the output with `detached' generated command."
         dtach-command)
     (apply fn args)))
 
-;;;;; Monitoring sessions
+;;;;; Session monitoring
 
 (defun detached-watch-directory (directory)
   "Watch the DIRECTORY where a detached processes socket is stored."
@@ -583,7 +580,7 @@ STATUS is the state of the process."
   (interactive)
   (when-let* ((detached-process-id (detached-select-process))
               (buffer (get-buffer-create (format "*%s*" detached-process-id))))
-    (detached-process
+    (with-detached-process
      :process-mode 'attach
      :body
      ;; TODO: Make termination-delay a configurable option
@@ -667,7 +664,7 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
   (when-let* ((detached-process-id (detached-select-process))
               (process (detached-db-get-process :id detached-process-id))
               (buffer (get-buffer-create (format "*detached-%s*" detached-process-id))))
-    (detached-process
+    (with-detached-process
      :process-mode 'tail
      :body (progn (make-comint-in-buffer (format "detached-tail-%s" detached-process-id)
                                          buffer "detached" nil nil)
@@ -676,7 +673,7 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
 (defun detached-shell ()
   "Launch a `detached' `shell'."
   (interactive)
-  (detached-process
+  (with-detached-process
    :origin 'shell
    :process-type 'session
    :dtach-type 'session
@@ -689,7 +686,7 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
   (interactive)
   ;; TODO: Replace with a generated attach function?
   (when-let ((detached-process-id (detached-select-process)))
-    (detached-process
+    (with-detached-process
      :process-mode 'attach
      :overrides ((symbol-function #'org-babel-comint-wait-for-output) #'ignore)
      :body (org-babel-initiate-session))))
@@ -699,14 +696,14 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
   (interactive)
   ;; TODO: Replace with a generated attach function?
   (when-let ((detached-process-id (detached-select-process)))
-    (detached-process
+    (with-detached-process
      :process-mode 'attach
      :body (call-interactively #'run-python))))
 
 (defun detached-shell-command ()
   "Start a `detached' process of type command."
   (interactive)
-  (detached-process
+  (with-detached-process
    :origin 'shell
    :body (let ((comint-input-sender #'detached--shell-input-sender))
            (comint-send-input))))
@@ -716,7 +713,7 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
   (interactive)
   (when-let* ((detached-process-id (detached-select-process))
               (comint-input-sender #'detached--shell-input-sender))
-    (detached-process
+    (with-detached-process
      :process-mode 'attach
      :body (comint-send-input))))
 
@@ -733,7 +730,7 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
 (defun detached-eshell-command ()
   "Start a `detached' process of type command."
   (interactive)
-  (detached-process
+  (with-detached-process
    :origin 'eshell
    :dispatcher nil
    :body (call-interactively #'eshell-send-input)))
