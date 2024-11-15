@@ -166,10 +166,11 @@
 
 (ert-deftest detached-process-config-test ()
   "Test function `detached-process-config'."
-  (let ((detached-process-config `(:origin test
-                                           :log-type terminal)))
-    (should (equal (detached-process-config :origin) 'test))
-    (should (equal (detached-process-config :log-type) 'terminal))))
+  (let ((detached--process-config nil))
+    (detached--set-process-config :origin 'test)
+    (detached--set-process-config :log-type 'terminal)
+    (should (equal (detached--get-process-config :origin) 'test))
+    (should (equal (detached--get-process-config :log-type) 'terminal))))
 
 (ert-deftest detached-process-script-cmd-test ()
   "Test function `detached-process-script-cmd'."

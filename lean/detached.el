@@ -94,9 +94,6 @@
 
 ;;;;; Public
 
-(defvar detached-process-config nil
-  "The value when non-nil contains the configuration for a detached process.")
-
 (defvar detached-process-id nil
   "The value is the id of the detached process.")
 
@@ -131,6 +128,9 @@
 (defvar detached--watched-directories nil
   "The file notification handle for detached process directories.")
 
+(defvar detached--process-config nil
+  "The configuration for the detached process.")
+
 ;;;; Macros
 
 (defmacro detached-process (&rest args)
@@ -147,29 +147,29 @@
          (command-transformer (or (plist-get args :command-transformer) (quote #'detached-command-transformer)))
          (condition (or (plist-get args :condition) t))
          (body (plist-get args :body)))
-    `(if detached-process-config
+    `(if detached--process-config
          ;; `detached' already configured, evaluate body
          (progn
            ,body)
        ;; configure `detached' before evaluating the body
-       (let* ((detached-process-config nil)
+       (let* ((detached--process-config nil)
               (detached-process-id detached-process-id))
          (if (not ,condition)
              (progn
                ,body)
-           (setq detached-process-config (plist-put detached-process-config :dispatcher (if (file-remote-p default-directory)
-                                                                                            'start-file-process
-                                                                                          'make-process)))
-           (setq detached-process-config (plist-put detached-process-config :origin ,origin))
-           (setq detached-process-config (plist-put detached-process-config :name ,name))
-           (setq detached-process-config (plist-put detached-process-config :process-mode ,process-mode))
-           (setq detached-process-config (plist-put detached-process-config :process-type ,process-type))
-           (setq detached-process-config (plist-put detached-process-config :log-type ,log-type))
-           (setq detached-process-config (plist-put detached-process-config :dtach-type ,dtach-type))
-           (setq detached-process-config (plist-put detached-process-config :annotation ,annotation))
-           (setq detached-process-config (plist-put detached-process-config :attach ,attach))
-           (setq detached-process-config (plist-put detached-process-config :local ,local))
-           (setq detached-process-config (plist-put detached-process-config :command-transformer ,command-transformer))
+           (detached--set-process-config :dispatcher (if (file-remote-p default-directory)
+                                                         'start-file-process
+                                                       'make-process))
+           (detached--set-process-config :origin ,origin)
+           (detached--set-process-config :name ,name)
+           (detached--set-process-config :process-mode ,process-mode)
+           (detached--set-process-config :process-type ,process-type)
+           (detached--set-process-config :log-type ,log-type)
+           (detached--set-process-config :dtach-type ,dtach-type)
+           (detached--set-process-config :annotation ,annotation)
+           (detached--set-process-config :attach ,attach)
+           (detached--set-process-config :local ,local)
+           (detached--set-process-config :command-transformer ,command-transformer)
            (progn
              ,body))))))
 
@@ -210,16 +210,16 @@
 The function will either create or attach to a detached process.  The
 advice will alter the command accordingly before calling FN with
 ARGS."
-  (when (and detached-process-config
-             (eq (detached-process-config :dispatcher) 'make-process)
+  (when (and detached--process-config
+             (eq (detached--get-process-config :dispatcher) 'make-process)
              (not (string-match "tramp" (plist-get args :name))))
-    (cond ((eq 'attach (detached-process-config :process-mode))
+    (cond ((eq 'attach (detached--get-process-config :process-mode))
            (and detached-process-id
                 (let* ((process (detached-db-get-process :id detached-process-id))
                        (dtach-command (detached-process-attach-cmd process)))
                   (setq args (plist-put args :command dtach-command)))))
-          ((eq 'create (detached-process-config :process-mode))
-           (let* ((command (funcall (detached-process-config :command-transformer) (plist-get args :command)))
+          ((eq 'create (detached--get-process-config :process-mode))
+           (let* ((command (funcall (detached--get-process-config :command-transformer) (plist-get args :command)))
                   (process (detached-create-process command))
                   (dtach-command (detached-process-create-cmd process)))
              (setq detached-process-id (detached-process-id process))
@@ -227,7 +227,7 @@ ARGS."
              ;; TODO: Dispatch timer closure which should verify that the process is actually started
              ;; Same in other places of the code which starts processes
              ))
-          ((eq 'tail (detached-process-config :process-mode))
+          ((eq 'tail (detached--get-process-config :process-mode))
            ;; Create a function to generate the tail command as well
            (and detached-process-id
                 (setq args (plist-put args :command `("tail" "-F" "-n" "50" ,(detached-process-log (detached-db-get-process :id detached-process-id)))))))
@@ -246,21 +246,21 @@ ARGS."
 The function will either create or attach to a detached process.  The
 advice will alter the command accordingly before calling FN with
 ARGS."
-  (when (and detached-process-config
-             (eq (detached-process-config :dispatcher) 'start-file-process))
+  (when (and detached--process-config
+             (eq (detached--get-process-config :dispatcher) 'start-file-process))
     (pcase-let* ((`(,name ,buffer . ,program-and-args) args))
-      (cond ((eq 'attach (detached-process-config :process-mode))
+      (cond ((eq 'attach (detached--get-process-config :process-mode))
              (and detached-process-id
                   (let* ((process (detached-db-get-process :id detached-process-id))
                          (dtach-command (detached-process-attach-cmd process)))
                     (setq args `(,name ,buffer ,@dtach-command)))))
-            ((eq 'create (detached-process-config :process-mode))
-             (let* ((command (funcall (detached-process-config :command-transformer) program-and-args))
+            ((eq 'create (detached--get-process-config :process-mode))
+             (let* ((command (funcall (detached--get-process-config :command-transformer) program-and-args))
                     (process (detached-create-process command))
                     (dtach-command (detached-process-create-cmd process)))
                (setq detached-process-id (detached-process-id process))
                (setq args `(,name ,buffer ,@dtach-command))))
-            ((eq 'tail (detached-process-config :process-mode))
+            ((eq 'tail (detached--get-process-config :process-mode))
              ;; Create a function to generate the tail command as well
              (and detached-process-id
                   (setq args (plist-put args :command (string-join `("tail" "-F" "-n" "50" ,(detached-process-log (detached-db-get-process :id detached-process-id))) " ")))))
@@ -291,7 +291,7 @@ ARGS."
 
 Replace the output with `detached' generated command."
   ;; TODO: Use an override advice instead of arround
-  (if detached-process-config
+  (if detached--process-config
       (let* ((command (buffer-substring-no-properties
 			           eshell-last-output-end (1- (point))))
              (process (detached-create-process command))
@@ -323,18 +323,18 @@ Replace the output with `detached' generated command."
     ;; TODO: Replace with detached-with-connection-local-variables
     (with-connection-local-variables
      (detached-db-add-process :id id
-                              :origin (symbol-name (detached-process-config :origin))
-                              :type (symbol-name (detached-process-config :process-type))
-                              :log-type (symbol-name (detached-process-config :log-type))
-                              :dtach-type (symbol-name (detached-process-config :dtach-type))
+                              :origin (symbol-name (detached--get-process-config :origin))
+                              :type (symbol-name (detached--get-process-config :process-type))
+                              :log-type (symbol-name (detached--get-process-config :log-type))
+                              :dtach-type (symbol-name (detached--get-process-config :dtach-type))
                               :command command
                               :directory (if-let ((remote-prefix (file-remote-p default-directory)))
                                              (concat remote-prefix detached-process-directory)
                                            detached-process-directory)
                               :working-directory (abbreviate-file-name default-directory)
-                              :name (detached-process-config :name)
-                              :annotation (detached-process-config :annotation)
-                              :attach (symbol-name (detached-process-config :attach))
+                              :name (detached--get-process-config :name)
+                              :annotation (detached--get-process-config :annotation)
+                              :attach (symbol-name (detached--get-process-config :attach))
                               :start-time (time-to-seconds)
                               :status "initialized"
                               :exit-code 0)
@@ -548,13 +548,14 @@ STATUS is the state of the process."
   (pcase-let ((`(,_shell ,_shell-flag ,args) input))
     args))
 
-(defun detached-process-config (key)
-  "Return the value for KEY."
-  (plist-get detached-process-config key))
-
-(defun detached-process-config-set (key value)
+(defun detached--set-process-config (key value)
   "Set KEY to VALUE in process config."
-  (plist-put detached-process-config key value))
+  (setq detached--process-config
+        (plist-put detached--process-config key value)))
+
+(defun detached--get-process-config (key)
+  "Get value of KEY in process config."
+  (plist-get detached--process-config key))
 
 (defun detached-select-process ()
   "Select a `detached' process and return its id."
@@ -686,17 +687,21 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
 (defun detached-org-babel-sh-attach ()
   "Attach to a `detached' org-babel-sh process."
   (interactive)
-  (let ((detached-process-config `(:process-mode attach))
-        (detached-process-id (detached-select-process)))
-    (cl-letf* (((symbol-function #'org-babel-comint-wait-for-output) #'ignore))
-      (org-babel-initiate-session))))
+  ;; TODO: Replace with a generated attach function?
+  (when-let ((detached-process-id (detached-select-process)))
+    (detached-process
+     :process-mode 'attach
+     :overrides ((symbol-function #'org-babel-comint-wait-for-output) #'ignore)
+     :body (org-babel-initiate-session))))
 
 (defun detached-run-python-attach ()
   "Attach to a `detached' python process."
   (interactive)
-  (let ((detached-process-config `(:process-mode attach))
-        (detached-process-id (detached-select-process)))
-    (call-interactively #'run-python)))
+  ;; TODO: Replace with a generated attach function?
+  (when-let ((detached-process-id (detached-select-process)))
+    (detached-process
+     :process-mode 'attach
+     :body (call-interactively #'run-python))))
 
 (defun detached-shell-command ()
   "Start a `detached' process of type command."
@@ -867,7 +872,7 @@ The default value is 0 if no exit code is found in the log."
 (defun detached--shell-input-sender (proc string)
   "Create a `detached' process based on STRING and send to PROC."
   (with-connection-local-variables
-   (if (eq 'attach (detached-process-config :process-mode))
+   (if (eq 'attach (detached--get-process-config :process-mode))
        ;; Attach
        (let* ((process (detached-db-get-process :id detached-process-id))
               (dtach-command (detached-process-attach-cmd process :return-type 'string)))
