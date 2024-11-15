@@ -148,10 +148,10 @@
          (condition (or (plist-get args :condition) t))
          (body (plist-get args :body)))
     `(if detached-process-config
-         ;; detached already configured, evaluate body
+         ;; `detached' already configured, evaluate body
          (progn
            ,body)
-       ;; configure detached before evaluating the body
+       ;; configure `detached' before evaluating the body
        (let* ((detached-process-config nil)
               (detached-process-id detached-process-id))
          (if (not ,condition)
@@ -702,17 +702,18 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
   "Start a `detached' process of type command."
   (interactive)
   (detached-process
-   (detached-process-config-set :origin 'shell)
-   (let ((comint-input-sender #'detached--shell-input-sender))
-     (comint-send-input))))
+   :origin 'shell
+   :body (let ((comint-input-sender #'detached--shell-input-sender))
+           (comint-send-input))))
 
 (defun detached-shell-attach-to-process ()
   "Attach to a `detached' process."
   (interactive)
-  (when-let* ((detached-process-config `(:process-mode attach))
-              (detached-process-id (detached-select-process))
+  (when-let* ((detached-process-id (detached-select-process))
               (comint-input-sender #'detached--shell-input-sender))
-    (comint-send-input)))
+    (detached-process
+     :process-mode 'attach
+     :body (comint-send-input))))
 
 (defun detached-shell-detach-process ()
   "Detach current `detached' process."
@@ -728,9 +729,9 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
   "Start a `detached' process of type command."
   (interactive)
   (detached-process
-   (detached-process-config-set :origin 'eshell)
-   (detached-process-config-set :dispatcher nil)
-   (call-interactively #'eshell-send-input)))
+   :origin 'eshell
+   :dispatcher nil
+   :body (call-interactively #'eshell-send-input)))
 
 (defun detached-eshell-attach-to-process ()
   "Attach to `detached' process."
@@ -1027,8 +1028,7 @@ The default value is 0 if no exit code is found in the log."
    nil)
   (dired-do-kill-lines nil "")
 
-  ;; TODO: Utilize annotation-info here
-  ;; Ater display of filenames
+  ;; Alter display of filenames
   (let ((candidates (detached-process-candidates (detached-db-get-processes))))
     (goto-char (point-min))
     (let ((text-property nil))
