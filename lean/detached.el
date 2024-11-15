@@ -128,10 +128,42 @@
 (defvar detached--process-config nil
   "The configuration for the detached process.")
 
+;;;;; Faces
+
+(defface detached-failure-face
+  '((t :inherit error))
+  "Face used to highlight failure in `detached'.")
+
+(defface detached-duration-face
+  '((t :inherit font-lock-builtin-face))
+  "Face used to highlight duration in `detached'.")
+
+(defface detached-creation-face
+  '((t :inherit font-lock-comment-face))
+  "Face used to highlight date in `detached'.")
+
+(defface detached-working-dir-face
+  '((t :inherit font-lock-variable-name-face))
+  "Face used to highlight working directory in `detached'.")
+
 ;;;; Macros
 
 (defmacro with-detached-process (&rest args)
-  "A macro that configures `detached' to be used before executing BODY."
+  "Execute body with detached process configuration ARGS.
+
+Accepts the following ARGS:
+  :origin - The origin of the process (symbol).
+  :name - The name of the process (string).
+  :process-mode - The mode of the process (create, attach or tail).
+  :process-type - The type of the process (command or session).
+  :log-type - The type of the log (terminal or file).
+  :dtach-type - The type of the dtach (command or session).
+  :annotation - The annotation of the process (string).
+  :attach - The attach function of the process (symbol).
+  :local - If the process is local (t or nil).
+  :command-transformer - The command transformer function.
+  :condition - The condition to evaluate the body (t or nil).
+  :body - The body to evaluate."
   (let* ((origin (plist-get args :origin))
          (name (plist-get args :name))
          (process-mode (or (plist-get args :process-mode) (quote 'create)))
@@ -171,7 +203,22 @@
              ,body))))))
 
 (defmacro define-detached-function (fn &rest args)
-  "Define an advice for the function FN using configuration from ARGS."
+  "Define a `detached' advice for the function FN using configuration from ARGS.
+
+The function will generate an advice function and activate it around FN.
+Accepts the following ARGS:
+  :origin - The origin of the process (symbol).
+  :name - The name of the process (string).
+  :process-mode - The mode of the process (create, attach or tail).
+  :process-type - The type of the process (command or session).
+  :log-type - The type of the log (terminal or file).
+  :dtach-type - The type of the dtach (command or session).
+  :annotation - The annotation of the process (string).
+  :attach - The attach function of the process (symbol).
+  :local - If the process is local (t or nil).
+  :command-transformer - The command transformer function.
+  :condition - The condition to evaluate the body (t or nil).
+  :body - The body to evaluate."
   (let ((advice-name (intern (concat "detached-" (symbol-name fn))))
         (params (seq-copy args))
         (origin (or (plist-get :origin args) fn)))
@@ -185,7 +232,11 @@
        (advice-add #',fn :around #',advice-name))))
 
 (defmacro define-detached-attach-function (fn &rest args)
-  "Define an attach function for FN based on config in ARGS."
+  "Define a `detached' attach function for FN based on config in ARGS.
+
+Accepts the following ARGS:
+  :overrides - The overrides to use in the attach function.
+  :body - The body of the attach function."
   (let* ((attach-name (intern (concat "detached-" (symbol-name fn) "-attach")))
          (body (plist-get args :body))
          (overrides (or (plist-get args :overrides) (quote (ignore t)))))
@@ -204,9 +255,9 @@
 (defun detached-make-process (fn &rest args)
   "Advice around `make-process'.
 
-The function will either create or attach to a detached process.  The
-advice will alter the command accordingly before calling FN with
-ARGS."
+  The function will either create or attach to a detached process.  The
+  advice will alter the command accordingly before calling FN with
+  ARGS."
   (when (and detached--process-config
              (eq (detached--get-process-config :dispatcher) 'make-process)
              (not (string-match "tramp" (plist-get args :name))))
@@ -225,10 +276,10 @@ ARGS."
              ;; Same in other places of the code which starts processes
              ))
           ((eq 'tail (detached--get-process-config :process-mode))
-           ;; Create a function to generate the tail command as well
+           ;; TODO: Create a function to generate the tail command as well
            (and detached-process-id
                 (setq args (plist-put args :command `("tail" "-F" "-n" "50" ,(detached-process-log (detached-db-get-process :id detached-process-id)))))))
-          ;; TODO: Should not end up here
+          ;; TODO: Should not end up here, issue an error?
           (t nil))
     (when-let ((buffer (get-buffer (plist-get args :buffer))))
       (with-current-buffer buffer
@@ -240,9 +291,9 @@ ARGS."
 (defun detached-start-file-process (fn &rest args)
   "Advice around `start-file-process'.
 
-The function will either create or attach to a detached process.  The
-advice will alter the command accordingly before calling FN with
-ARGS."
+  The function will either create or attach to a detached process.  The
+  advice will alter the command accordingly before calling FN with
+  ARGS."
   (when (and detached--process-config
              (eq (detached--get-process-config :dispatcher) 'start-file-process))
     (pcase-let* ((`(,name ,buffer . ,program-and-args) args))
@@ -258,10 +309,10 @@ ARGS."
                (setq detached-process-id (detached-process-id process))
                (setq args `(,name ,buffer ,@dtach-command))))
             ((eq 'tail (detached--get-process-config :process-mode))
-             ;; Create a function to generate the tail command as well
+             ;; TODO: Create a function to generate the tail command as well
              (and detached-process-id
                   (setq args (plist-put args :command (string-join `("tail" "-F" "-n" "50" ,(detached-process-log (detached-db-get-process :id detached-process-id))) " ")))))
-            ;; TODO: Should not end up here
+            ;; TODO: Should not end up here, issue an error?
             (t nil))
       (with-current-buffer buffer
         ;; TODO: Make this a more generic solution
@@ -286,8 +337,7 @@ ARGS."
 (defun detached-eshell-parse-arguments (fn &rest args)
   "Override FN parser and ARGS.
 
-Replace the output with `detached' generated command."
-  ;; TODO: Use an override advice instead of arround
+  Replace the output with `detached' generated command."
   (if detached--process-config
       (let* ((command (buffer-substring-no-properties
 			           eshell-last-output-end (1- (point))))
@@ -344,7 +394,7 @@ Replace the output with `detached' generated command."
 (cl-defun detached-process-create-cmd (process &key (return-type 'list))
   "Return command to create a `detached' PROCESS.
 
-Optionally specify the RETURN-TYPE."
+  Optionally specify the RETURN-TYPE."
   (let* ((return-string (eq return-type 'string))
          (command  (if (eq (detached-process-log-type process) 'terminal)
                        `(,detached-dtach-program
@@ -366,7 +416,7 @@ Optionally specify the RETURN-TYPE."
 (defun detached-process-script-cmd (process &optional quote)
   "Return script command for creating a PROCESS.
 
-Optionally QUOTE the command."
+  Optionally QUOTE the command."
   (format "script --quiet --flush --return --log-out %s%s"
           (detached-process-log process :relative-path t)
           (if (eq 'command (detached-process-dtach-type process))
@@ -378,7 +428,7 @@ Optionally QUOTE the command."
 (defun detached-process-tee-cmd (process &optional quote)
   "Return tee command for creating a PROCESS.
 
-Optionally QUOTE the command."
+  Optionally QUOTE the command."
   (format "{ %s; } 2>&1 | tee %s"
           (if (eq 'command (detached-process-dtach-type process))
               (if quote
@@ -496,6 +546,8 @@ COMMAND is the command of the process.
 DIRECTORY is where the process .socket and .log resides.
 WORKING-DIRECTORY is the directory where the process runs.
 STATUS is the state of the process."
+  ;; TODO: Update docstring
+  ;; TODO: Split string and make it shorter
   (sqlite-execute detached--db-connection
                   "INSERT INTO processes (id, origin, command, type, log_type, dtach_type, directory, working_directory, name, annotation, attach, start_time, end_time, status, exit_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);"
                   `(,id ,origin ,command ,type ,log-type ,dtach-type ,directory ,working-directory ,name ,annotation ,attach ,start-time ,end-time ,status ,exit-code)))
@@ -1119,22 +1171,6 @@ The default value is 0 if no exit code is found in the log."
   (advice-add 'eshell-parse-arguments :around #'detached-eshell-parse-arguments))
 
 ;;;; Completion
-
-(defface detached-failure-face
-  '((t :inherit error))
-  "Face used to highlight failure in `detached'.")
-
-(defface detached-duration-face
-  '((t :inherit font-lock-builtin-face))
-  "Face used to highlight duration in `detached'.")
-
-(defface detached-creation-face
-  '((t :inherit font-lock-comment-face))
-  "Face used to highlight date in `detached'.")
-
-(defface detached-working-dir-face
-  '((t :inherit font-lock-variable-name-face))
-  "Face used to highlight working directory in `detached'.")
 
 (defvar detached--annotation-widths nil
   "An alist of widths to use for annotation.")
