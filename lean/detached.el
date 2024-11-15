@@ -1073,10 +1073,12 @@ The default value is 0 if no exit code is found in the log."
     (define-detached-function async-shell-command)
     (define-detached-function compile
                               :attach 'async-shell-command)
-    (define-detached-function project-compile)
     (define-detached-function recompile
                               :origin 'compile)
-    (define-detached-function run-python :process-type 'session)
+    (define-detached-function run-python :process-type 'session
+                              :command-transformer (lambda (command)
+                                                     (string-join command " "))
+                              :name "python repl")
     (define-detached-function org-babel-execute:shell
                               :log-type 'text
                               :process-type 'session
