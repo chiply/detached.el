@@ -204,26 +204,6 @@
 
 ;;;; Start processes
 
-(defun detached-terminate-process ()
-  "TBD."
-  (when-let* ((detached-process-id (detached-select-process))
-              (buffer (get-buffer-create (format "*%s*" detached-process-id))))
-    (detached-process
-     :process-mode 'attach
-     :body
-     ;; TODO: Make termination-delay a configurable option
-     (let* ((termination-delay 0.5)
-            (comint-exec-hook
-             `(,(lambda ()
-                  (run-with-timer termination-delay nil
-                                  (lambda ()
-                                    (with-current-buffer buffer
-                                      (call-interactively #'comint-interrupt-subjob)
-                                      (let ((kill-buffer-query-functions nil))
-                                        (kill-buffer)))))))))
-       (make-comint-in-buffer (format "detached-terminate-%s" detached-process-id)
-                              buffer "detached" nil nil)))))
-
 (defun detached-make-process (fn &rest args)
   "Advice around `make-process'.
 
@@ -596,6 +576,27 @@ STATUS is the state of the process."
                  (seq-do #'detached-watch-directory))))
 
 ;;;; Commands
+
+(defun detached-terminate-process ()
+  "TBD."
+  (interactive)
+  (when-let* ((detached-process-id (detached-select-process))
+              (buffer (get-buffer-create (format "*%s*" detached-process-id))))
+    (detached-process
+     :process-mode 'attach
+     :body
+     ;; TODO: Make termination-delay a configurable option
+     (let* ((termination-delay 0.5)
+            (comint-exec-hook
+             `(,(lambda ()
+                  (run-with-timer termination-delay nil
+                                  (lambda ()
+                                    (with-current-buffer buffer
+                                      (call-interactively #'comint-interrupt-subjob)
+                                      (let ((kill-buffer-query-functions nil))
+                                        (kill-buffer)))))))))
+       (make-comint-in-buffer (format "detached-terminate-%s" detached-process-id)
+                              buffer "detached" nil nil)))))
 
 (defun detached-dired-mark-files-command-regexp (regexp &optional marker-char)
   "Mark files which process commands matches REGEXP.
