@@ -492,6 +492,10 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   (file-remote-p
    (detached-process-directory process)))
 
+(defun detached-process-running-p (process)
+  "Return t if PROCESS is running."
+  (string= "running" (detached-process-status process)))
+
 (defun detached-process-dtach-type (process)
   "Return dtach type for PROCESS."
   (intern (plist-get process :dtach-type)))
@@ -611,11 +615,6 @@ STATUS is the state of the process."
   "Get value of KEY in process config."
   (plist-get detached--process-config key))
 
-(defun detached-select-process ()
-  "Select a `detached' process and return its id."
-  (when-let* ((process (detached-completing-read (detached-db-get-processes))))
-    (detached-process-id process)))
-
 (defun detached-sync-local-directories ()
   "Sync all local `detached' directories."
   (let* ((directories (detached-db-get-process-directories)))
@@ -632,51 +631,67 @@ STATUS is the state of the process."
 
 ;;;; Commands
 
-(defun detached-attach-process (id)
-  "Attach to a process with ID."
-  (interactive (list (detached-select-process)))
-  (when-let* ((detached-process-id id)
-              (process (detached-db-get-process :id detached-process-id))
-              (default-directory (detached-process-working-directory process))
-              ;; TODO: Improve this, it is not very robust
-              (attach-fun
-               (intern (format "detached-%s-attach" (or (intern (plist-get process :attach))
-                                                        (intern (plist-get process :origin)))))))
-    (funcall attach-fun process)))
+(defun detached-attach-process (process)
+  "Attach to detached PROCESS."
+  (interactive (list
+                (when-let ((processes (seq-filter #'detached-process-running-p
+                                                  (detached-db-get-processes))))
+                  (detached-select-process processes))))
+  (if-let* ((detached-process-id (detached-process-id process))
+            (default-directory (detached-process-working-directory process))
+            ;; TODO: Improve this, it is not very robust
+            (attach-fun
+             (intern (format "detached-%s-attach" (or (intern (plist-get process :attach))
+                                                      (intern (plist-get process :origin)))))))
+      (funcall attach-fun process)
+    (message "No running process to attach to")))
 
-(defun detached-tail-process ()
-  "Tail a process."
-  (interactive)
-  (when-let* ((detached-process-id (detached-select-process))
-              (process (detached-db-get-process :id detached-process-id))
-              (default-directory (detached-process-working-directory process))
-              (buffer (get-buffer-create (format "*detached-%s*" detached-process-id))))
-    (with-detached-process
-     :process-mode 'tail
-     :body (progn (make-comint-in-buffer (format "detached-tail-%s" detached-process-id)
-                                         buffer "detached" nil nil)
-                  (pop-to-buffer buffer)))))
+(defun detached-tail-process (process)
+  "Tail a detached PROCESS."
+  (interactive (list
+                (when-let ((processes (seq-filter #'detached-process-running-p
+                                                  (detached-db-get-processes))))
+                  (detached-select-process processes))))
+  (if-let* ((detached-process-id (detached-process-id process))
+            (default-directory (detached-process-working-directory process))
+            (buffer (get-buffer-create (format "*detached-%s*" detached-process-id))))
+      (with-detached-process
+       :process-mode 'tail
+       :body (progn (make-comint-in-buffer (format "detached-tail-%s" detached-process-id)
+                                           buffer "detached" nil nil)
+                    (pop-to-buffer buffer)))
+    (message "No running process to tail")))
 
-(defun detached-terminate-process (id)
-  "Terminate the process with ID."
+(defun detached-view-process (process)
+  "View the output of a detached PROCESS."
   (interactive (list (detached-select-process)))
-  (when-let* ((detached-process-id id)
-              (buffer (get-buffer-create (format "*%s*" detached-process-id))))
-    (with-detached-process
-     :process-mode 'attach
-     :body
-     ;; TODO: Make termination-delay a configurable option
-     (let* ((termination-delay 0.5)
-            (comint-exec-hook
-             `(,(lambda ()
-                  (run-with-timer termination-delay nil
-                                  (lambda ()
-                                    (with-current-buffer buffer
-                                      (call-interactively #'comint-interrupt-subjob)
-                                      (let ((kill-buffer-query-functions nil))
-                                        (kill-buffer)))))))))
-       (make-comint-in-buffer (format "detached-terminate-%s" detached-process-id)
-                              buffer "detached" nil nil)))))
+  (when process
+    (find-file (detached-process-log process))))
+
+(defun detached-terminate-process (process)
+  "Terminate the detached PROCESS."
+  (interactive (list
+                (when-let ((processes (seq-filter #'detached-process-running-p
+                                                  (detached-db-get-processes))))
+                  (detached-select-process processes))))
+  (if-let* ((detached-process-id (detached-process-id process))
+            (buffer (get-buffer-create (format "*%s*" detached-process-id))))
+      (with-detached-process
+       :process-mode 'attach
+       :body
+       ;; TODO: Make termination-delay a configurable option
+       (let* ((termination-delay 0.5)
+              (comint-exec-hook
+               `(,(lambda ()
+                    (run-with-timer termination-delay nil
+                                    (lambda ()
+                                      (with-current-buffer buffer
+                                        (call-interactively #'comint-interrupt-subjob)
+                                        (let ((kill-buffer-query-functions nil))
+                                          (kill-buffer)))))))))
+         (make-comint-in-buffer (format "detached-terminate-%s" detached-process-id)
+                                buffer "detached" nil nil)))
+    (message "No running process to terminate")))
 
 (defun detached-dired-mark-files-command-regexp (regexp &optional marker-char)
   "Mark files which process commands matches REGEXP.
@@ -744,8 +759,9 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
 (defun detached-org-babel-sh-attach ()
   "Attach to a `detached' org-babel-sh process."
   (interactive)
-  ;; TODO: Replace with a generated attach function?
-  (when-let ((detached-process-id (detached-select-process)))
+  ;; TODO: Replace with a generated attach function
+  (when-let ((process (detached-select-process))
+             (detached-process-id (detached-process-id process)))
     (with-detached-process
      :process-mode 'attach
      :overrides ((symbol-function #'org-babel-comint-wait-for-output) #'ignore)
@@ -754,8 +770,9 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
 (defun detached-run-python-attach ()
   "Attach to a `detached' python process."
   (interactive)
-  ;; TODO: Replace with a generated attach function?
-  (when-let ((detached-process-id (detached-select-process)))
+  ;; TODO: Replace with a generated attach function
+  (when-let ((process (detached-select-process))
+             (detached-process-id (detached-process-id process)))
     (with-detached-process
      :process-mode 'attach
      :body (call-interactively #'run-python))))
@@ -771,7 +788,9 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
 (defun detached-shell-attach-to-process ()
   "Attach to a `detached' process."
   (interactive)
-  (when-let* ((detached-process-id (detached-select-process))
+  ;; TODO: Replace with a generated attach function
+  (when-let* ((process (detached-select-process))
+              (detached-process-id (detached-process-id process))
               (comint-input-sender #'detached--shell-input-sender))
     (with-detached-process
      :process-mode 'attach
@@ -798,8 +817,9 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
 (defun detached-eshell-attach-to-process ()
   "Attach to `detached' process."
   (interactive)
-  (when-let* ((detached-process-id (detached-select-process))
-              (process (detached-db-get-process :id detached-process-id))
+  ;; TODO: Replace with a generated attach function
+  (when-let* ((process (detached-select-process))
+              (detached-process-id (detached-process-id process))
               (dtach-command (detached-process-attach-cmd process :return-type 'string)))
     (cl-letf* (((symbol-function #'eshell-add-to-history) #'ignore))
       (let ((kill-ring nil))
@@ -831,14 +851,6 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
   (when-let* ((process (and eshell-process-list (caar eshell-process-list))))
     (and (string= (process-name process) "dtach")
          process)))
-
-(defun detached-view-process-output ()
-  "View the output of a `detached' process."
-  (interactive)
-  (when-let* ((detached-process-id (detached-select-process))
-              (process (detached-db-get-process :id detached-process-id))
-              (log (detached-process-log process)))
-    (find-file log)))
 
 (defun detached-open-process-directory ()
   "Open the detached process directory.
@@ -1265,9 +1277,10 @@ The default value is 0 if no exit code is found in the log."
                            (make-string (plist-get annotation :padding) ?\s)))))
      "")))
 
-(defun detached-completing-read (processes)
+(defun detached-select-process (&optional processes)
   "Select a process from PROCESSES through `completing-read'."
-  (let* ((sorted-processes (seq-sort-by #'detached-process-start-time #'> processes))
+  (let* ((processes (or processes (detached-db-get-processes)))
+         (sorted-processes (seq-sort-by #'detached-process-start-time #'> processes))
          (candidates (detached-process-candidates sorted-processes))
          (metadata `(metadata
                      (category . detached)
