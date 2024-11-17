@@ -77,14 +77,19 @@
   :type 'string
   :group 'detached)
 
-(defcustom detached-process-directory (expand-file-name "detached" temporary-file-directory)
-  "The directory where detached processes are stored."
-  :type 'directory
-  :group 'detached)
-
 (defcustom detached-process-shell "bash"
   "The shell to use for detached processes."
   :type 'string
+  :group 'detached)
+
+(defcustom detached-tail-program "tail"
+  "The program to use for tailing detached processes."
+  :type 'string
+  :group 'detached)
+
+(defcustom detached-process-directory (expand-file-name "detached" temporary-file-directory)
+  "The directory where detached processes are stored."
+  :type 'directory
   :group 'detached)
 
 (defcustom detached-db-file (expand-file-name "detached.db" user-emacs-directory)
@@ -278,7 +283,7 @@ Accepts the following ARGS:
           ((eq 'tail (detached--get-process-config :process-mode))
            ;; TODO: Create a function to generate the tail command as well
            (and detached-process-id
-                (setq args (plist-put args :command `("tail" "-F" "-n" "50" ,(detached-process-log (detached-db-get-process :id detached-process-id)))))))
+                (setq args (plist-put args :command `(,detached-tail-program "-F" "-n" "50" ,(detached-process-log (detached-db-get-process :id detached-process-id)))))))
           ;; TODO: Should not end up here, issue an error?
           (t nil))
     (when-let ((buffer (get-buffer (plist-get args :buffer))))
@@ -311,7 +316,7 @@ Accepts the following ARGS:
             ((eq 'tail (detached--get-process-config :process-mode))
              ;; TODO: Create a function to generate the tail command as well
              (and detached-process-id
-                  (setq args (plist-put args :command (string-join `("tail" "-F" "-n" "50" ,(detached-process-log (detached-db-get-process :id detached-process-id))) " ")))))
+                  (setq args (plist-put args :command (string-join `(,detached-tail-program "-F" "-n" "50" ,(detached-process-log (detached-db-get-process :id detached-process-id))) " ")))))
             ;; TODO: Should not end up here, issue an error?
             (t nil))
       (with-current-buffer buffer
