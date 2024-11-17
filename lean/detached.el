@@ -496,6 +496,14 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   "Return t if PROCESS is running."
   (string= "running" (detached-process-status process)))
 
+(defun detached-process-session-p (process)
+  "Return t if PROCESS is of type 'session."
+  (eq 'session (detached-process-type process))))
+
+(defun detached-process-type (process)
+  "Return the type of PROCESS."
+  (intern (plist-get process :type)))
+
 (defun detached-process-dtach-type (process)
   "Return dtach type for PROCESS."
   (intern (plist-get process :dtach-type)))
@@ -752,7 +760,7 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
 ;;;;; Shell
 
 (defun detached-shell ()
-  "Launch a `detached' `shell'."
+  "Launch a detached `shell'."
   (interactive)
   (with-detached-process
    :origin 'shell
@@ -763,26 +771,28 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
    :body (call-interactively #'shell)))
 
 (defun detached-shell-command ()
-  "Start a `detached' process of type command."
+  "Start a detached process in `shell'."
   (interactive)
   (with-detached-process
    :origin 'shell
    :body (let ((comint-input-sender #'detached--shell-input-sender))
            (comint-send-input))))
 
-(defun detached-shell-attach-to-process ()
-  "Attach to a `detached' process."
-  (interactive)
-  ;; TODO: Replace with a generated attach function
-  (when-let* ((process (detached-select-process))
-              (detached-process-id (detached-process-id process))
+(defun detached-shell-command-attach (process)
+  "Attach to a detached PROCESS command in `shell'."
+  (interactive (list
+                (when-let ((processes (thread-last (detached-db-get-processes)
+                                                   (seq-filter #'detached-process-running-p)
+                                                   (seq-remove #'detached-process-session-p))))
+                  (detached-select-process processes))))
+  (when-let* ((detached-process-id (detached-process-id process))
               (comint-input-sender #'detached--shell-input-sender))
     (with-detached-process
      :process-mode 'attach
      :body (comint-send-input))))
 
 (defun detached-shell-detach-process ()
-  "Detach current `detached' process."
+  "Detach current process in `shell'."
   (interactive)
   (when-let* ((is-attached detached-attached-process)
               (shell-process (get-buffer-process (current-buffer))))
