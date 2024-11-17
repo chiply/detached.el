@@ -961,14 +961,14 @@ The default value is 0 if no exit code is found in the log."
                                  (detached-mode -1)))))))
     ;; Process is running
     (when (and (eq action 'created)
-               (string= "log" (file-name-extension file)))
+               (string= "detached" (file-name-extension file)))
       (detached-db-update-process-value :id (file-name-base file)
                                         :key "status"
                                         :value "running"))
 
     ;; Process is deleted
     (when (and (eq action 'deleted)
-               (string= "log" (file-name-extension file)))
+               (string= "detached" (file-name-extension file)))
       (detached-db-delete-process :id (file-name-base file)))))
 
 (defun detached--db-process-to-plist (process)
