@@ -1125,8 +1125,7 @@ The default value is 0 if no exit code is found in the log."
   (eval-when-compile
     ;; Create detached functions
     (define-detached-function async-shell-command)
-    (define-detached-function compile
-                              :attach 'async-shell-command)
+    (define-detached-function compile)
     (define-detached-function recompile
                               :origin 'compile)
     (define-detached-function run-python :process-type 'session
