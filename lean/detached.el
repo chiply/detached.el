@@ -160,7 +160,6 @@ Accepts the following ARGS:
   :dtach-type - The type of the dtach (command or session).
   :annotation - The annotation of the process (string).
   :attach - The attach function of the process (symbol).
-  :local - If the process is local (t or nil).
   :command-transformer - The command transformer function.
   :condition - The condition to evaluate the body (t or nil).
   :body - The body to evaluate."
@@ -172,7 +171,9 @@ Accepts the following ARGS:
          (dtach-type (or (plist-get args :dtach-type) (quote 'command)))
          (annotation (plist-get args :annotation))
          (attach (plist-get args :attach))
-         (local (plist-get args :local))
+         (dispatcher (or (plist-get args :dispatcher) (if (file-remote-p default-directory)
+                                                          'start-file-process
+                                                        'make-process)))
          (command-transformer (or (plist-get args :command-transformer) (quote #'detached-command-transformer)))
          (condition (or (plist-get args :condition) t))
          (body (plist-get args :body)))
@@ -186,9 +187,7 @@ Accepts the following ARGS:
          (if (not ,condition)
              (progn
                ,body)
-           (detached--set-process-config :dispatcher (if (file-remote-p default-directory)
-                                                         'start-file-process
-                                                       'make-process))
+           (detached--set-process-config :dispatcher ,dispatcher)
            (detached--set-process-config :origin ,origin)
            (detached--set-process-config :name ,name)
            (detached--set-process-config :process-mode ,process-mode)
@@ -197,7 +196,6 @@ Accepts the following ARGS:
            (detached--set-process-config :dtach-type ,dtach-type)
            (detached--set-process-config :annotation ,annotation)
            (detached--set-process-config :attach ,attach)
-           (detached--set-process-config :local ,local)
            (detached--set-process-config :command-transformer ,command-transformer)
            (progn
              ,body))))))
@@ -215,7 +213,6 @@ Accepts the following ARGS:
   :dtach-type - The type of the dtach (command or session).
   :annotation - The annotation of the process (string).
   :attach - The attach function of the process (symbol).
-  :local - If the process is local (t or nil).
   :command-transformer - The command transformer function.
   :condition - The condition to evaluate the body (t or nil).
   :body - The body to evaluate."
