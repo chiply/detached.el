@@ -171,9 +171,9 @@ Accepts the following ARGS:
          (dtach-type (or (plist-get args :dtach-type) (quote 'command)))
          (annotation (plist-get args :annotation))
          (attach (plist-get args :attach))
-         (dispatcher (or (plist-get args :dispatcher) (if (file-remote-p default-directory)
-                                                          'start-file-process
-                                                        'make-process)))
+         (dispatcher (or (plist-get args :dispatcher) (quote (if (file-remote-p default-directory)
+                                                                 'start-file-process
+                                                               'make-process))))
          (command-transformer (or (plist-get args :command-transformer) (quote #'detached-command-transformer)))
          (condition (or (plist-get args :condition) t))
          (body (plist-get args :body)))
