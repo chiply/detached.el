@@ -631,6 +631,8 @@ STATUS is the state of the process."
 
 ;;;; Commands
 
+;;;;; Process
+
 (defun detached-attach-process (process)
   "Attach to detached PROCESS."
   (interactive (list
@@ -693,6 +695,8 @@ STATUS is the state of the process."
                                 buffer "detached" nil nil)))
     (message "No running process to terminate")))
 
+;;;;; Dired
+
 (defun detached-dired-mark-files-command-regexp (regexp &optional marker-char)
   "Mark files which process commands matches REGEXP.
 
@@ -745,6 +749,8 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
             (not (= 0 (detached-process-exit-code process)))))
      "matching file")))
 
+;;;;; Shell
+
 (defun detached-shell ()
   "Launch a `detached' `shell'."
   (interactive)
@@ -755,27 +761,6 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
    :name "detached shell"
    :command-transformer (lambda (command) (string-join command " "))
    :body (call-interactively #'shell)))
-
-(defun detached-org-babel-sh-attach ()
-  "Attach to a `detached' org-babel-sh process."
-  (interactive)
-  ;; TODO: Replace with a generated attach function
-  (when-let ((process (detached-select-process))
-             (detached-process-id (detached-process-id process)))
-    (with-detached-process
-     :process-mode 'attach
-     :overrides ((symbol-function #'org-babel-comint-wait-for-output) #'ignore)
-     :body (org-babel-initiate-session))))
-
-(defun detached-run-python-attach ()
-  "Attach to a `detached' python process."
-  (interactive)
-  ;; TODO: Replace with a generated attach function
-  (when-let ((process (detached-select-process))
-             (detached-process-id (detached-process-id process)))
-    (with-detached-process
-     :process-mode 'attach
-     :body (call-interactively #'run-python))))
 
 (defun detached-shell-command ()
   "Start a `detached' process of type command."
@@ -805,6 +790,8 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
     ;; Disable detached mode
     (detached-mode -1)
     (setq detached-attached-process nil)))
+
+;;;;; Eshell
 
 (defun detached-eshell-command ()
   "Start a `detached' process of type command."
@@ -852,6 +839,31 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
     (and (string= (process-name process) "dtach")
          process)))
 
+;;;;; Attach
+
+(defun detached-org-babel-sh-attach ()
+  "Attach to a `detached' org-babel-sh process."
+  (interactive)
+  ;; TODO: Replace with a generated attach function
+  (when-let ((process (detached-select-process))
+             (detached-process-id (detached-process-id process)))
+    (with-detached-process
+     :process-mode 'attach
+     :overrides ((symbol-function #'org-babel-comint-wait-for-output) #'ignore)
+     :body (org-babel-initiate-session))))
+
+(defun detached-run-python-attach ()
+  "Attach to a `detached' python process."
+  (interactive)
+  ;; TODO: Replace with a generated attach function
+  (when-let ((process (detached-select-process))
+             (detached-process-id (detached-process-id process)))
+    (with-detached-process
+     :process-mode 'attach
+     :body (call-interactively #'run-python))))
+
+;;;;; Monitoring
+
 (defun detached-open-process-directory ()
   "Open the detached process directory.
 If multiple exists in the database the user can select which one to open."
@@ -864,6 +876,8 @@ If multiple exists in the database the user can select which one to open."
       (when-let ((directory (completing-read "Select directory: " directories)))
         (find-file directory)
         (detached-dired-info-mode)))))
+
+;;;;; Database
 
 (defun detached-db-sync-directory (directory)
   "Sync database with DIRECTORY.
