@@ -255,6 +255,9 @@ Accepts the following ARGS:
   The function will either create or attach to a detached process.  The
   advice will alter the command accordingly before calling FN with
   ARGS."
+  ;; TODO: Make sure non-remote command such as dired-rsync is handled
+  ;; correctly, currently it starts correct but the process in the
+  ;; database is incorrect
   (when (and detached--process-config
              (eq (detached--get-process-config :dispatcher) 'make-process)
              (not (string-match "tramp" (plist-get args :name))))
