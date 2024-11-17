@@ -702,6 +702,7 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
   (interactive)
   (when-let* ((detached-process-id (detached-select-process))
               (process (detached-db-get-process :id detached-process-id))
+              (default-directory (detached-process-working-directory process))
               (attach-fun
                (intern (format "detached-%s-attach" (or (intern (plist-get process :attach))
                                                         (intern (plist-get process :origin)))))))
@@ -712,6 +713,7 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
   (interactive)
   (when-let* ((detached-process-id (detached-select-process))
               (process (detached-db-get-process :id detached-process-id))
+              (default-directory (detached-process-working-directory process))
               (buffer (get-buffer-create (format "*detached-%s*" detached-process-id))))
     (with-detached-process
      :process-mode 'tail
