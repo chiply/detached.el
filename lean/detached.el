@@ -632,10 +632,35 @@ STATUS is the state of the process."
 
 ;;;; Commands
 
-(defun detached-terminate-process ()
-  "TBD."
+(defun detached-attach-process (id)
+  "Attach to a process with ID."
+  (interactive (list (detached-select-process)))
+  (when-let* ((detached-process-id id)
+              (process (detached-db-get-process :id detached-process-id))
+              (default-directory (detached-process-working-directory process))
+              ;; TODO: Improve this, it is not very robust
+              (attach-fun
+               (intern (format "detached-%s-attach" (or (intern (plist-get process :attach))
+                                                        (intern (plist-get process :origin)))))))
+    (funcall attach-fun process)))
+
+(defun detached-tail-process ()
+  "Tail a process."
   (interactive)
   (when-let* ((detached-process-id (detached-select-process))
+              (process (detached-db-get-process :id detached-process-id))
+              (default-directory (detached-process-working-directory process))
+              (buffer (get-buffer-create (format "*detached-%s*" detached-process-id))))
+    (with-detached-process
+     :process-mode 'tail
+     :body (progn (make-comint-in-buffer (format "detached-tail-%s" detached-process-id)
+                                         buffer "detached" nil nil)
+                  (pop-to-buffer buffer)))))
+
+(defun detached-terminate-process (id)
+  "Terminate the process with ID."
+  (interactive (list (detached-select-process)))
+  (when-let* ((detached-process-id id)
               (buffer (get-buffer-create (format "*%s*" detached-process-id))))
     (with-detached-process
      :process-mode 'attach
@@ -704,30 +729,6 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
                       (process (detached-db-get-process :id id)))
             (not (= 0 (detached-process-exit-code process)))))
      "matching file")))
-
-(defun detached-attach-to-process ()
-  "Attach to a process."
-  (interactive)
-  (when-let* ((detached-process-id (detached-select-process))
-              (process (detached-db-get-process :id detached-process-id))
-              (default-directory (detached-process-working-directory process))
-              (attach-fun
-               (intern (format "detached-%s-attach" (or (intern (plist-get process :attach))
-                                                        (intern (plist-get process :origin)))))))
-    (funcall attach-fun process)))
-
-(defun detached-tail-process ()
-  "Tail a process."
-  (interactive)
-  (when-let* ((detached-process-id (detached-select-process))
-              (process (detached-db-get-process :id detached-process-id))
-              (default-directory (detached-process-working-directory process))
-              (buffer (get-buffer-create (format "*detached-%s*" detached-process-id))))
-    (with-detached-process
-     :process-mode 'tail
-     :body (progn (make-comint-in-buffer (format "detached-tail-%s" detached-process-id)
-                                         buffer "detached" nil nil)
-                  (pop-to-buffer buffer)))))
 
 (defun detached-shell ()
   "Launch a `detached' `shell'."
