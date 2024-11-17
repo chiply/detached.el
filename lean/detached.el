@@ -1133,6 +1133,7 @@ The default value is 0 if no exit code is found in the log."
                               :origin 'compile)
     (define-detached-function run-python :process-type 'session
                               :command-transformer (lambda (command)
+                                                     ;; TODO: Create a function for this behavior
                                                      (string-join command " "))
                               :name "python repl")
     (define-detached-function org-babel-execute:shell
