@@ -113,6 +113,11 @@
   :type 'integer
   :group 'detached)
 
+(defcustom detached-dtach-socket-creation-delay 1.0
+  "A maximum delay, in seconds, that is reasonable for dtach socket creation."
+  :type 'float
+  :group 'detached)
+
 ;;;;; Public
 
 (defvar detached-process-id nil
@@ -396,7 +401,9 @@ Accepts the following ARGS:
      (unless (file-exists-p detached-process-directory)
        (make-directory detached-process-directory t))
      (detached-watch-directory detached-process-directory))
-    (detached--db-get-process :id id)))
+    (let ((process (detached--db-get-process :id id)))
+      (detached--create-process-validator process)
+      process)))
 
 (defun detached-process-log-type (process)
   "Return type of log used to log PROCESS output."
@@ -1015,6 +1022,19 @@ The default value is 0 if no exit code is found in the log."
    (comint-simple-send proc string)))
 
 ;;;;; Monitoring
+
+(defun detached--create-process-validator (process)
+  "Create a function to validate PROCESS.
+
+It can take some time for a dtach socket to be created.  Therefore all
+processes are created with status initialized.  This function creates a
+function to verify that a process was started correctly.  If the
+process is missing its deleted from the database."
+  (run-with-timer detached-dtach-socket-creation-delay
+                  nil
+                  (lambda ()
+                    (when-let* ((log-missing-p (not (file-exists-p (detached-process-log process)))))
+                      (detached--db-delete-process :id (detached-process-id process))))))
 
 (defun detached--watch-handler (event)
   "Act on EVENT in a detached process directory."
