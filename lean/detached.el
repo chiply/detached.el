@@ -291,12 +291,12 @@ Accepts the following ARGS:
     (cond ((eq 'attach (detached--get-process-config :process-mode))
            (and detached-process-id
                 (let* ((process (detached-db-get-process :id detached-process-id))
-                       (dtach-command (detached-process-attach-cmd process)))
+                       (dtach-command (detached--process-attach-cmd process)))
                   (setq args (plist-put args :command dtach-command)))))
           ((eq 'create (detached--get-process-config :process-mode))
            (let* ((command (funcall (detached--get-process-config :command-transformer) (plist-get args :command)))
                   (process (detached-create-process command))
-                  (dtach-command (detached-process-create-cmd process)))
+                  (dtach-command (detached--process-create-cmd process)))
              (setq detached-process-id (detached-process-id process))
              (setq args (plist-put args :command dtach-command))
              ;; TODO: Dispatch timer closure which should verify that the process is actually started
@@ -327,12 +327,12 @@ Accepts the following ARGS:
       (cond ((eq 'attach (detached--get-process-config :process-mode))
              (and detached-process-id
                   (let* ((process (detached-db-get-process :id detached-process-id))
-                         (dtach-command (detached-process-attach-cmd process)))
+                         (dtach-command (detached--process-attach-cmd process)))
                     (setq args `(,name ,buffer ,@dtach-command)))))
             ((eq 'create (detached--get-process-config :process-mode))
              (let* ((command (funcall (detached--get-process-config :command-transformer) program-and-args))
                     (process (detached-create-process command))
-                    (dtach-command (detached-process-create-cmd process)))
+                    (dtach-command (detached--process-create-cmd process)))
                (setq detached-process-id (detached-process-id process))
                (setq args `(,name ,buffer ,@dtach-command))))
             ((eq 'tail (detached--get-process-config :process-mode))
@@ -411,67 +411,6 @@ Accepts the following ARGS:
        (make-directory detached-process-directory t))
      (detached-watch-directory detached-process-directory))
     (detached-db-get-process :id id)))
-
-(cl-defun detached-process-create-cmd (process &key (return-type 'list))
-  "Return command to create a `detached' PROCESS.
-
-  Optionally specify the RETURN-TYPE."
-  (let* ((return-string (eq return-type 'string))
-         (command  (if (eq (detached-process-log-type process) 'terminal)
-                       `(,detached-dtach-program
-                         "-c" ,(detached-process-socket process :relative-path t)
-                         "-z" "-r" "none" ,detached-process-shell "-c"
-                         ,(if return-string
-                              (format "\"%s\"" (detached-process-script-cmd process return-string))
-                            (detached-process-script-cmd process return-string)))
-                     `(,detached-dtach-program
-                       "-c" ,(detached-process-socket process :relative-path t)
-                       "-z" "-r" "none" ,detached-process-shell "-c"
-                       ,(if return-string
-                            (format "\"%s\"" (detached-process-tee-cmd process return-string))
-                          (detached-process-tee-cmd process return-string))))))
-    (if return-string
-        (string-join command " ")
-      command)))
-
-(defun detached-process-script-cmd (process &optional quote)
-  "Return script command for creating a PROCESS.
-
-  Optionally QUOTE the command."
-  (format "script --quiet --flush --return --log-out %s%s"
-          (detached-process-log process :relative-path t)
-          (if (eq 'command (detached-process-dtach-type process))
-              (if quote
-                  (format " --command \\\"%s\\\"" (detached-process-command process))
-                (format " --command \"%s\"" (detached-process-command process)))
-            "")))
-
-(defun detached-process-tee-cmd (process &optional quote)
-  "Return tee command for creating a PROCESS.
-
-  Optionally QUOTE the command."
-  (format "{ %s; } 2>&1 | tee %s"
-          (if (eq 'command (detached-process-dtach-type process))
-              (if quote
-                  (format "%s -c \\\"%s\\\""
-                          detached-process-shell
-                          (detached-process-command process))
-                (format "%s -c \"%s\""
-                        detached-process-shell
-                        (detached-process-command process)))
-            (detached-process-command process))
-          (detached-process-log process :relative-path t)))
-
-(cl-defun detached-process-attach-cmd (process &key (return-type 'list))
-  "Return command to attach to PROCESS.
-
-  Optionally specify the RETURN-TYPE."
-  (let* ((socket (detached-process-socket process
-                                          :relative-path t))
-         (command `(,detached-dtach-program "-a" ,socket)))
-    (if (eq 'list return-type)
-        command
-      (string-join command " "))))
 
 (defun detached-process-log-type (process)
   "Return type of log used to log PROCESS output."
@@ -842,7 +781,7 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
                                                    (seq-remove #'detached-process-session-p))))
                   (detached-select-process processes))))
   (when-let* ((detached-process-id (detached-process-id process))
-              (dtach-command (detached-process-attach-cmd process :return-type 'string)))
+              (dtach-command (detached--process-attach-cmd process :return-type 'string)))
     (cl-letf* (((symbol-function #'eshell-add-to-history) #'ignore))
       (let ((kill-ring nil))
         (eshell-kill-input))
@@ -897,6 +836,67 @@ Update all processes which resides in DIRECTORY."
 ;;;; Support functions
 
 ;;;;; Process
+
+(cl-defun detached--process-create-cmd (process &key (return-type 'list))
+  "Return command to create a `detached' PROCESS.
+
+  Optionally specify the RETURN-TYPE."
+  (let* ((return-string (eq return-type 'string))
+         (command  (if (eq (detached-process-log-type process) 'terminal)
+                       `(,detached-dtach-program
+                         "-c" ,(detached-process-socket process :relative-path t)
+                         "-z" "-r" "none" ,detached-process-shell "-c"
+                         ,(if return-string
+                              (format "\"%s\"" (detached--process-script-cmd process return-string))
+                            (detached--process-script-cmd process return-string)))
+                     `(,detached-dtach-program
+                       "-c" ,(detached-process-socket process :relative-path t)
+                       "-z" "-r" "none" ,detached-process-shell "-c"
+                       ,(if return-string
+                            (format "\"%s\"" (detached--process-tee-cmd process return-string))
+                          (detached--process-tee-cmd process return-string))))))
+    (if return-string
+        (string-join command " ")
+      command)))
+
+(defun detached--process-script-cmd (process &optional quote)
+  "Return script command for creating a PROCESS.
+
+  Optionally QUOTE the command."
+  (format "script --quiet --flush --return --log-out %s%s"
+          (detached-process-log process :relative-path t)
+          (if (eq 'command (detached-process-dtach-type process))
+              (if quote
+                  (format " --command \\\"%s\\\"" (detached-process-command process))
+                (format " --command \"%s\"" (detached-process-command process)))
+            "")))
+
+(defun detached--process-tee-cmd (process &optional quote)
+  "Return tee command for creating a PROCESS.
+
+  Optionally QUOTE the command."
+  (format "{ %s; } 2>&1 | tee %s"
+          (if (eq 'command (detached-process-dtach-type process))
+              (if quote
+                  (format "%s -c \\\"%s\\\""
+                          detached-process-shell
+                          (detached-process-command process))
+                (format "%s -c \"%s\""
+                        detached-process-shell
+                        (detached-process-command process)))
+            (detached-process-command process))
+          (detached-process-log process :relative-path t)))
+
+(cl-defun detached--process-attach-cmd (process &key (return-type 'list))
+  "Return command to attach to PROCESS.
+
+  Optionally specify the RETURN-TYPE."
+  (let* ((socket (detached-process-socket process
+                                          :relative-path t))
+         (command `(,detached-dtach-program "-a" ,socket)))
+    (if (eq 'list return-type)
+        command
+      (string-join command " "))))
 
 (defun detached--set-process-config (key value)
   "Set KEY to VALUE in process config."
@@ -985,11 +985,11 @@ The default value is 0 if no exit code is found in the log."
    (if (eq 'attach (detached--get-process-config :process-mode))
        ;; Attach
        (let* ((process (detached-db-get-process :id detached-process-id))
-              (dtach-command (detached-process-attach-cmd process :return-type 'string)))
+              (dtach-command (detached--process-attach-cmd process :return-type 'string)))
          (setq string dtach-command))
      ;; Create
      (let* ((process (detached-create-process string))
-            (dtach-command (detached-process-create-cmd process :return-type 'string)))
+            (dtach-command (detached--process-create-cmd process :return-type 'string)))
        (setq detached-process-id (detached-process-id process))
        (setq string dtach-command)))
    (setq detached-attached-process detached-process-id)
@@ -1122,7 +1122,7 @@ The default value is 0 if no exit code is found in the log."
       (let* ((command (buffer-substring-no-properties
 			           eshell-last-output-end (1- (point))))
              (process (detached-create-process command))
-             (dtach-command (detached-process-create-cmd process :return-type 'list)))
+             (dtach-command (detached--process-create-cmd process :return-type 'list)))
         (setq detached-attached-process (detached-process-id process))
         (detached-mode)
         dtach-command)
