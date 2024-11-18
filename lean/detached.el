@@ -524,6 +524,82 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 
 ;;;;; Other
 
+(defun detached-setup ()
+  "Setup integration of `detached'."
+  ;; Initialize the database
+  (detached-db-init)
+
+  ;; Hooks
+  (add-hook 'shell-command-mode-hook (defun detached-enable-hook ()
+                                       "Function to enable `detached-mode' when run as a hook."
+                                       ;; TODO: Move out into its own function and re-use it
+                                       (when detached-process-id
+                                         (detached-mode)
+                                         (setq detached-attached-process detached-process-id))))
+
+  (add-hook 'shell-mode-hook (defun detached-enable-hook ()
+                               "Function to enable `detached-mode' when run as a hook."
+                               ;; TODO: Move out into its own function and re-use it
+                               (when detached-process-id
+                                 (detached-mode)
+                                 (setq detached-attached-process detached-process-id))))
+
+  (eval-when-compile
+    ;; Create detached functions
+    (define-detached-function async-shell-command)
+    (define-detached-function compile)
+    (define-detached-function recompile
+                              :origin 'compile)
+    (define-detached-function run-python :process-type 'session
+                              :command-transformer (lambda (command)
+                                                     ;; TODO: Create a function for this behavior
+                                                     (string-join command " "))
+                              :name "python repl")
+    (define-detached-function org-babel-execute:shell
+                              :log-type 'text
+                              :process-type 'session
+                              :dtach-type 'session
+                              :attach 'detached-org-babel-execute-src-block-attach
+                              :annotation (format "ob shell file: %s, session: %s"
+                                                  (file-name-base (buffer-file-name))
+                                                  (pcase-let* ((`(,_body ,params) adviced-args))
+                                                    (cdr (assq :session params))))
+                              :command-transformer (lambda (command)
+                                                     (string-join command " "))
+                              :condition (pcase-let* ((`(,_body ,params) adviced-args))
+                                           (equal "t" (cdr (assq :detached params)))))
+
+    ;; Create attach functions
+    (define-detached-attach-function compile
+                                     :body (call-interactively #'compile)
+                                     :overrides ((symbol-function #'compilation-read-command)
+                                                 (lambda (_command)
+                                                   ;; Avoid recording the command when attaching
+                                                   (detached-process-command process))))
+    (define-detached-attach-function async-shell-command
+                                     :body (call-interactively #'async-shell-command)
+                                     :overrides ((symbol-function #'read-shell-command)
+                                                 (lambda (&rest _args)
+                                                   ;; Avoid recording the command when attaching
+                                                   (detached-process-command process))))
+    (define-detached-attach-function run-python
+                                     :body (call-interactively #'run-python)
+                                     :overrides ((symbol-function #'read-shell-command)
+                                                 (lambda (&rest _args)
+                                                   ;; Avoid asking and recording the command when attaching
+                                                   (detached-process-command process))))
+    (define-detached-attach-function org-babel-execute-src-block
+                                     :body (call-interactively #'org-babel-execute-src-block)
+                                     :overrides ((symbol-function #'org-babel-comint-wait-for-output) #'ignore)))
+
+  ;; Integrate with low-level functions that create processes
+  (advice-add 'make-process :around #'detached-make-process)
+  (advice-add 'start-file-process :around #'detached-start-file-process)
+  
+  ;; Integrate with other necessary functions
+  (advice-add 'org-babel-sh-evaluate :around #'detached--org-babel-sh-id)
+  (advice-add 'eshell-parse-arguments :around #'detached--eshell-parse-arguments))
+
 (defun detached-command-transformer (input)
   "Transform INPUT to a command."
   (pcase-let ((`(,_shell ,_shell-flag ,args) input))
@@ -1285,86 +1361,6 @@ STATUS is the state of the process."
     (remove-hook 'dired-after-readin-hook #'detached--dired-info t)
     (detached--dired-remove-overlays)
     (dired-revert)))
-
-;;;; Setup
-
-(defun detached-setup ()
-  "Setup integration of `detached'."
-  ;; Initialize the database
-  (detached-db-init)
-
-  ;; Hooks
-  (add-hook 'shell-command-mode-hook (defun detached-enable-hook ()
-                                       "Function to enable `detached-mode' when run as a hook."
-                                       ;; TODO: Move out into its own function and re-use it
-                                       (when detached-process-id
-                                         (detached-mode)
-                                         (setq detached-attached-process detached-process-id))))
-
-  (add-hook 'shell-mode-hook (defun detached-enable-hook ()
-                               "Function to enable `detached-mode' when run as a hook."
-                               ;; TODO: Move out into its own function and re-use it
-                               (when detached-process-id
-                                 (detached-mode)
-                                 (setq detached-attached-process detached-process-id))))
-
-  (eval-when-compile
-    ;; Create detached functions
-    (define-detached-function async-shell-command)
-    (define-detached-function compile)
-    (define-detached-function recompile
-                              :origin 'compile)
-    (define-detached-function run-python :process-type 'session
-                              :command-transformer (lambda (command)
-                                                     ;; TODO: Create a function for this behavior
-                                                     (string-join command " "))
-                              :name "python repl")
-    (define-detached-function org-babel-execute:shell
-                              :log-type 'text
-                              :process-type 'session
-                              :dtach-type 'session
-                              :attach 'detached-org-babel-execute-src-block-attach
-                              :annotation (format "ob shell file: %s, session: %s"
-                                                  (file-name-base (buffer-file-name))
-                                                  (pcase-let* ((`(,_body ,params) adviced-args))
-                                                    (cdr (assq :session params))))
-                              :command-transformer (lambda (command)
-                                                     (string-join command " "))
-                              :condition (pcase-let* ((`(,_body ,params) adviced-args))
-                                           (equal "t" (cdr (assq :detached params)))))
-
-    ;; Create attach functions
-    (define-detached-attach-function compile
-                                     :body (call-interactively #'compile)
-                                     :overrides ((symbol-function #'compilation-read-command)
-                                                 (lambda (_command)
-                                                   ;; Avoid recording the command when attaching
-                                                   (detached-process-command process))))
-    (define-detached-attach-function async-shell-command
-                                     :body (call-interactively #'async-shell-command)
-                                     :overrides ((symbol-function #'read-shell-command)
-                                                 (lambda (&rest _args)
-                                                   ;; Avoid recording the command when attaching
-                                                   (detached-process-command process))))
-    (define-detached-attach-function run-python
-                                     :body (call-interactively #'run-python)
-                                     :overrides ((symbol-function #'read-shell-command)
-                                                 (lambda (&rest _args)
-                                                   ;; Avoid asking and recording the command when attaching
-                                                   (detached-process-command process))))
-    (define-detached-attach-function org-babel-execute-src-block
-                                     :body (call-interactively #'org-babel-execute-src-block)
-                                     :overrides ((symbol-function #'org-babel-comint-wait-for-output) #'ignore)))
-
-  ;; Integrate with low-level functions that create processes
-  (advice-add 'make-process :around #'detached-make-process)
-  (advice-add 'start-file-process :around #'detached-start-file-process)
-  
-  ;; Integrate with other necessary functions
-  (advice-add 'org-babel-sh-evaluate :around #'detached--org-babel-sh-id)
-  (advice-add 'eshell-parse-arguments :around #'detached--eshell-parse-arguments))
-
-;;;; Completion
 
 (provide 'detached)
 
