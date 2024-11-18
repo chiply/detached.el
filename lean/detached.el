@@ -303,14 +303,12 @@ Accepts the following ARGS:
                   (process (detached-create-process command))
                   (dtach-command (detached--process-create-cmd process)))
              (setq detached-process-id (detached-process-id process))
-             (setq args (plist-put args :command dtach-command))
-             ;; TODO: Dispatch timer closure which should verify that the process is actually started
-             ;; Same in other places of the code which starts processes
-             ))
+             (setq args (plist-put args :command dtach-command))))
           ((eq 'tail (detached--get-process-config :process-mode))
-           ;; TODO: Create a function to generate the tail command as well
            (and detached-process-id
-                (setq args (plist-put args :command `(,detached-tail-program "-F" "-n" "50" ,(detached-process-log (detached--db-get-process :id detached-process-id)))))))
+                (let* ((process (detached--db-get-process :id detached-process-id))
+                       (tail-command (detached--process-tail-cmd process)))
+                  (setq args (plist-put args :command tail-command)))))
           ;; TODO: Should not end up here, issue an error?
           (t nil))
     (when-let ((buffer (get-buffer (plist-get args :buffer))))
@@ -341,9 +339,10 @@ Accepts the following ARGS:
                (setq detached-process-id (detached-process-id process))
                (setq args `(,name ,buffer ,@dtach-command))))
             ((eq 'tail (detached--get-process-config :process-mode))
-             ;; TODO: Create a function to generate the tail command as well
              (and detached-process-id
-                  (setq args (plist-put args :command (string-join `(,detached-tail-program "-F" "-n" "50" ,(detached-process-log (detached--db-get-process :id detached-process-id))) " ")))))
+                  (let* ((process (detached--db-get-process :id detached-process-id))
+                         (tail-command (detached--process-tail-cmd process)))
+                    (setq args `(,name ,buffer ,@tail-command)))))
             ;; TODO: Should not end up here, issue an error?
             (t nil))
       (with-current-buffer buffer
@@ -399,6 +398,7 @@ Accepts the following ARGS:
                                :exit-code 0)
      ;; Monitor directory where .socket and .log resides
      (unless (file-exists-p detached-process-directory)
+       ;; TODO: This doesn't take potential remote host into consideration
        (make-directory detached-process-directory t))
      (detached-watch-directory detached-process-directory))
     (let ((process (detached--db-get-process :id id)))
@@ -922,6 +922,13 @@ Update all processes which resides in DIRECTORY."
     (if (eq 'list return-type)
         command
       (string-join command " "))))
+
+(defun detached--process-tail-cmd (process)
+  "Return tail command for tailing a PROCESS."
+  (let* ((log (detached-process-log process
+                                    :relative-path t)))
+    ;; TODO: Make the number customizable
+    `(,detached-tail-program "-F" "-n" "50" ,log)))
 
 (defun detached--set-process-config (key value)
   "Set KEY to VALUE in process config."
