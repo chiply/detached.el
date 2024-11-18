@@ -97,6 +97,22 @@
   :type 'file
   :group 'detached)
 
+(defcustom detached-annotation-format
+  ;; TODO: Add more annotations
+  '((:width 3 :padding 2 :function detached--status-str :face detached-failure-face)
+    (:width 40 :padding 4 :function detached-process-working-directory :face detached-working-dir-face)
+    (:width 10 :padding 4 :function detached--duration-str :face detached-duration-face)
+    (:width 12 :padding 4 :function detached--creation-str :face detached-creation-face))
+  "The format of the annotations."
+  :type '(repeat symbol)
+  :group 'detached)
+
+(defcustom detached-command-format
+  '(:width 90 :padding 4 :function detached-command-str)
+  "The format for displaying the command."
+  :type 'integer
+  :group 'detached)
+
 ;;;;; Public
 
 (defvar detached-process-id nil
@@ -132,6 +148,12 @@
 
 (defvar detached--process-config nil
   "The configuration for the detached process.")
+
+(defvar detached--annotation-widths nil
+  "An alist of widths to use for annotation.")
+
+(defvar detached--process-candidates nil
+  "An alist of process candidates.")
 
 ;;;;; Faces
 
@@ -367,7 +389,29 @@ Accepts the following ARGS:
                                               #'detached--watch-handler))
        detached--watched-directories))))
 
-;;;;; Getter functions processes
+;;;;; Process
+
+(defun detached-select-process (&optional processes)
+  "Select a process from PROCESSES through `completing-read'."
+  (let* ((processes (or processes (detached-db-get-processes)))
+         (sorted-processes (seq-sort-by #'detached-process-start-time #'> processes))
+         (candidates (detached--process-candidates sorted-processes))
+         (metadata `(metadata
+                     (category . detached)
+                     (cycle-sort-function . identity)
+                     (display-sort-function . identity)
+                     (annotation-function . detached--process-annotation-info)
+                     (affixation-function .
+                                          ,(lambda (cands)
+                                             (seq-map (lambda (s)
+                                                        `(,s nil ,(detached--process-annotation-info s)))
+                                                      cands)))))
+         (collection (lambda (string predicate action)
+                       (if (eq action 'metadata)
+                           metadata
+                         (complete-with-action action candidates string predicate))))
+         (cand (completing-read "Select process: " collection nil t)))
+    (detached--decode-process cand)))
 
 (defun detached-create-process (command)
   "Create a detached process for COMMAND."
@@ -497,8 +541,8 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   (string= "running" (detached-process-status process)))
 
 (defun detached-process-session-p (process)
-  "Return t if PROCESS is of type 'session."
-  (eq 'session (detached-process-type process))))
+  "Return t if PROCESS is of type session."
+  (eq 'session (detached-process-type process)))
 
 (defun detached-process-type (process)
   "Return the type of PROCESS."
@@ -804,19 +848,21 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
 ;;;;; Eshell
 
 (defun detached-eshell-command ()
-  "Start a `detached' process of type command."
+  "Start a detached process in `eshell'."
   (interactive)
   (with-detached-process
    :origin 'eshell
    :dispatcher nil
    :body (call-interactively #'eshell-send-input)))
 
-(defun detached-eshell-attach-to-process ()
-  "Attach to `detached' process."
-  (interactive)
-  ;; TODO: Replace with a generated attach function
-  (when-let* ((process (detached-select-process))
-              (detached-process-id (detached-process-id process))
+(defun detached-eshell-attach (process)
+  "Attach to a detached PROCESS."
+  (interactive (list
+                (when-let ((processes (thread-last (detached-db-get-processes)
+                                                   (seq-filter #'detached-process-running-p)
+                                                   (seq-remove #'detached-process-session-p))))
+                  (detached-select-process processes))))
+  (when-let* ((detached-process-id (detached-process-id process))
               (dtach-command (detached-process-attach-cmd process :return-type 'string)))
     (cl-letf* (((symbol-function #'eshell-add-to-history) #'ignore))
       (let ((kill-ring nil))
@@ -833,21 +879,15 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
       (detached-mode)
       (call-interactively #'eshell-send-input))))
 
-(defun detached-eshell-detach-process ()
+(defun detached-eshell-detach ()
   "Detach current `detached' process."
   (interactive)
-  ;; TODO: Is this function necessary, C-c C-c works to detach.
   (when detached-attached-process
-    (when-let* ((process (detached--eshell-get-dtach-process)))
+    (when-let* ((process (and eshell-process-list (caar eshell-process-list)))
+                (dtach-process-p (string= (process-name process) "dtach")))
       (detached-mode -1)
       (setq detached-attached-process nil)
       (process-send-string process "\C-\\"))))
-
-(defun detached--eshell-get-dtach-process ()
-  "Return `eshell' process if `detached' is running."
-  (when-let* ((process (and eshell-process-list (caar eshell-process-list))))
-    (and (string= (process-name process) "dtach")
-         process)))
 
 ;;;;; Attach
 
@@ -915,6 +955,8 @@ Update all processes which resides in DIRECTORY."
 
 ;;;; Support functions
 
+;;;;; Process
+
 (cl-defun detached-process--file (process &key extension (relative-path nil))
   "Return path to file with EXTENSION for PROCESS.
 
@@ -962,6 +1004,31 @@ The default value is 0 if no exit code is found in the log."
           (string-to-number (match-string 1))
         0))))
 
+(defun detached--output-hide-script-output (process)
+  "Hide script output from PROCESS."
+  (when (eq 'terminal (detached-process-log-type process))
+    ;; Remove header
+    (save-excursion
+      (goto-char (point-min))
+      (let ((overlay (make-overlay (point)
+                                   (progn (forward-line 1) (point)))))
+        (overlay-put overlay 'invisible t)))
+
+    (when (equal "terminated" (detached-process-status process))
+      ;; Remove footer
+      (save-excursion
+        (goto-char (point-max))
+        (let ((overlay (make-overlay
+                        (point)
+                        (progn (forward-line -2) (point)))))
+          (overlay-put overlay 'invisible t))))))
+
+(defun detached--get-filename-process (filename)
+  "Return FILENAME's process."
+  (detached-db-get-process :id (file-name-base filename)))
+
+;;;;; Shell
+
 (defun detached--shell-input-sender (proc string)
   "Create a `detached' process based on STRING and send to PROC."
   (with-connection-local-variables
@@ -978,6 +1045,8 @@ The default value is 0 if no exit code is found in the log."
    (setq detached-attached-process detached-process-id)
    (detached-mode)
    (comint-simple-send proc string)))
+
+;;;;; Monitoring
 
 (defun detached--watch-handler (event)
   "Act on EVENT in a detached process directory."
@@ -1016,6 +1085,8 @@ The default value is 0 if no exit code is found in the log."
                (string= "detached" (file-name-extension file)))
       (detached-db-delete-process :id (file-name-base file)))))
 
+;;;;; Database
+
 (defun detached--db-process-to-plist (process)
   "Parse a PROCESS list into a property list."
   (pcase-let* ((`(,id ,origin ,command ,type ,log-type ,dtach-type ,directory ,working-directory ,name ,annotation ,attach ,start-time ,end-time ,status ,exit-code) process))
@@ -1035,86 +1106,19 @@ The default value is 0 if no exit code is found in the log."
           :status ,status
           :exit-code ,exit-code)))
 
-;;;; Modes
+;;;;; Dired
 
-;;;; Major modes
-
-;; Define major mode for detached processes outputs
-
-(define-derived-mode detached-output-mode special-mode "Detached"
-  "Major mode for detached process output."
-  (let ((buffer-read-only nil))
-    (comint-carriage-motion (point-min) (point-max))
-    (ansi-color-apply-on-region (point-min) (point-max) 'preserve-sequences)
-    (when-let* ((process (detached-get-filename-process
-                          (buffer-file-name))))
-      (detached-output-hide-script-output process))
-    (set-buffer-modified-p nil))
-  (setq buffer-read-only t))
-
-(defun detached-output-hide-script-output (process)
-  "Hide script output from PROCESS."
-  (when (eq 'terminal (detached-process-log-type process))
-    ;; Remove header
-    (save-excursion
-      (goto-char (point-min))
-      (let ((overlay (make-overlay (point)
-                                   (progn (forward-line 1) (point)))))
-        (overlay-put overlay 'invisible t)))
-
-    (when (equal "terminated" (detached-process-status process))
-      ;; Remove footer
-      (save-excursion
-        (goto-char (point-max))
-        (let ((overlay (make-overlay
-                        (point)
-                        (progn (forward-line -2) (point)))))
-          (overlay-put overlay 'invisible t))))))
-
-(defun detached-get-filename-process (filename)
-  "Return FILENAME's process."
-  (detached-db-get-process :id
-                           (file-name-base filename)))
-
-;;;; Minor modes
-
-(defvar detached-mode-map
-  (let ((map (make-sparse-keymap)))
-	map)
-  "Keymap for `detached-mode'.")
-
-;;;###autoload
-(define-minor-mode detached-mode
-  "Minor mode which is enabled when the process is `detached'."
-  :lighter " Detached"
-  :keymap (let ((map (make-sparse-keymap)))
-			map))
-
-(define-minor-mode detached-dired-info-mode
-  "Minor mode to alter the display and commands for `dired' mode."
-  :keymap (let ((map (make-sparse-keymap)))
-			map)
-  (if detached-dired-info-mode
-      (progn
-        (add-hook 'dired-before-readin-hook #'detached-dired-remove-overlays nil t)
-        (add-hook 'dired-after-readin-hook #'detached-dired-info nil t)
-        (detached-dired-info))
-    (remove-hook 'dired-before-readin-hook #'detached-dired-remove-overlays t)
-    (remove-hook 'dired-after-readin-hook #'detached-dired-info t)
-    (detached-dired-remove-overlays)
-    (dired-revert)))
-
-(defun detached-dired-remove-overlays ()
-  "TBD."
+(defun detached--dired-remove-overlays ()
+  "Remove detached overlays in `dired' buffer."
   (remove-overlays (point-min)
                    (point-max)
                    'detached
                    t))
 
-(defun detached-dired-info ()
-  "TBD."
+(defun detached--dired-info ()
+  "Enable detached info in `dired' buffer using overlays."
   ;; Remove any existing overlays
-  (detached-dired-remove-overlays)
+  (detached--dired-remove-overlays)
 
   ;; Hide everything except log files
   (dired-mark-if
@@ -1127,7 +1131,7 @@ The default value is 0 if no exit code is found in the log."
   (dired-do-kill-lines nil "")
 
   ;; Alter display of filenames
-  (let ((candidates (detached-process-candidates (detached-db-get-processes))))
+  (let ((candidates (detached--process-candidates (detached-db-get-processes))))
     (goto-char (point-min))
     (let ((text-property nil))
       (while (setq text-property (text-property-search-forward 'dired-filename))
@@ -1143,7 +1147,168 @@ The default value is 0 if no exit code is found in the log."
                                     (car))))
             (overlay-put overlay 'detached t)
             (overlay-put overlay 'detached-process-id id)
-            (overlay-put overlay 'display (concat name (detached-process-annotation-info name)))))))))
+            (overlay-put overlay 'display (concat name (detached--process-annotation-info name)))))))))
+
+;;;;; Completion/Annotation
+
+(defun detached--status-str (process)
+  "Return string if PROCESS has failed."
+  (if (equal "terminated" (detached-process-status process))
+      (if (= (detached-process-exit-code process) 0)
+          ""
+        "!")
+    ""))
+
+(defun detached--creation-str (process)
+  "Return PROCESS's creation time."
+  (format-time-string
+   "%b %d %H:%M"
+   (detached-process-start-time process)))
+
+(defun detached--duration-str (process)
+  "Return PROCESS's duration time."
+  (let* ((duration (round (detached-process-duration process)))
+         (hours (/ duration 3600))
+         (minutes (/ (mod duration 3600) 60))
+         (seconds (mod duration 60)))
+    (cond ((> duration (* 60 60)) (format "%sh %sm %ss" hours minutes seconds))
+          ((> duration 60) (format "%sm %ss" minutes seconds))
+          (t (format "%ss" seconds)))))
+
+(defun detached-command-str (process max-length)
+  "Return PROCESS's command as a string restrict it to MAX-LENGTH."
+  (let ((command (detached-process-identifier process)))
+    (if (<= (length command) max-length)
+        (truncate-string-to-width
+         command
+         max-length
+         0 ?\s)
+      (concat (substring (detached-process-identifier process) 0 (- max-length 3)) "..."))))
+
+(defun detached--process-candidates (processes)
+  "Return an alist of PROCESSES candidates."
+  (when processes
+    (setq detached--annotation-widths
+          (detached--annotation-widths processes detached-annotation-format))
+    (let ((command-length
+           (thread-last processes
+                        (seq-map #'detached-process-identifier)
+                        (seq-map #'length)
+                        (seq-max)
+                        (min (plist-get detached-command-format :width)))))
+      (let ((command-fun (plist-get detached-command-format :function)))
+        (setq detached--process-candidates
+              (thread-last processes
+                           (seq-map (lambda (it)
+                                      `(,(apply command-fun `(,it ,command-length))
+                                        . ,it)))
+                           (detached--process-deduplicate)
+                           (seq-map (lambda (it)
+                                      `(,(concat (car it)
+                                                 (make-string (plist-get detached-command-format :padding) ?\s))
+                                        . ,(cdr it))))))))))
+
+(defun detached--process-annotation-info (item)
+  "Associate ITEM to a process and return ts annotation."
+  (let ((process (cdr (assoc item detached--process-candidates))))
+    (string-join
+     (cl-loop for annotation in detached-annotation-format
+              collect (let ((str (funcall (plist-get annotation :function) process))
+                            (width (alist-get (plist-get annotation :function) detached--annotation-widths)))
+                        (when (> width 0)
+                          (concat
+                           (truncate-string-to-width
+                            (propertize str 'face (plist-get annotation :face))
+                            width
+                            0 ?\s)
+                           (make-string (plist-get annotation :padding) ?\s)))))
+     "")))
+
+(defun detached--decode-process (item)
+  "Return the process associated with ITEM."
+  (cdr (assoc item detached--process-candidates)))
+
+(defun detached--process-deduplicate (processes)
+  "Make car of PROCESSES unique by adding an identifier to it."
+  (let* ((ht (make-hash-table :test #'equal :size (length processes)))
+         (occurences
+          (thread-last processes
+                       (seq-group-by #'car)
+                       (seq-map (lambda (it) (seq-length (cdr it))))
+                       (seq-max)))
+         (identifier-width (if (> occurences 1)
+                               (+ (length (number-to-string occurences)) 3)
+                             0))
+         (reverse-processes (seq-reverse processes)))
+    (dolist (process reverse-processes)
+      (if-let (count (gethash (car process) ht))
+          (setcar process (format "%s%s" (car process)
+                                  (truncate-string-to-width
+                                   (propertize (format " (%s)" (puthash (car process) (1+ count) ht)) 'face 'detached-identifier-face)
+                                   identifier-width 0 ?\s)))
+        (puthash (car process) 0 ht)
+        (setcar process (format "%s%s" (car process) (make-string identifier-width ?\s)))))
+    (seq-reverse reverse-processes)))
+
+(defun detached--annotation-widths (processes annotation-format)
+  "Return widths for ANNOTATION-FORMAT based on PROCESSES."
+  (seq-map (lambda (it) (detached--annotation-width processes it)) annotation-format))
+
+(defun detached--annotation-width (processes annotation)
+  "Determine width for ANNOTATION based on PROCESSES."
+  (let ((annotation-fun (plist-get annotation :function))
+        (width (plist-get annotation :width)))
+    `(,annotation-fun .
+                      ,(thread-last processes
+                                    (seq-map annotation-fun)
+                                    (seq-map #'length)
+                                    (seq-max)
+                                    (min width)))))
+
+;;;; Modes
+
+;;;;; Major modes
+
+;;;###autoload
+(define-derived-mode detached-output-mode special-mode "Detached"
+  "Major mode for detached process output."
+  (let ((buffer-read-only nil))
+    (comint-carriage-motion (point-min) (point-max))
+    (ansi-color-apply-on-region (point-min) (point-max) 'preserve-sequences)
+    (when-let* ((process (detached--get-filename-process
+                          (buffer-file-name))))
+      (detached--output-hide-script-output process))
+    (set-buffer-modified-p nil))
+  (setq buffer-read-only t))
+
+;;;;; Minor modes
+
+(defvar detached-mode-map
+  (let ((map (make-sparse-keymap)))
+	map)
+  "Keymap for `detached-mode'.")
+
+;;;###autoload
+(define-minor-mode detached-mode
+  "Minor mode which is enabled when the process is `detached'."
+  :lighter " Detached"
+  :keymap (let ((map (make-sparse-keymap)))
+			map))
+
+;;;###autoload
+(define-minor-mode detached-dired-info-mode
+  "Minor mode to alter the display and commands for `dired' mode."
+  :keymap (let ((map (make-sparse-keymap)))
+			map)
+  (if detached-dired-info-mode
+      (progn
+        (add-hook 'dired-before-readin-hook #'detached--dired-remove-overlays nil t)
+        (add-hook 'dired-after-readin-hook #'detached--dired-info nil t)
+        (detached--dired-info))
+    (remove-hook 'dired-before-readin-hook #'detached--dired-remove-overlays t)
+    (remove-hook 'dired-after-readin-hook #'detached--dired-info t)
+    (detached--dired-remove-overlays)
+    (dired-revert)))
 
 ;;;; Setup
 
@@ -1215,164 +1380,6 @@ The default value is 0 if no exit code is found in the log."
   (advice-add 'eshell-parse-arguments :around #'detached-eshell-parse-arguments))
 
 ;;;; Completion
-
-(defvar detached--annotation-widths nil
-  "An alist of widths to use for annotation.")
-
-(defvar detached--process-candidates nil
-  "An alist of process candidates.")
-
-(defcustom detached-annotation-format
-  ;; TODO: Add more annotations?
-  '((:width 3 :padding 2 :function detached--status-str :face detached-failure-face)
-    (:width 40 :padding 4 :function detached-process-working-directory :face detached-working-dir-face)
-    (:width 10 :padding 4 :function detached--duration-str :face detached-duration-face)
-    (:width 12 :padding 4 :function detached--creation-str :face detached-creation-face))
-  "The format of the annotations."
-  :type '(repeat symbol)
-  :group 'detached)
-
-(defcustom detached-command-format
-  '(:width 90 :padding 4 :function detached-command-str)
-  "The format for displaying the command."
-  :type 'integer
-  :group 'detached)
-
-(defun detached--status-str (process)
-  "Return string if PROCESS has failed."
-  (if (equal "terminated" (detached-process-status process))
-      (if (= (detached-process-exit-code process) 0)
-          ""
-        "!")
-    ""))
-
-(defun detached--creation-str (process)
-  "Return PROCESS's creation time."
-  (format-time-string
-   "%b %d %H:%M"
-   (detached-process-start-time process)))
-
-(defun detached--duration-str (process)
-  "Return PROCESS's duration time."
-  (let* ((duration (round (detached-process-duration process)))
-         (hours (/ duration 3600))
-         (minutes (/ (mod duration 3600) 60))
-         (seconds (mod duration 60)))
-    (cond ((> duration (* 60 60)) (format "%sh %sm %ss" hours minutes seconds))
-          ((> duration 60) (format "%sm %ss" minutes seconds))
-          (t (format "%ss" seconds)))))
-
-(defun detached-process-candidates (processes)
-  "Return an alist of PROCESSES candidates."
-  (when processes
-    (setq detached--annotation-widths
-          (detached--annotation-widths processes detached-annotation-format))
-    (let ((command-length
-           (thread-last processes
-                        (seq-map #'detached-process-identifier)
-                        (seq-map #'length)
-                        (seq-max)
-                        (min (plist-get detached-command-format :width)))))
-      (let ((command-fun (plist-get detached-command-format :function)))
-        (setq detached--process-candidates
-              (thread-last processes
-                           (seq-map (lambda (it)
-                                      `(,(apply command-fun `(,it ,command-length))
-                                        . ,it)))
-                           (detached--process-deduplicate)
-                           (seq-map (lambda (it)
-                                      `(,(concat (car it)
-                                                 (make-string (plist-get detached-command-format :padding) ?\s))
-                                        . ,(cdr it))))))))))
-
-(defun detached-process-annotation-info (item)
-  "Associate ITEM to a process and return ts annotation."
-  (let ((process (cdr (assoc item detached--process-candidates))))
-    (string-join
-     (cl-loop for annotation in detached-annotation-format
-              collect (let ((str (funcall (plist-get annotation :function) process))
-                            (width (alist-get (plist-get annotation :function) detached--annotation-widths)))
-                        (when (> width 0)
-                          (concat
-                           (truncate-string-to-width
-                            (propertize str 'face (plist-get annotation :face))
-                            width
-                            0 ?\s)
-                           (make-string (plist-get annotation :padding) ?\s)))))
-     "")))
-
-(defun detached-select-process (&optional processes)
-  "Select a process from PROCESSES through `completing-read'."
-  (let* ((processes (or processes (detached-db-get-processes)))
-         (sorted-processes (seq-sort-by #'detached-process-start-time #'> processes))
-         (candidates (detached-process-candidates sorted-processes))
-         (metadata `(metadata
-                     (category . detached)
-                     (cycle-sort-function . identity)
-                     (display-sort-function . identity)
-                     (annotation-function . detached-process-annotation-info)
-                     (affixation-function .
-                                          ,(lambda (cands)
-                                             (seq-map (lambda (s)
-                                                        `(,s nil ,(detached-process-annotation-info s)))
-                                                      cands)))))
-         (collection (lambda (string predicate action)
-                       (if (eq action 'metadata)
-                           metadata
-                         (complete-with-action action candidates string predicate))))
-         (cand (completing-read "Select process: " collection nil t)))
-    (detached--decode-process cand)))
-
-(defun detached-command-str (process max-length)
-  "Return PROCESS's command as a string restrict it to MAX-LENGTH."
-  (let ((command (detached-process-identifier process)))
-    (if (<= (length command) max-length)
-        (truncate-string-to-width
-         command
-         max-length
-         0 ?\s)
-      (concat (substring (detached-process-identifier process) 0 (- max-length 3)) "..."))))
-
-(defun detached--decode-process (item)
-  "Return the process associated with ITEM."
-  (cdr (assoc item detached--process-candidates)))
-
-(defun detached--process-deduplicate (processes)
-  "Make car of PROCESSES unique by adding an identifier to it."
-  (let* ((ht (make-hash-table :test #'equal :size (length processes)))
-         (occurences
-          (thread-last processes
-                       (seq-group-by #'car)
-                       (seq-map (lambda (it) (seq-length (cdr it))))
-                       (seq-max)))
-         (identifier-width (if (> occurences 1)
-                               (+ (length (number-to-string occurences)) 3)
-                             0))
-         (reverse-processes (seq-reverse processes)))
-    (dolist (process reverse-processes)
-      (if-let (count (gethash (car process) ht))
-          (setcar process (format "%s%s" (car process)
-                                  (truncate-string-to-width
-                                   (propertize (format " (%s)" (puthash (car process) (1+ count) ht)) 'face 'detached-identifier-face)
-                                   identifier-width 0 ?\s)))
-        (puthash (car process) 0 ht)
-        (setcar process (format "%s%s" (car process) (make-string identifier-width ?\s)))))
-    (seq-reverse reverse-processes)))
-
-(defun detached--annotation-widths (processes annotation-format)
-  "Return widths for ANNOTATION-FORMAT based on PROCESSES."
-  (seq-map (lambda (it) (detached--annotation-width processes it)) annotation-format))
-
-(defun detached--annotation-width (processes annotation)
-  "Determine width for ANNOTATION based on PROCESSES."
-  (let ((annotation-fun (plist-get annotation :function))
-        (width (plist-get annotation :width)))
-    `(,annotation-fun .
-                      ,(thread-last processes
-                                    (seq-map annotation-fun)
-                                    (seq-map #'length)
-                                    (seq-max)
-                                    (min width)))))
 
 (provide 'detached)
 
