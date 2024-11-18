@@ -290,7 +290,7 @@ Accepts the following ARGS:
              (not (string-match "tramp" (plist-get args :name))))
     (cond ((eq 'attach (detached--get-process-config :process-mode))
            (and detached-process-id
-                (let* ((process (detached-db-get-process :id detached-process-id))
+                (let* ((process (detached--db-get-process :id detached-process-id))
                        (dtach-command (detached--process-attach-cmd process)))
                   (setq args (plist-put args :command dtach-command)))))
           ((eq 'create (detached--get-process-config :process-mode))
@@ -305,7 +305,7 @@ Accepts the following ARGS:
           ((eq 'tail (detached--get-process-config :process-mode))
            ;; TODO: Create a function to generate the tail command as well
            (and detached-process-id
-                (setq args (plist-put args :command `(,detached-tail-program "-F" "-n" "50" ,(detached-process-log (detached-db-get-process :id detached-process-id)))))))
+                (setq args (plist-put args :command `(,detached-tail-program "-F" "-n" "50" ,(detached-process-log (detached--db-get-process :id detached-process-id)))))))
           ;; TODO: Should not end up here, issue an error?
           (t nil))
     (when-let ((buffer (get-buffer (plist-get args :buffer))))
@@ -326,7 +326,7 @@ Accepts the following ARGS:
     (pcase-let* ((`(,name ,buffer . ,program-and-args) args))
       (cond ((eq 'attach (detached--get-process-config :process-mode))
              (and detached-process-id
-                  (let* ((process (detached-db-get-process :id detached-process-id))
+                  (let* ((process (detached--db-get-process :id detached-process-id))
                          (dtach-command (detached--process-attach-cmd process)))
                     (setq args `(,name ,buffer ,@dtach-command)))))
             ((eq 'create (detached--get-process-config :process-mode))
@@ -338,7 +338,7 @@ Accepts the following ARGS:
             ((eq 'tail (detached--get-process-config :process-mode))
              ;; TODO: Create a function to generate the tail command as well
              (and detached-process-id
-                  (setq args (plist-put args :command (string-join `(,detached-tail-program "-F" "-n" "50" ,(detached-process-log (detached-db-get-process :id detached-process-id))) " ")))))
+                  (setq args (plist-put args :command (string-join `(,detached-tail-program "-F" "-n" "50" ,(detached-process-log (detached--db-get-process :id detached-process-id))) " ")))))
             ;; TODO: Should not end up here, issue an error?
             (t nil))
       (with-current-buffer buffer
@@ -347,25 +347,11 @@ Accepts the following ARGS:
         (detached-mode))))
   (apply fn args))
 
-;;;;; Session monitoring
-
-(defun detached-watch-directory (directory)
-  "Watch the DIRECTORY where a detached processes socket is stored."
-  (let ((is-watched (alist-get directory
-                               detached--watched-directories
-                               nil nil #'string=)))
-    (unless is-watched
-      (push
-       `(,directory . ,(file-notify-add-watch directory
-                                              '(change)
-                                              #'detached--watch-handler))
-       detached--watched-directories))))
-
 ;;;;; Process
 
 (defun detached-select-process (&optional processes)
   "Select a process from PROCESSES through `completing-read'."
-  (let* ((processes (or processes (detached-db-get-processes)))
+  (let* ((processes (or processes (detached--db-get-processes)))
          (sorted-processes (seq-sort-by #'detached-process-start-time #'> processes))
          (candidates (detached--process-candidates sorted-processes))
          (metadata `(metadata
@@ -390,27 +376,27 @@ Accepts the following ARGS:
   (let* ((id (detached--create-process-id command)))
     ;; TODO: Replace with detached-with-connection-local-variables
     (with-connection-local-variables
-     (detached-db-add-process :id id
-                              :origin (symbol-name (detached--get-process-config :origin))
-                              :type (symbol-name (detached--get-process-config :process-type))
-                              :log-type (symbol-name (detached--get-process-config :log-type))
-                              :dtach-type (symbol-name (detached--get-process-config :dtach-type))
-                              :command command
-                              :directory (if-let ((remote-prefix (file-remote-p default-directory)))
-                                             (concat remote-prefix detached-process-directory)
-                                           detached-process-directory)
-                              :working-directory (abbreviate-file-name default-directory)
-                              :name (detached--get-process-config :name)
-                              :annotation (detached--get-process-config :annotation)
-                              :attach (symbol-name (detached--get-process-config :attach))
-                              :start-time (time-to-seconds)
-                              :status "initialized"
-                              :exit-code 0)
+     (detached--db-add-process :id id
+                               :origin (symbol-name (detached--get-process-config :origin))
+                               :type (symbol-name (detached--get-process-config :process-type))
+                               :log-type (symbol-name (detached--get-process-config :log-type))
+                               :dtach-type (symbol-name (detached--get-process-config :dtach-type))
+                               :command command
+                               :directory (if-let ((remote-prefix (file-remote-p default-directory)))
+                                              (concat remote-prefix detached-process-directory)
+                                            detached-process-directory)
+                               :working-directory (abbreviate-file-name default-directory)
+                               :name (detached--get-process-config :name)
+                               :annotation (detached--get-process-config :annotation)
+                               :attach (symbol-name (detached--get-process-config :attach))
+                               :start-time (time-to-seconds)
+                               :status "initialized"
+                               :exit-code 0)
      ;; Monitor directory where .socket and .log resides
      (unless (file-exists-p detached-process-directory)
        (make-directory detached-process-directory t))
      (detached-watch-directory detached-process-directory))
-    (detached-db-get-process :id id)))
+    (detached--db-get-process :id id)))
 
 (defun detached-process-log-type (process)
   "Return type of log used to log PROCESS output."
@@ -508,59 +494,33 @@ Make the path relative to the process host if RELATIVE-PATH is t."
                     (format "CREATE TABLE processes (%s);"
                             (string-join detached--db-schema ", ")))))
 
-(cl-defun detached-db-add-process (&key id origin command type log-type dtach-type directory working-directory name annotation attach start-time end-time status exit-code)
-  "Add a process to the detached database.
+;;;;; Session monitoring
 
-ID is the ID of the process.
-ORIGIN is the identifier of the process origin.
-TYPE is the type of the process.
-COMMAND is the command of the process.
-DIRECTORY is where the process .socket and .log resides.
-WORKING-DIRECTORY is the directory where the process runs.
-STATUS is the state of the process."
-  ;; TODO: Update docstring
-  ;; TODO: Split string and make it shorter
-  (sqlite-execute detached--db-connection
-                  "INSERT INTO processes (id, origin, command, type, log_type, dtach_type, directory, working_directory, name, annotation, attach, start_time, end_time, status, exit_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);"
-                  `(,id ,origin ,command ,type ,log-type ,dtach-type ,directory ,working-directory ,name ,annotation ,attach ,start-time ,end-time ,status ,exit-code)))
+(defun detached-watch-directory (directory)
+  "Watch the DIRECTORY where a detached processes socket is stored."
+  (let ((is-watched (alist-get directory
+                               detached--watched-directories
+                               nil nil #'string=)))
+    (unless is-watched
+      (push
+       `(,directory . ,(file-notify-add-watch directory
+                                              '(change)
+                                              #'detached--watch-handler))
+       detached--watched-directories))))
 
-(cl-defun detached-db-get-process (&key id)
-  "Get the process with ID."
-  (let ((processes (sqlite-execute detached--db-connection
-                                   "SELECT * FROM processes WHERE id = ?;"
-                                   `(,id))))
-    (when (listp processes)
-      (thread-last processes
-                   (seq-map #'detached--db-process-to-plist)
-                   (car)))))
+(defun detached-sync-local-directories ()
+  "Sync all local `detached' directories."
+  (let* ((directories (detached--db-get-process-directories)))
+    (thread-last directories
+                 (seq-remove (lambda (it) (file-remote-p it)))
+                 (seq-do #'detached-db-sync-directory))))
 
-(defun detached-db-get-processes ()
-  "Get all the processes in the detached database."
-  (let ((processes (sqlite-execute detached--db-connection
-                                   "SELECT * FROM processes;")))
-    (when (listp processes)
-      (thread-last processes
-                   (seq-map #'detached--db-process-to-plist)))))
-
-(defun detached-db-delete-process (&key id)
-  "Delete the process with ID."
-  (sqlite-execute detached--db-connection
-                  "DELETE FROM processes WHERE id = ?;"
-                  `(,id)))
-
-(cl-defun detached-db-update-process-value (&key id key value)
-  "Update the value of KEY to VALUE for the process with ID."
-  (sqlite-execute detached--db-connection
-                  (format "UPDATE processes SET %s = ? WHERE id = ?;"
-                          key)
-                  `(,value ,id)))
-
-(defun detached-db-get-process-directories ()
-  "Return a list of all process directories."
-  (let ((processes (detached-db-get-processes)))
-    (thread-last processes
-                 (seq-map (lambda (it) (plist-get it :directory)))
-                 (seq-uniq))))
+(defun detached-monitor-local-directories ()
+  "Monitor all local `detached' directories."
+  (let* ((directories (detached--db-get-process-directories)))
+    (thread-last directories
+                 (seq-remove (lambda (it) (file-remote-p it)))
+                 (seq-do #'detached-watch-directory))))
 
 ;;;;; Other
 
@@ -568,24 +528,6 @@ STATUS is the state of the process."
   "Transform INPUT to a command."
   (pcase-let ((`(,_shell ,_shell-flag ,args) input))
     args))
-
-
-
-
-
-(defun detached-sync-local-directories ()
-  "Sync all local `detached' directories."
-  (let* ((directories (detached-db-get-process-directories)))
-    (thread-last directories
-                 (seq-remove (lambda (it) (file-remote-p it)))
-                 (seq-do #'detached-db-sync-directory))))
-
-(defun detached-monitor-local-directories ()
-  "Monitor all local `detached' directories."
-  (let* ((directories (detached-db-get-process-directories)))
-    (thread-last directories
-                 (seq-remove (lambda (it) (file-remote-p it)))
-                 (seq-do #'detached-watch-directory))))
 
 ;;;; Commands
 
@@ -595,7 +537,7 @@ STATUS is the state of the process."
   "Attach to detached PROCESS."
   (interactive (list
                 (when-let ((processes (seq-filter #'detached-process-running-p
-                                                  (detached-db-get-processes))))
+                                                  (detached--db-get-processes))))
                   (detached-select-process processes))))
   (if-let* ((detached-process-id (detached-process-id process))
             (default-directory (detached-process-working-directory process))
@@ -609,7 +551,7 @@ STATUS is the state of the process."
   "Tail a detached PROCESS."
   (interactive (list
                 (when-let ((processes (seq-filter #'detached-process-running-p
-                                                  (detached-db-get-processes))))
+                                                  (detached--db-get-processes))))
                   (detached-select-process processes))))
   (if-let* ((detached-process-id (detached-process-id process))
             (default-directory (detached-process-working-directory process))
@@ -631,7 +573,7 @@ STATUS is the state of the process."
   "Terminate the detached PROCESS."
   (interactive (list
                 (when-let ((processes (seq-filter #'detached-process-running-p
-                                                  (detached-db-get-processes))))
+                                                  (detached--db-get-processes))))
                   (detached-select-process processes))))
   (if-let* ((detached-process-id (detached-process-id process))
             (buffer (get-buffer-create (format "*%s*" detached-process-id))))
@@ -656,7 +598,7 @@ STATUS is the state of the process."
   "Open the detached process directory.
 If multiple exists in the database the user can select which one to open."
   (interactive)
-  (when-let ((directories (detached-db-get-process-directories)))
+  (when-let ((directories (detached--db-get-process-directories)))
     (if (= (length directories) 1)
         (progn
           (find-file (car directories))
@@ -682,7 +624,7 @@ Optionally provide a prefix-argument MARKER-CHAR to unmark files instead."
 	      (when-let* ((fn (dired-get-filename t t))
                       (id (file-name-base fn))
                       ;; TODO: Now not only commands are displayed but name or annotation. Need to update this function to search through what is being displayed
-                      (process (detached-db-get-process :id id)))
+                      (process (detached--db-get-process :id id)))
             (string-match regexp (detached-process-command process))))
      "matching file")))
 
@@ -699,7 +641,7 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
 	      (not (eolp))			; empty line
 	      (when-let* ((fn (dired-get-filename t t))
                       (id (file-name-base fn))
-                      (process (detached-db-get-process :id id)))
+                      (process (detached--db-get-process :id id)))
             (= 0 (detached-process-exit-code process))))
      "matching file")))
 
@@ -715,7 +657,7 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
 	      (not (eolp))			; empty line
 	      (when-let* ((fn (dired-get-filename t t))
                       (id (file-name-base fn))
-                      (process (detached-db-get-process :id id)))
+                      (process (detached--db-get-process :id id)))
             (not (= 0 (detached-process-exit-code process)))))
      "matching file")))
 
@@ -743,7 +685,7 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
 (defun detached-shell-command-attach (process)
   "Attach to a detached PROCESS command in `shell'."
   (interactive (list
-                (when-let ((processes (thread-last (detached-db-get-processes)
+                (when-let ((processes (thread-last (detached--db-get-processes)
                                                    (seq-filter #'detached-process-running-p)
                                                    (seq-remove #'detached-process-session-p))))
                   (detached-select-process processes))))
@@ -776,7 +718,7 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
 (defun detached-eshell-attach (process)
   "Attach to a detached PROCESS."
   (interactive (list
-                (when-let ((processes (thread-last (detached-db-get-processes)
+                (when-let ((processes (thread-last (detached--db-get-processes)
                                                    (seq-filter #'detached-process-running-p)
                                                    (seq-remove #'detached-process-session-p))))
                   (detached-select-process processes))))
@@ -815,8 +757,8 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
 Update all processes which resides in DIRECTORY."
   (interactive (list
                 (completing-read "Select directory: "
-                                 (detached-db-get-process-directories))))
-  (let* ((processes (detached-db-get-processes))
+                                 (detached--db-get-process-directories))))
+  (let* ((processes (detached--db-get-processes))
          (directory-processes
           (seq-filter (lambda (it) (string= directory (plist-get it :directory)))
                       processes)))
@@ -825,13 +767,13 @@ Update all processes which resides in DIRECTORY."
     (thread-last directory-processes
                  (seq-remove (lambda (it) (string= "terminated" (plist-get it :status))))
                  (seq-remove (lambda (it) (file-exists-p (detached-process-socket it))))
-                 (seq-do (lambda (it) (detached-db-update-process-value :id (plist-get it :id) :key "status" :value "terminated"))))
+                 (seq-do (lambda (it) (detached--db-update-process-value :id (plist-get it :id) :key "status" :value "terminated"))))
 
     ;; Delete missing processes
     (thread-last directory-processes
                  (seq-filter (lambda (it) (string= "terminated" (plist-get it :status))))
                  (seq-remove (lambda (it) (file-exists-p (detached-process-log it))))
-                 (seq-do (lambda (it) (detached-db-delete-process :id (plist-get it :id)))))))
+                 (seq-do (lambda (it) (detached--db-delete-process :id (plist-get it :id)))))))
 
 ;;;; Support functions
 
@@ -925,7 +867,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
          (id (concat id-prefix "_"
                      current-time "_"
                      (number-to-string revision))))
-    (while (detached-db-get-process :id id)
+    (while (detached--db-get-process :id id)
       (setq revision (1+ revision))
       (setq id (concat id-prefix "_" (number-to-string revision))))
     id))
@@ -975,7 +917,7 @@ The default value is 0 if no exit code is found in the log."
 
 (defun detached--get-filename-process (filename)
   "Return FILENAME's process."
-  (detached-db-get-process :id (file-name-base filename)))
+  (detached--db-get-process :id (file-name-base filename)))
 
 ;;;;; Shell
 
@@ -984,7 +926,7 @@ The default value is 0 if no exit code is found in the log."
   (with-connection-local-variables
    (if (eq 'attach (detached--get-process-config :process-mode))
        ;; Attach
-       (let* ((process (detached-db-get-process :id detached-process-id))
+       (let* ((process (detached--db-get-process :id detached-process-id))
               (dtach-command (detached--process-attach-cmd process :return-type 'string)))
          (setq string dtach-command))
      ;; Create
@@ -1004,17 +946,17 @@ The default value is 0 if no exit code is found in the log."
     ;; Process is terminated
     (when (and (eq action 'deleted)
                (string= "socket" (file-name-extension file)))
-      (let ((process (detached-db-get-process :id (file-name-base file))))
+      (let ((process (detached--db-get-process :id (file-name-base file))))
         ;; Update database
-        (detached-db-update-process-value :id (detached-process-id process)
-                                          :key "status"
-                                          :value "terminated")
-        (detached-db-update-process-value :id (detached-process-id process)
-                                          :key "exit_code"
-                                          :value (detached--parse-exit-code process))
-        (detached-db-update-process-value :id (detached-process-id process)
-                                          :key "end_time"
-                                          :value (time-to-seconds))
+        (detached--db-update-process-value :id (detached-process-id process)
+                                           :key "status"
+                                           :value "terminated")
+        (detached--db-update-process-value :id (detached-process-id process)
+                                           :key "exit_code"
+                                           :value (detached--parse-exit-code process))
+        (detached--db-update-process-value :id (detached-process-id process)
+                                           :key "end_time"
+                                           :value (time-to-seconds))
         ;; Update buffers
         (thread-last (buffer-list)
                      (seq-filter (lambda (buffer)
@@ -1026,16 +968,71 @@ The default value is 0 if no exit code is found in the log."
     ;; Process is running
     (when (and (eq action 'created)
                (string= "detached" (file-name-extension file)))
-      (detached-db-update-process-value :id (file-name-base file)
-                                        :key "status"
-                                        :value "running"))
+      (detached--db-update-process-value :id (file-name-base file)
+                                         :key "status"
+                                         :value "running"))
 
     ;; Process is deleted
     (when (and (eq action 'deleted)
                (string= "detached" (file-name-extension file)))
-      (detached-db-delete-process :id (file-name-base file)))))
+      (detached--db-delete-process :id (file-name-base file)))))
 
 ;;;;; Database
+
+
+(cl-defun detached--db-add-process (&key id origin command type log-type dtach-type directory working-directory name annotation attach start-time end-time status exit-code)
+  "Add a process to the detached database.
+
+ID is the ID of the process.
+ORIGIN is the identifier of the process origin.
+TYPE is the type of the process.
+COMMAND is the command of the process.
+DIRECTORY is where the process .socket and .log resides.
+WORKING-DIRECTORY is the directory where the process runs.
+STATUS is the state of the process."
+  ;; TODO: Update docstring
+  ;; TODO: Split string and make it shorter
+  (sqlite-execute detached--db-connection
+                  "INSERT INTO processes (id, origin, command, type, log_type, dtach_type, directory, working_directory, name, annotation, attach, start_time, end_time, status, exit_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);"
+                  `(,id ,origin ,command ,type ,log-type ,dtach-type ,directory ,working-directory ,name ,annotation ,attach ,start-time ,end-time ,status ,exit-code)))
+
+(cl-defun detached--db-get-process (&key id)
+  "Get the process with ID."
+  (let ((processes (sqlite-execute detached--db-connection
+                                   "SELECT * FROM processes WHERE id = ?;"
+                                   `(,id))))
+    (when (listp processes)
+      (thread-last processes
+                   (seq-map #'detached--db-process-to-plist)
+                   (car)))))
+
+(defun detached--db-get-processes ()
+  "Get all the processes in the detached database."
+  (let ((processes (sqlite-execute detached--db-connection
+                                   "SELECT * FROM processes;")))
+    (when (listp processes)
+      (thread-last processes
+                   (seq-map #'detached--db-process-to-plist)))))
+
+(defun detached--db-delete-process (&key id)
+  "Delete the process with ID."
+  (sqlite-execute detached--db-connection
+                  "DELETE FROM processes WHERE id = ?;"
+                  `(,id)))
+
+(cl-defun detached--db-update-process-value (&key id key value)
+  "Update the value of KEY to VALUE for the process with ID."
+  (sqlite-execute detached--db-connection
+                  (format "UPDATE processes SET %s = ? WHERE id = ?;"
+                          key)
+                  `(,value ,id)))
+
+(defun detached--db-get-process-directories ()
+  "Return a list of all process directories."
+  (let ((processes (detached--db-get-processes)))
+    (thread-last processes
+                 (seq-map (lambda (it) (plist-get it :directory)))
+                 (seq-uniq))))
 
 (defun detached--db-process-to-plist (process)
   "Parse a PROCESS list into a property list."
@@ -1081,7 +1078,7 @@ The default value is 0 if no exit code is found in the log."
   (dired-do-kill-lines nil "")
 
   ;; Alter display of filenames
-  (let ((candidates (detached--process-candidates (detached-db-get-processes))))
+  (let ((candidates (detached--process-candidates (detached--db-get-processes))))
     (goto-char (point-min))
     (let ((text-property nil))
       (while (setq text-property (text-property-search-forward 'dired-filename))

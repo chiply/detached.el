@@ -42,21 +42,21 @@
 
 (defun detached-db-test--add-process (process)
   "Add PROCESS to the database."
-  (detached-db-add-process :id (plist-get process :id)
-                           :origin (plist-get process :origin)
-                           :command (plist-get process :command)
-                           :type (plist-get process :type)
-                           :log-type (plist-get process :log-type)
-                           :dtach-type (plist-get process :dtach-type)
-                           :directory (plist-get process :directory)
-                           :working-directory (plist-get process :working-directory)
-                           :status (plist-get process :status)
-                           :name (plist-get process :name)
-                           :annotation (plist-get process :annotation)
-                           :attach (plist-get process :attach)
-                           :start-time (plist-get process :start-time)
-                           :end-time (plist-get process :end-time)
-                           :exit-code (plist-get process :exit-code)))
+  (detached--db-add-process :id (plist-get process :id)
+                            :origin (plist-get process :origin)
+                            :command (plist-get process :command)
+                            :type (plist-get process :type)
+                            :log-type (plist-get process :log-type)
+                            :dtach-type (plist-get process :dtach-type)
+                            :directory (plist-get process :directory)
+                            :working-directory (plist-get process :working-directory)
+                            :status (plist-get process :status)
+                            :name (plist-get process :name)
+                            :annotation (plist-get process :annotation)
+                            :attach (plist-get process :attach)
+                            :start-time (plist-get process :start-time)
+                            :end-time (plist-get process :end-time)
+                            :exit-code (plist-get process :exit-code)))
 
 ;;;; Tests
 
@@ -67,8 +67,8 @@
   (detached-db-test--with-temp-database
    (should (sqlitep detached--db-connection))))
 
-(ert-deftest detached-db-add-process-test ()
-  "Test `detached-db-add-process'."
+(ert-deftest detached--db-add-process-test ()
+  "Test `detached--db-add-process'."
   (detached-db-test--with-temp-database
    (let ((process1 (detached-db-test--create-process :id "foo_0" :type "command" :command "ls"))
          (process2 (detached-db-test--create-process :id "bar_0" :type "session" :command "bash")))
@@ -76,13 +76,13 @@
      (detached-db-test--add-process process1)
      (detached-db-test--add-process process2)
      ;; Get processes
-     (setq test (detached-db-get-process :id "foo_0"))
+     (setq test (detached--db-get-process :id "foo_0"))
      (setq test2 process1)
-     (should (equal (detached-db-get-process :id "foo_0") process1))
-     (should (equal (detached-db-get-process :id "bar_0") process2)))))
+     (should (equal (detached--db-get-process :id "foo_0") process1))
+     (should (equal (detached--db-get-process :id "bar_0") process2)))))
 
-(ert-deftest detached-db-get-processes-test ()
-  "Test `detached-db-get-processes'."
+(ert-deftest detached--db-get-processes-test ()
+  "Test `detached--db-get-processes'."
   (detached-db-test--with-temp-database
    (let ((process1 (detached-db-test--create-process :id "foo_0" :type "command" :command "ls"))
          (process2 (detached-db-test--create-process :id "bar_0" :type "session" :command "bash")))
@@ -90,10 +90,10 @@
      (detached-db-test--add-process process1)
      (detached-db-test--add-process process2)
      ;; Get processes
-     (should (equal (detached-db-get-processes) `(,process1 ,process2))))))
+     (should (equal (detached--db-get-processes) `(,process1 ,process2))))))
 
-(ert-deftest detached-db-delete-process-test ()
-  "Test `detached-db-delete-process'."
+(ert-deftest detached--db-delete-process-test ()
+  "Test `detached--db-delete-process'."
   (detached-db-test--with-temp-database
    (let ((process1 (detached-db-test--create-process :id "foo_0" :type "command" :command "ls"))
          (process2 (detached-db-test--create-process :id "bar_0" :type "session" :command "bash")))
@@ -101,21 +101,21 @@
      (detached-db-test--add-process process1)
      (detached-db-test--add-process process2)
      ;; Delete process
-     (detached-db-delete-process :id "foo_0")
+     (detached--db-delete-process :id "foo_0")
      ;; Get processes
-     (should (equal (detached-db-get-processes) `(,process2))))))
+     (should (equal (detached--db-get-processes) `(,process2))))))
 
-(ert-deftest detached-db-update-process-value-test ()
-  "Test `detached-db-update-process-value'."
+(ert-deftest detached--db-update-process-value-test ()
+  "Test `detached--db-update-process-value'."
   (detached-db-test--with-temp-database
    (let ((process (detached-db-test--create-process :id "foo_0" :type "command" :command "ls"))
          (updated-process (detached-db-test--create-process :id "foo_0" :type "session" :command "ls")))
      ;; Add proccess
      (detached-db-test--add-process process)
      ;; Update process
-     (detached-db-update-process-value :id "foo_0" :key "type" :value "session")
+     (detached--db-update-process-value :id "foo_0" :key "type" :value "session")
      ;; Get processes
-     (should (equal (detached-db-get-processes) `(,updated-process))))))
+     (should (equal (detached--db-get-processes) `(,updated-process))))))
 
 ;;;;; Other
 
