@@ -509,13 +509,13 @@ Accepts the following ARGS:
   "Return path to socket for PROCESS.
 
 Make the path relative to the process host if RELATIVE-PATH is t."
-  (detached-process--file process :extension ".socket" :relative-path relative-path))
+  (detached--process-file process :extension ".socket" :relative-path relative-path))
 
 (cl-defun detached-process-log (process &key (relative-path nil))
   "Return path to log for PROCESS.
 
 Make the path relative to the process host if RELATIVE-PATH is t."
-  (detached-process--file process :extension ".detached" :relative-path relative-path))
+  (detached--process-file process :extension ".detached" :relative-path relative-path))
 
 (defun detached-process-id (process)
   "Return id for PROCESS."
@@ -658,14 +658,9 @@ STATUS is the state of the process."
   (pcase-let ((`(,_shell ,_shell-flag ,args) input))
     args))
 
-(defun detached--set-process-config (key value)
-  "Set KEY to VALUE in process config."
-  (setq detached--process-config
-        (plist-put detached--process-config key value)))
 
-(defun detached--get-process-config (key)
-  "Get value of KEY in process config."
-  (plist-get detached--process-config key))
+
+
 
 (defun detached-sync-local-directories ()
   "Sync all local `detached' directories."
@@ -746,6 +741,19 @@ STATUS is the state of the process."
          (make-comint-in-buffer (format "detached-terminate-%s" detached-process-id)
                                 buffer "detached" nil nil)))
     (message "No running process to terminate")))
+
+(defun detached-open-process-directory ()
+  "Open the detached process directory.
+If multiple exists in the database the user can select which one to open."
+  (interactive)
+  (when-let ((directories (detached-db-get-process-directories)))
+    (if (= (length directories) 1)
+        (progn
+          (find-file (car directories))
+          (detached-dired-info-mode))
+      (when-let ((directory (completing-read "Select directory: " directories)))
+        (find-file directory)
+        (detached-dired-info-mode)))))
 
 ;;;;; Dired
 
@@ -912,21 +920,6 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
      :process-mode 'attach
      :body (call-interactively #'run-python))))
 
-;;;;; Monitoring
-
-(defun detached-open-process-directory ()
-  "Open the detached process directory.
-If multiple exists in the database the user can select which one to open."
-  (interactive)
-  (when-let ((directories (detached-db-get-process-directories)))
-    (if (= (length directories) 1)
-        (progn
-          (find-file (car directories))
-          (detached-dired-info-mode))
-      (when-let ((directory (completing-read "Select directory: " directories)))
-        (find-file directory)
-        (detached-dired-info-mode)))))
-
 ;;;;; Database
 
 (defun detached-db-sync-directory (directory)
@@ -957,7 +950,16 @@ Update all processes which resides in DIRECTORY."
 
 ;;;;; Process
 
-(cl-defun detached-process--file (process &key extension (relative-path nil))
+(defun detached--set-process-config (key value)
+  "Set KEY to VALUE in process config."
+  (setq detached--process-config
+        (plist-put detached--process-config key value)))
+
+(defun detached--get-process-config (key)
+  "Get value of KEY in process config."
+  (plist-get detached--process-config key))
+
+(cl-defun detached--process-file (process &key extension (relative-path nil))
   "Return path to file with EXTENSION for PROCESS.
 
 Make the path relative to the process host if RELATIVE-PATH is t."
