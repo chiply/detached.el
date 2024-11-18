@@ -108,7 +108,7 @@
   :group 'detached)
 
 (defcustom detached-command-format
-  '(:width 90 :padding 4 :function detached-command-str)
+  '(:width 90 :padding 4 :function detached--command-str)
   "The format for displaying the command."
   :type 'integer
   :group 'detached)
@@ -346,34 +346,6 @@ Accepts the following ARGS:
         (setq detached-attached-process detached-process-id)
         (detached-mode))))
   (apply fn args))
-
-;;;;; Advices
-
-(defun detached-org-babel-sh-id (fn &rest args)
-  "Advice to alter the uuid to use before calling FN with ARGS."
-  (pcase-let* ((`(,session ,_body ,_params ,_stdin ,_cdmline) args))
-    (if-let ((id (and session
-                      (with-current-buffer session
-                        detached-attached-process))))
-        (cl-letf* ((uuid (org-id-uuid))
-                   ((symbol-function #'org-id-uuid)
-                    (lambda () (format "%s:%s"id uuid))))
-          (apply fn args))
-      (apply fn args))))
-
-(defun detached-eshell-parse-arguments (fn &rest args)
-  "Override FN parser and ARGS.
-
-  Replace the output with `detached' generated command."
-  (if detached--process-config
-      (let* ((command (buffer-substring-no-properties
-			           eshell-last-output-end (1- (point))))
-             (process (detached-create-process command))
-             (dtach-command (detached-process-create-cmd process :return-type 'list)))
-        (setq detached-attached-process (detached-process-id process))
-        (detached-mode)
-        dtach-command)
-    (apply fn args)))
 
 ;;;;; Session monitoring
 
@@ -689,9 +661,8 @@ STATUS is the state of the process."
   (if-let* ((detached-process-id (detached-process-id process))
             (default-directory (detached-process-working-directory process))
             ;; TODO: Improve this, it is not very robust
-            (attach-fun
-             (intern (format "detached-%s-attach" (or (intern (plist-get process :attach))
-                                                      (intern (plist-get process :origin)))))))
+            (attach-fun (or (intern (plist-get process :attach))
+                            (intern (format "detached-%s-attach" (intern (plist-get process :origin)))))))
       (funcall attach-fun process)
     (message "No running process to attach to")))
 
@@ -843,7 +814,7 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
      :process-mode 'attach
      :body (comint-send-input))))
 
-(defun detached-shell-detach-process ()
+(defun detached-shell-command-detach ()
   "Detach current process in `shell'."
   (interactive)
   (when-let* ((is-attached detached-attached-process)
@@ -896,29 +867,6 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
       (detached-mode -1)
       (setq detached-attached-process nil)
       (process-send-string process "\C-\\"))))
-
-;;;;; Attach
-
-(defun detached-org-babel-sh-attach ()
-  "Attach to a `detached' org-babel-sh process."
-  (interactive)
-  ;; TODO: Replace with a generated attach function
-  (when-let ((process (detached-select-process))
-             (detached-process-id (detached-process-id process)))
-    (with-detached-process
-     :process-mode 'attach
-     :overrides ((symbol-function #'org-babel-comint-wait-for-output) #'ignore)
-     :body (org-babel-initiate-session))))
-
-(defun detached-run-python-attach ()
-  "Attach to a `detached' python process."
-  (interactive)
-  ;; TODO: Replace with a generated attach function
-  (when-let ((process (detached-select-process))
-             (detached-process-id (detached-process-id process)))
-    (with-detached-process
-     :process-mode 'attach
-     :body (call-interactively #'run-python))))
 
 ;;;;; Database
 
@@ -1151,6 +1099,35 @@ The default value is 0 if no exit code is found in the log."
             (overlay-put overlay 'detached-process-id id)
             (overlay-put overlay 'display (concat name (detached--process-annotation-info name)))))))))
 
+
+;;;;; Advices
+
+(defun detached--org-babel-sh-id (fn &rest args)
+  "Advice to alter the uuid to use before calling FN with ARGS."
+  (pcase-let* ((`(,session ,_body ,_params ,_stdin ,_cdmline) args))
+    (if-let ((id (and session
+                      (with-current-buffer session
+                        detached-attached-process))))
+        (cl-letf* ((uuid (org-id-uuid))
+                   ((symbol-function #'org-id-uuid)
+                    (lambda () (format "%s:%s"id uuid))))
+          (apply fn args))
+      (apply fn args))))
+
+(defun detached--eshell-parse-arguments (fn &rest args)
+  "Override FN parser and ARGS.
+
+  Replace the output with `detached' generated command."
+  (if detached--process-config
+      (let* ((command (buffer-substring-no-properties
+			           eshell-last-output-end (1- (point))))
+             (process (detached-create-process command))
+             (dtach-command (detached-process-create-cmd process :return-type 'list)))
+        (setq detached-attached-process (detached-process-id process))
+        (detached-mode)
+        dtach-command)
+    (apply fn args)))
+
 ;;;;; Completion/Annotation
 
 (defun detached--status-str (process)
@@ -1177,7 +1154,7 @@ The default value is 0 if no exit code is found in the log."
           ((> duration 60) (format "%sm %ss" minutes seconds))
           (t (format "%ss" seconds)))))
 
-(defun detached-command-str (process max-length)
+(defun detached--command-str (process max-length)
   "Return PROCESS's command as a string restrict it to MAX-LENGTH."
   (let ((command (detached-process-identifier process)))
     (if (<= (length command) max-length)
@@ -1349,6 +1326,7 @@ The default value is 0 if no exit code is found in the log."
                               :log-type 'text
                               :process-type 'session
                               :dtach-type 'session
+                              :attach 'detached-org-babel-execute-src-block-attach
                               :annotation (format "ob shell file: %s, session: %s"
                                                   (file-name-base (buffer-file-name))
                                                   (pcase-let* ((`(,_body ,params) adviced-args))
@@ -1370,16 +1348,24 @@ The default value is 0 if no exit code is found in the log."
                                      :overrides ((symbol-function #'read-shell-command)
                                                  (lambda (&rest _args)
                                                    ;; Avoid recording the command when attaching
-                                                   (detached-process-command process)))))
-
+                                                   (detached-process-command process))))
+    (define-detached-attach-function run-python
+                                     :body (call-interactively #'run-python)
+                                     :overrides ((symbol-function #'read-shell-command)
+                                                 (lambda (&rest _args)
+                                                   ;; Avoid asking and recording the command when attaching
+                                                   (detached-process-command process))))
+    (define-detached-attach-function org-babel-execute-src-block
+                                     :body (call-interactively #'org-babel-execute-src-block)
+                                     :overrides ((symbol-function #'org-babel-comint-wait-for-output) #'ignore)))
 
   ;; Integrate with low-level functions that create processes
   (advice-add 'make-process :around #'detached-make-process)
   (advice-add 'start-file-process :around #'detached-start-file-process)
   
   ;; Integrate with other necessary functions
-  (advice-add 'org-babel-sh-evaluate :around #'detached-org-babel-sh-id)
-  (advice-add 'eshell-parse-arguments :around #'detached-eshell-parse-arguments))
+  (advice-add 'org-babel-sh-evaluate :around #'detached--org-babel-sh-id)
+  (advice-add 'eshell-parse-arguments :around #'detached--eshell-parse-arguments))
 
 ;;;; Completion
 
