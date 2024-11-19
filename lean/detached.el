@@ -287,9 +287,6 @@ Accepts the following ARGS:
   The function will either create or attach to a detached process.  The
   advice will alter the command accordingly before calling FN with
   ARGS."
-  ;; TODO: Make sure non-remote command such as dired-rsync is handled
-  ;; correctly, currently it starts correct but the process in the
-  ;; database is incorrect
   (when (and detached--process-config
              (eq (detached--get-process-config :dispatcher) 'make-process)
              (not (string-match "tramp" (plist-get args :name))))
@@ -300,7 +297,7 @@ Accepts the following ARGS:
                   (setq args (plist-put args :command dtach-command)))))
           ((eq 'create (detached--get-process-config :process-mode))
            (let* ((command (funcall (detached--get-process-config :command-transformer) (plist-get args :command)))
-                  (process (detached-create-process command))
+                  (process (detached-create-process command 'local))
                   (dtach-command (detached--process-create-cmd process)))
              (setq detached-process-id (detached-process-id process))
              (setq args (plist-put args :command dtach-command))))
@@ -327,28 +324,33 @@ Accepts the following ARGS:
   (when (and detached--process-config
              (eq (detached--get-process-config :dispatcher) 'start-file-process))
     (pcase-let* ((`(,name ,buffer . ,program-and-args) args))
-      (cond ((eq 'attach (detached--get-process-config :process-mode))
-             (and detached-process-id
-                  (let* ((process (detached--db-get-process :id detached-process-id))
-                         (dtach-command (detached--process-attach-cmd process)))
-                    (setq args `(,name ,buffer ,@dtach-command)))))
-            ((eq 'create (detached--get-process-config :process-mode))
-             (let* ((command (funcall (detached--get-process-config :command-transformer) program-and-args))
-                    (process (detached-create-process command))
-                    (dtach-command (detached--process-create-cmd process)))
-               (setq detached-process-id (detached-process-id process))
-               (setq args `(,name ,buffer ,@dtach-command))))
-            ((eq 'tail (detached--get-process-config :process-mode))
-             (and detached-process-id
-                  (let* ((process (detached--db-get-process :id detached-process-id))
-                         (tail-command (detached--process-tail-cmd process)))
-                    (setq args `(,name ,buffer ,@tail-command)))))
-            ;; TODO: Should not end up here, issue an error?
-            (t nil))
-      (with-current-buffer buffer
-        ;; TODO: Make this a more generic solution
-        (setq detached-attached-process detached-process-id)
-        (detached-mode))))
+      ;; TODO: When monitoring the process-directory using
+      ;; `file-notify-add-watch' it starts a new process, which
+      ;; unintentionally gets detached unless we guard here, is there
+      ;; a more robust solution?
+      (unless (string= name "gio")
+        (cond ((eq 'attach (detached--get-process-config :process-mode))
+               (and detached-process-id
+                    (let* ((process (detached--db-get-process :id detached-process-id))
+                           (dtach-command (detached--process-attach-cmd process)))
+                      (setq args `(,name ,buffer ,@dtach-command)))))
+              ((eq 'create (detached--get-process-config :process-mode))
+               (let* ((command (funcall (detached--get-process-config :command-transformer) program-and-args))
+                      (process (detached-create-process command 'remote))
+                      (dtach-command (detached--process-create-cmd process)))
+                 (setq detached-process-id (detached-process-id process))
+                 (setq args `(,name ,buffer ,@dtach-command))))
+              ((eq 'tail (detached--get-process-config :process-mode))
+               (and detached-process-id
+                    (let* ((process (detached--db-get-process :id detached-process-id))
+                           (tail-command (detached--process-tail-cmd process)))
+                      (setq args `(,name ,buffer ,@tail-command)))))
+              ;; TODO: Should not end up here, issue an error?
+              (t nil))
+        (with-current-buffer buffer
+          ;; TODO: Make this a more generic solution
+          (setq detached-attached-process detached-process-id)
+          (detached-mode)))))
   (apply fn args))
 
 ;;;;; Process
@@ -375,9 +377,11 @@ Accepts the following ARGS:
          (cand (completing-read "Select process: " collection nil t)))
     (detached--decode-process cand)))
 
-(defun detached-create-process (command)
-  "Create a detached process for COMMAND."
-  (let* ((id (detached--create-process-id command)))
+(defun detached-create-process (command &optional host)
+  "Create a detached process for COMMAND on HOST."
+  (let* ((id (detached--create-process-id command))
+         (working-directory (detached--get-process-working-directory host))
+         (process-directory (detached--get-process-directory host)))
     ;; TODO: Replace with detached-with-connection-local-variables
     (with-connection-local-variables
      (detached--db-add-process :id id
@@ -386,10 +390,8 @@ Accepts the following ARGS:
                                :log-type (symbol-name (detached--get-process-config :log-type))
                                :dtach-type (symbol-name (detached--get-process-config :dtach-type))
                                :command command
-                               :directory (if-let ((remote-prefix (file-remote-p default-directory)))
-                                              (concat remote-prefix detached-process-directory)
-                                            detached-process-directory)
-                               :working-directory (abbreviate-file-name default-directory)
+                               :directory (abbreviate-file-name process-directory)
+                               :working-directory (abbreviate-file-name working-directory)
                                :name (detached--get-process-config :name)
                                :annotation (detached--get-process-config :annotation)
                                :attach (symbol-name (detached--get-process-config :attach))
@@ -397,10 +399,9 @@ Accepts the following ARGS:
                                :status "initialized"
                                :exit-code 0)
      ;; Monitor directory where .socket and .log resides
-     (unless (file-exists-p detached-process-directory)
-       ;; TODO: This doesn't take potential remote host into consideration
-       (make-directory detached-process-directory t))
-     (detached-watch-directory detached-process-directory))
+     (unless (file-exists-p process-directory)
+       (make-directory process-directory t))
+     (detached-watch-directory process-directory))
     (let ((process (detached--db-get-process :id id)))
       (detached--create-process-validator process)
       process)))
@@ -862,6 +863,47 @@ Update all processes which resides in DIRECTORY."
 
 ;;;;; Process
 
+(defun detached--get-process-directory (host)
+  "Return process directory for HOST."
+  (cond ((eq host 'local)
+         (if (file-remote-p default-directory)
+             ;; If requested a local directory, but default-directory
+             ;; is on a remote machine fallback to local
+             ;; detached-process-directory
+             detached-process-directory
+           detached-process-directory))
+        ((eq host 'remote)
+         (if-let ((remote-prefix (file-remote-p default-directory)))
+             (with-connection-local-variables
+              (concat remote-prefix detached-process-directory))
+           detached-process-directory))
+        ;; No host specified
+        (t (if-let ((remote-prefix (file-remote-p default-directory)))
+               (with-connection-local-variables
+                (concat remote-prefix detached-process-directory))
+             detached-process-directory))))
+
+(defun detached--get-process-working-directory (host)
+  "Return process working directory for HOST."
+  (cond ((eq host 'local)
+         (if (file-remote-p default-directory)
+             ;; If requested a local directory, but default-directory
+             ;; is on a remote machine fallback to local
+             ;; detached-process-directory
+             detached-process-directory
+           default-directory))
+        ((eq host 'remote)
+         default-directory
+         (if (file-remote-p default-directory)
+             default-directory
+           detached-process-directory))
+        ;; No host specified
+        (t default-directory)))
+
+(let ((default-directory "/ssh:raspberry:/home/pi"))
+  (detached--get-process-directory 'local))
+
+
 (cl-defun detached--process-create-cmd (process &key (return-type 'list))
   "Return command to create a `detached' PROCESS.
 
@@ -976,15 +1018,17 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   "Parse PROCESS log and return its exit code.
 
 The default value is 0 if no exit code is found in the log."
-  (let ((regexp (rx "[COMMAND_EXIT_CODE=\"" (group (one-or-more digit)) "\"]")))
-    (with-temp-buffer
-      (insert-file-contents (detached-process-log process))
-      (goto-char (point-max))
-      (forward-line -1)
-      (beginning-of-line)
-      (if (search-forward-regexp regexp)
-          (string-to-number (match-string 1))
-        0))))
+  (if (string= "text"(detached-process-log-type process))
+      0
+    (let ((regexp (rx "[COMMAND_EXIT_CODE=\"" (group (one-or-more digit)) "\"]")))
+      (with-temp-buffer
+        (insert-file-contents (detached-process-log process))
+        (goto-char (point-max))
+        (forward-line -1)
+        (beginning-of-line)
+        (if (search-forward-regexp regexp)
+            (string-to-number (match-string 1))
+          0)))))
 
 (defun detached--output-hide-script-output (process)
   "Hide script output from PROCESS."
@@ -1040,8 +1084,19 @@ process is missing its deleted from the database."
   (run-with-timer detached-dtach-socket-creation-delay
                   nil
                   (lambda ()
-                    (when-let* ((log-missing-p (not (file-exists-p (detached-process-log process)))))
-                      (detached--db-delete-process :id (detached-process-id process))))))
+                    (if-let* ((log-missing-p (not (file-exists-p (detached-process-log process)))))
+                        (detached--db-delete-process :id (detached-process-id process))
+                      (when-let ((has-socket (file-exists-p (detached-process-socket process)))
+                                 (is-initialized (string= "initialized" (detached-process-status process))))
+                        ;; TODO: We don't expect this to happen
+                        ;; `file-notify-add-watch' should have caught
+                        ;; the .socket creation but for some reason it
+                        ;; doesn't sometimes, needs more
+                        ;; investigation. This mitigates the issue
+                        ;; somewhat.
+                        (detached--db-update-process-value :id (detached-process-id process)
+                                                           :key "status"
+                                                           :value "running"))))))
 
 (defun detached--watch-handler (event)
   "Act on EVENT in a detached process directory."

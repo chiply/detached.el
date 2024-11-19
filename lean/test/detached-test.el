@@ -119,6 +119,25 @@
 
 ;;;;; Other
 
+(ert-deftest detached-get-process-directory-test ()
+  "Test function `detached--get-process-directory'."
+  (let ((default-directory "/tmp")
+        (detached-process-directory "/tmp/test/detached"))
+    (detached--get-process-directory 'local))
+  (let ((default-directory "/ssh:remote:/tmp/test/detached")
+        (detached-process-directory "/tmp/test/detached2"))
+    (should (string= (detached--get-process-directory 'local) "/tmp/test/detached2"))
+    (should (string= (detached--get-process-directory 'remote) "/ssh:remote:/tmp/test/detached2"))))
+
+(ert-deftest detached-get-process-working-directory-test ()
+  "Test function `detached--get-process-working-directory'."
+  (let ((default-directory "/tmp/test"))
+    (should (string= (detached--get-process-working-directory 'local) "/tmp/test")))
+  (let ((default-directory "/ssh:remote:/tmp/test")
+        (detached-process-directory "/tmp/detached"))
+    (should (string= (detached--get-process-working-directory 'remote) "/ssh:remote:/tmp/test"))
+    (should (string= (detached--get-process-working-directory 'local) "/tmp/detached"))))
+
 (ert-deftest detached-process-directory-test ()
   "Test function `detached-process-directory'."
   (let* ((process `(:directory "/tmp/foo")))
