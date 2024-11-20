@@ -148,8 +148,8 @@
 (defvar detached--db-connection nil
   "The connection to the detached database.")
 
-(defvar detached--watched-directories nil
-  "The file notification handle for detached process directories.")
+(defvar detached--monitored-directories nil
+  "The file notification handle for monitored detached process directories.")
 
 (defvar detached--process-config nil
   "The configuration for the detached process.")
@@ -401,7 +401,7 @@ Accepts the following ARGS:
      ;; Monitor directory where .socket and .log resides
      (unless (file-exists-p process-directory)
        (make-directory process-directory t))
-     (detached-watch-directory process-directory))
+     (detached--monitor-directory process-directory))
     (let ((process (detached--db-get-process :id id)))
       (detached--create-process-validator process)
       process)))
@@ -502,40 +502,15 @@ Make the path relative to the process host if RELATIVE-PATH is t."
                     (format "CREATE TABLE processes (%s);"
                             (string-join detached--db-schema ", ")))))
 
-;;;;; Session monitoring
-
-(defun detached-watch-directory (directory)
-  "Watch the DIRECTORY where a detached processes socket is stored."
-  (let ((is-watched (alist-get directory
-                               detached--watched-directories
-                               nil nil #'string=)))
-    (unless is-watched
-      (push
-       `(,directory . ,(file-notify-add-watch directory
-                                              '(change)
-                                              #'detached--watch-handler))
-       detached--watched-directories))))
-
-(defun detached-sync-local-directories ()
-  "Sync all local `detached' directories."
-  (let* ((directories (detached--db-get-process-directories)))
-    (thread-last directories
-                 (seq-remove (lambda (it) (file-remote-p it)))
-                 (seq-do #'detached-db-sync-directory))))
-
-(defun detached-monitor-local-directories ()
-  "Monitor all local `detached' directories."
-  (let* ((directories (detached--db-get-process-directories)))
-    (thread-last directories
-                 (seq-remove (lambda (it) (file-remote-p it)))
-                 (seq-do #'detached-watch-directory))))
-
 ;;;;; Other
 
 (defun detached-setup ()
   "Setup integration of `detached'."
   ;; Initialize the database
   (detached-db-init)
+
+  ;; Monitor process directories
+  (detached--sync-database-with-process-directories)
 
   ;; Hooks
   (add-hook 'shell-command-mode-hook (defun detached-enable-hook ()
@@ -1074,6 +1049,69 @@ The default value is 0 if no exit code is found in the log."
 
 ;;;;; Monitoring
 
+(defun detached--monitor-directory (directory)
+  "Monitor the DIRECTORY where a detached processes socket is stored."
+  (let ((is-monitored (alist-get directory
+                                 detached--monitored-directories
+                                 nil nil #'string=)))
+    (unless is-monitored
+      (push
+       `(,directory . ,(file-notify-add-watch directory
+                                              '(change)
+                                              #'detached--monitor-handler))
+       detached--monitored-directories))))
+
+(defun detached--sync-database-with-process-directories ()
+  "Synchronize the status of the processes in the database with the directories."
+  (let* ((processes (detached--db-get-processes))
+         (process-directories (thread-last processes
+                                           (seq-map #'detached-process-directory)
+                                           (seq-uniq))))
+    (seq-do (lambda (directory)
+              (pcase (detached--directory-status directory)
+                ('exists (and (detached--monitor-directory directory)
+                              (thread-last processes
+                                           (seq-filter (lambda (it)
+                                                         (string= directory (detached-process-directory it))))
+                                           (seq-do #'detached--process-sync-status))))
+                ('missing (thread-last processes
+                                       (seq-filter (lambda (it)
+                                                     (string= directory (detached-process-directory it))))
+                                       (seq-do #'detached--db-delete-process)))
+                ('unreachable (message "`detached' process directory %s unreachable" directory))))
+            process-directories)))
+
+(defun detached--process-sync-status (process)
+  "Synchronize the status of PROCESS."
+  ;; Deduce status
+  (let* ((status
+          (cond ((file-exists-p (detached-process-socket process)) 'running)
+                ((file-exists-p (detached-process-log process)) 'terminated)
+                (t 'deleted))))
+    ;; Take action
+    (cond ((eq 'deleted status) (detached--db-delete-process process))
+          ((eq 'running status) (unless (string= "running" (detached-process-status process))
+                                  (detached--db-update-process-value :id (detached-process-id process)
+                                                                     :key "status"
+                                                                     :value "running")))
+          ((eq 'terminated status) (unless (string= "terminated" (detached-process-status process))
+                                     (let ((end-time
+                                            (time-to-seconds
+                                             (file-attribute-modification-time
+                                              (file-attributes
+                                               (detached-process-log process))))))
+                                       (detached--terminated-process process end-time)))))))
+
+(defun detached--directory-status (directory)
+  "Return the status of the DIRECTORY."
+  (condition-case nil
+      (cl-letf* (((symbol-function 'pop-to-buffer) #'ignore)
+                 ((symbol-function 'message) #'ignore))
+        (if (file-exists-p directory)
+            'exists
+          'missing))
+    (file-error 'unreachable)))
+
 (defun detached--create-process-validator (process)
   "Create a function to validate PROCESS.
 
@@ -1098,7 +1136,22 @@ process is missing its deleted from the database."
                                                            :key "status"
                                                            :value "running"))))))
 
-(defun detached--watch-handler (event)
+(defun detached--terminated-process (process &optional end-time)
+  "PROCESS has been terminated.
+
+Optionally provide the END-TIME to register in the database."
+  ;; Update database
+  (detached--db-update-process-value :id (detached-process-id process)
+                                     :key "status"
+                                     :value "terminated")
+  (detached--db-update-process-value :id (detached-process-id process)
+                                     :key "exit_code"
+                                     :value (detached--parse-exit-code process))
+  (detached--db-update-process-value :id (detached-process-id process)
+                                     :key "end_time"
+                                     :value (or end-time (time-to-seconds))))
+
+(defun detached--monitor-handler (event)
   "Act on EVENT in a detached process directory."
   (pcase-let* ((`(,_ ,action ,file) event))
     ;; Process is terminated
@@ -1106,15 +1159,7 @@ process is missing its deleted from the database."
                (string= "socket" (file-name-extension file)))
       (let ((process (detached--db-get-process :id (file-name-base file))))
         ;; Update database
-        (detached--db-update-process-value :id (detached-process-id process)
-                                           :key "status"
-                                           :value "terminated")
-        (detached--db-update-process-value :id (detached-process-id process)
-                                           :key "exit_code"
-                                           :value (detached--parse-exit-code process))
-        (detached--db-update-process-value :id (detached-process-id process)
-                                           :key "end_time"
-                                           :value (time-to-seconds))
+        (detached--terminated-process process)
         ;; Update buffers
         (thread-last (buffer-list)
                      (seq-filter (lambda (buffer)
@@ -1136,7 +1181,6 @@ process is missing its deleted from the database."
       (detached--db-delete-process :id (file-name-base file)))))
 
 ;;;;; Database
-
 
 (cl-defun detached--db-add-process (&key id origin command type log-type dtach-type directory working-directory name annotation attach start-time end-time status exit-code)
   "Add a process to the detached database.
