@@ -35,6 +35,7 @@
 
 (require 'ansi-color)
 (require 'filenotify)
+(require 'notifications)
 (require 'subr-x)
 
 ;;;; Forward declarations
@@ -116,6 +117,11 @@
 (defcustom detached-dtach-socket-creation-delay 1.0
   "A maximum delay, in seconds, that is reasonable for dtach socket creation."
   :type 'float
+  :group 'detached)
+
+(defcustom detached-notification-function #'detached-process-terminated-notification
+  "Variable to set which function to use to issue a notification."
+  :type 'function
   :group 'detached)
 
 ;;;;; Public
@@ -465,6 +471,11 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   "Return command running in PROCESS."
   (plist-get process :command))
 
+(defun detached-process-host (process)
+  "Return the hostname of PROCESS."
+  (or (file-remote-p (detached-process-directory process) 'host)
+      (system-name)))
+
 (defun detached-process-name (process)
   "Return name running in PROCESS."
   (plist-get process :name))
@@ -503,6 +514,22 @@ Make the path relative to the process host if RELATIVE-PATH is t."
                             (string-join detached--db-schema ", ")))))
 
 ;;;;; Other
+
+(defun detached-process-terminated-notification (process)
+  "Issue a notification when PROCESS is terminated.
+This function uses the `notifications' library."
+  (let ((status (if (= 0 (detached-process-exit-code process))
+                    'success
+                  'failure))
+        (host (detached-process-host process)))
+    (notifications-notify
+     :title (pcase status
+              ('success (format "Detached finished [%s]" host))
+              ('failure (format "Detached failed [%s]" host)))
+     :body (detached-process-identifier process)
+     :urgency (pcase status
+                ('success 'normal)
+                ('failure 'critical)))))
 
 (defun detached-setup ()
   "Setup integration of `detached'."
@@ -1140,6 +1167,7 @@ process is missing its deleted from the database."
   "PROCESS has been terminated.
 
 Optionally provide the END-TIME to register in the database."
+
   ;; Update database
   (detached--db-update-process-value :id (detached-process-id process)
                                      :key "status"
@@ -1149,7 +1177,11 @@ Optionally provide the END-TIME to register in the database."
                                      :value (detached--parse-exit-code process))
   (detached--db-update-process-value :id (detached-process-id process)
                                      :key "end_time"
-                                     :value (or end-time (time-to-seconds))))
+                                     :value (or end-time (time-to-seconds)))
+  (setq process (detached--db-get-process :id (detached-process-id process)))
+
+  ;; Notification
+  (funcall detached-notification-function process))
 
 (defun detached--monitor-handler (event)
   "Act on EVENT in a detached process directory."
