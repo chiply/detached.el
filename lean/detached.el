@@ -460,6 +460,15 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   "Return t if PROCESS is of type session."
   (eq 'session (detached-process-type process)))
 
+(defun detached-process-command-p (process)
+  "Return t if PROCESS is of type command."
+  (eq 'command (detached-process-type process)))
+
+(defun detached-process-current-host-p (process)
+  "Return t if PROCESS belgongs to the curren host."
+  (string= (detached-process-host process)
+           (detached--get-host)))
+
 (defun detached-process-type (process)
   "Return the type of PROCESS."
   (intern (plist-get process :type)))
@@ -778,13 +787,15 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
   (interactive (list
                 (when-let ((processes (thread-last (detached--db-get-processes)
                                                    (seq-filter #'detached-process-running-p)
-                                                   (seq-remove #'detached-process-session-p))))
+                                                   (seq-filter #'detached-process-command-p)
+                                                   (seq-filter #'detached-process-current-host-p))))
                   (detached-select-process processes))))
-  (when-let* ((detached-process-id (detached-process-id process))
-              (comint-input-sender #'detached--shell-input-sender))
-    (with-detached-process
-     :process-mode 'attach
-     :body (comint-send-input))))
+  (if-let* ((detached-process-id (detached-process-id process))
+            (comint-input-sender #'detached--shell-input-sender))
+      (with-detached-process
+       :process-mode 'attach
+       :body (comint-send-input))
+    (message "No active command to attach to on %s" (detached--get-host))))
 
 (defun detached-shell-command-detach ()
   "Detach current process in `shell'."
@@ -1091,6 +1102,11 @@ The default value is 0 if no exit code is found in the log."
 (defun detached--get-filename-process (filename)
   "Return FILENAME's process."
   (detached--db-get-process :id (file-name-base filename)))
+
+(defun detached--get-host ()
+  "Return the name of the host."
+  (or (file-remote-p default-directory 'host)
+      (system-name)))
 
 ;;;;; Shell
 
