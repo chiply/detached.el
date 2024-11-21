@@ -56,8 +56,11 @@
 (declare-function eshell-kill-input "esh-mode")
 (declare-function eshell-add-to-history "em-hist")
 
-(declare-function org-babel-initiate-session "ob-core")
 (declare-function org-babel-comint-wait-for-output "ob-comint")
+(declare-function org-babel-get-src-block-info "ob-core")
+(declare-function org-babel-initiate-session "ob-core")
+(declare-function org-babel-insert-result "ob-core")
+(declare-function org-babel-previous-src-block "ob-core")
 (declare-function org-id-uuid "ob-macs")
 
 (defvar comint-input-sender)
@@ -68,6 +71,8 @@
 
 (defvar eshell-last-output-end)
 (defvar eshell-process-list)
+
+(defvar org-babel-sh-prompt)
 
 ;;;; Variables
 
@@ -861,6 +866,38 @@ Update all processes which resides in DIRECTORY."
                  (seq-remove (lambda (it) (file-exists-p (detached-process-log it))))
                  (seq-do (lambda (it) (detached--db-delete-process :id (plist-get it :id)))))))
 
+;;;;; Other
+
+(defun detached-org-babel-update-results ()
+  "Update `detached' results in the current buffer."
+  (interactive)
+  (require 'ob-shell)
+  (let ((regexp (rx "detached-process:" (group (regexp ".*?")) ":" (regexp ".*"))))
+    (save-excursion
+      (goto-char (point-min))
+      (while (re-search-forward regexp nil t)
+        (when-let* ((process-id (match-string 1))
+                    (process (detached--db-get-process :id process-id))
+                    (identifier (match-string 0)))
+          (let ((begin nil)
+                (end nil)
+                (result nil))
+            (with-temp-buffer
+              (insert-file-contents (detached-process-log process))
+              (goto-char (point-min))
+              ;; Find the start of the identifier
+              (when (re-search-forward (concat "start_" identifier "\n"))
+                (setq begin (match-end 0))
+                ;; Find the end of the identifier
+                (when (re-search-forward (concat "\n.*" "end_" identifier))
+                  ;; Extract the text in between
+                  (setq end (match-beginning 0))
+                  (setq result (string-replace org-babel-sh-prompt "" (buffer-substring begin end))))))
+            (when result
+              (org-babel-previous-src-block)
+              (detached--org-babel-insert-result process
+                                                 result))))))))
+
 ;;;; Support functions
 
 ;;;;; Process
@@ -1341,7 +1378,7 @@ STATUS is the state of the process."
                         detached-attached-process))))
         (cl-letf* ((uuid (org-id-uuid))
                    ((symbol-function #'org-id-uuid)
-                    (lambda () (format "%s:%s"id uuid))))
+                    (lambda () (format "detached-process:%s:%s"id uuid))))
           (apply fn args))
       (apply fn args))))
 
@@ -1474,6 +1511,18 @@ STATUS is the state of the process."
                                     (seq-map #'length)
                                     (seq-max)
                                     (min width)))))
+
+;;;;; Other
+
+(defun detached--org-babel-insert-result (process result)
+  "Insert PROCESS's RESULT in the current buffer."
+  (let* ((info (org-babel-get-src-block-info))
+         (params (nth 2 info))
+         (result-params
+          (cdr (assq :result-params params)))
+         (default-directory (detached-process-working-directory process)))
+	(org-babel-insert-result
+     result result-params info)))
 
 ;;;; Modes
 
