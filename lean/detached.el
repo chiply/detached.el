@@ -1516,13 +1516,15 @@ STATUS is the state of the process."
 
 (defun detached--org-babel-insert-result (process result)
   "Insert PROCESS's RESULT in the current buffer."
-  (let* ((info (org-babel-get-src-block-info))
+  (let* ((inhibit-modification-hooks t)
+         (info (org-babel-get-src-block-info))
          (params (nth 2 info))
          (result-params
           (cdr (assq :result-params params)))
          (default-directory (detached-process-working-directory process)))
 	(org-babel-insert-result
-     result result-params info)))
+     result result-params info)
+    (set-buffer-modified-p nil)))
 
 ;;;; Modes
 
