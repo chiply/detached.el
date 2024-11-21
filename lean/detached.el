@@ -1104,7 +1104,7 @@ The default value is 0 if no exit code is found in the log."
                 ('missing (thread-last processes
                                        (seq-filter (lambda (it)
                                                      (string= directory (detached-process-directory it))))
-                                       (seq-do #'detached--db-delete-process)))
+                                       (seq-do (lambda (it) (detached--db-delete-process :id (plist-get it :id))))))
                 ('unreachable (message "`detached' process directory %s unreachable" directory))))
             process-directories)))
 
@@ -1116,7 +1116,7 @@ The default value is 0 if no exit code is found in the log."
                 ((file-exists-p (detached-process-log process)) 'terminated)
                 (t 'deleted))))
     ;; Take action
-    (cond ((eq 'deleted status) (detached--db-delete-process process))
+    (cond ((eq 'deleted status) (detached--db-delete-process :id (detached-process-id process)))
           ((eq 'running status) (unless (string= "running" (detached-process-status process))
                                   (detached--db-update-process-value :id (detached-process-id process)
                                                                      :key "status"
