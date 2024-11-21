@@ -1169,15 +1169,9 @@ process is missing its deleted from the database."
 Optionally provide the END-TIME to register in the database."
 
   ;; Update database
-  (detached--db-update-process-value :id (detached-process-id process)
-                                     :key "status"
-                                     :value "terminated")
-  (detached--db-update-process-value :id (detached-process-id process)
-                                     :key "exit_code"
-                                     :value (detached--parse-exit-code process))
-  (detached--db-update-process-value :id (detached-process-id process)
-                                     :key "end_time"
-                                     :value (or end-time (time-to-seconds)))
+  (detached--db-terminate-process :id (detached-process-id process)
+                                  :exit-code (detached--parse-exit-code process)
+                                  :end-time (or end-time (time-to-seconds)))
   (setq process (detached--db-get-process :id (detached-process-id process)))
 
   ;; Notification
@@ -1253,6 +1247,12 @@ STATUS is the state of the process."
   (sqlite-execute detached--db-connection
                   "DELETE FROM processes WHERE id = ?;"
                   `(,id)))
+
+(cl-defun detached--db-terminate-process (&key id exit-code end-time)
+  "Update the process with ID's EXIT-CODE and END-TIME."
+  (sqlite-execute detached--db-connection
+                  "UPDATE processes SET status = 'terminated', exit_code = ?, end_time = ? WHERE id = ? AND status != 'terminated';"
+                  `(,exit-code ,end-time ,id)))
 
 (cl-defun detached--db-update-process-value (&key id key value)
   "Update the value of KEY to VALUE for the process with ID."
