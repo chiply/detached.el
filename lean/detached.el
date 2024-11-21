@@ -818,28 +818,30 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
    :body (call-interactively #'eshell-send-input)))
 
 (defun detached-eshell-attach (process)
-  "Attach to a detached PROCESS."
+  "Attach to a detached PROCESS command in `eshell'."
   (interactive (list
                 (when-let ((processes (thread-last (detached--db-get-processes)
                                                    (seq-filter #'detached-process-running-p)
-                                                   (seq-remove #'detached-process-session-p))))
+                                                   (seq-filter #'detached-process-command-p)
+                                                   (seq-filter #'detached-process-current-host-p))))
                   (detached-select-process processes))))
-  (when-let* ((detached-process-id (detached-process-id process))
-              (dtach-command (detached--process-attach-cmd process :return-type 'string)))
-    (cl-letf* (((symbol-function #'eshell-add-to-history) #'ignore))
-      (let ((kill-ring nil))
-        (eshell-kill-input))
-      ;; Hide the input from the user
-      (let ((begin (point))
-            (end))
-        (insert dtach-command)
-        (setq end (point))
-        (put-text-property begin end 'invisible t)
-        (insert "\n"))
-      ;; Enable detached mode
-      (setq detached-attached-process detached-process-id)
-      (detached-mode)
-      (call-interactively #'eshell-send-input))))
+  (if-let* ((detached-process-id (detached-process-id process))
+            (dtach-command (detached--process-attach-cmd process :return-type 'string)))
+      (cl-letf* (((symbol-function #'eshell-add-to-history) #'ignore))
+        (let ((kill-ring nil))
+          (eshell-kill-input))
+        ;; Hide the input from the user
+        (let ((begin (point))
+              (end))
+          (insert dtach-command)
+          (setq end (point))
+          (put-text-property begin end 'invisible t)
+          (insert "\n"))
+        ;; Enable detached mode
+        (setq detached-attached-process detached-process-id)
+        (detached-mode)
+        (call-interactively #'eshell-send-input))
+    (message "No active command to attach to on %s" (detached--get-host))))
 
 (defun detached-eshell-detach ()
   "Detach current `detached' process."
