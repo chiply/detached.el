@@ -987,7 +987,8 @@ Update all processes which resides in DIRECTORY."
           (if (eq 'command (detached-process-dtach-type process))
               (if quote
                   (format " --command \\\"%s\\\"" (detached-process-command process))
-                (format " --command \"%s\"" (detached-process-command process)))
+                ;; TODO: Is there a better way to escape quotation marks?
+                (format " --command \"%s\"" (string-replace "\"" "\\\"" (detached-process-command process))))
             "")))
 
 (defun detached--process-tee-cmd (process &optional quote)
