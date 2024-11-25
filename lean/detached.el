@@ -606,6 +606,7 @@ This function uses the `notifications' library."
                                                  (lambda (&rest _args)
                                                    ;; Avoid recording the command when attaching
                                                    (detached-process-command process))))
+    ;; TODO: How to make it possible to log the prompt as well?
     (define-detached-attach-function run-python
                                      :body (call-interactively #'run-python)
                                      :overrides ((symbol-function #'read-shell-command)
