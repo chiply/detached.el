@@ -134,7 +134,7 @@
 (defvar detached-process-id nil
   "The value is the id of the detached process.")
 
-(defvar-local detached-attached-process nil
+(defvar-local detached-buffer-process nil
   "If non-nil contains the id of the attached process.")
 
 ;;;;; Private
@@ -322,7 +322,7 @@ Accepts the following ARGS:
     (when-let ((buffer (get-buffer (plist-get args :buffer))))
       (with-current-buffer buffer
         ;; TODO: This pattern exists often in the code there should be a solution for it
-        (setq detached-attached-process detached-process-id)
+        (setq detached-buffer-process detached-process-id)
         (detached-mode))))
   (apply fn args))
 
@@ -360,7 +360,7 @@ Accepts the following ARGS:
               (t nil))
         (with-current-buffer buffer
           ;; TODO: Make this a more generic solution
-          (setq detached-attached-process detached-process-id)
+          (setq detached-buffer-process detached-process-id)
           (detached-mode)))))
   (apply fn args))
 
@@ -559,14 +559,14 @@ This function uses the `notifications' library."
                                        ;; TODO: Move out into its own function and re-use it
                                        (when detached-process-id
                                          (detached-mode)
-                                         (setq detached-attached-process detached-process-id))))
+                                         (setq detached-buffer-process detached-process-id))))
 
   (add-hook 'shell-mode-hook (defun detached-enable-hook ()
                                "Function to enable `detached-mode' when run as a hook."
                                ;; TODO: Move out into its own function and re-use it
                                (when detached-process-id
                                  (detached-mode)
-                                 (setq detached-attached-process detached-process-id))))
+                                 (setq detached-buffer-process detached-process-id))))
 
   (eval-when-compile
     ;; Create detached functions
@@ -814,12 +814,12 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
 (defun detached-shell-command-detach ()
   "Detach current process in `shell'."
   (interactive)
-  (when-let* ((is-attached detached-attached-process)
+  (when-let* ((is-attached detached-buffer-process)
               (shell-process (get-buffer-process (current-buffer))))
     (comint-simple-send shell-process "\C-\\")
     ;; Disable detached mode
     (detached-mode -1)
-    (setq detached-attached-process nil)))
+    (setq detached-buffer-process nil)))
 
 ;;;;; Eshell
 
@@ -852,7 +852,7 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
           (put-text-property begin end 'invisible t)
           (insert "\n"))
         ;; Enable detached mode
-        (setq detached-attached-process detached-process-id)
+        (setq detached-buffer-process detached-process-id)
         (detached-mode)
         (call-interactively #'eshell-send-input))
     (message "No active command to attach to on %s" (detached--get-host))))
@@ -860,11 +860,11 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
 (defun detached-eshell-detach ()
   "Detach current `detached' process."
   (interactive)
-  (when detached-attached-process
+  (when detached-buffer-process
     (when-let* ((process (and eshell-process-list (caar eshell-process-list)))
                 (dtach-process-p (string= (process-name process) "dtach")))
       (detached-mode -1)
-      (setq detached-attached-process nil)
+      (setq detached-buffer-process nil)
       (process-send-string process "\C-\\"))))
 
 ;;;;; Database
@@ -1140,16 +1140,16 @@ The default value is 0 if no exit code is found in the log."
             (dtach-command (detached--process-create-cmd process :return-type 'string)))
        (setq detached-process-id (detached-process-id process))
        (setq string dtach-command)))
-   (setq detached-attached-process detached-process-id)
+   (setq detached-buffer-process detached-process-id)
    (detached-mode)
    (comint-simple-send proc string)))
 
 (defun detached--shell-update-working-directory (fn &rest args)
   "Update working directory if in a detached session before calling FN with ARGS."
-  (when (and detached-attached-process
+  (when (and detached-buffer-process
              (detached-process-session-p
-              (detached--db-get-process :id detached-attached-process)))
-    (detached--db-update-process-value :id detached-attached-process
+              (detached--db-get-process :id detached-buffer-process)))
+    (detached--db-update-process-value :id detached-buffer-process
                                        :key "working_directory"
                                        :value (car args)))
   (apply fn args))
@@ -1269,10 +1269,10 @@ Optionally provide the END-TIME to register in the database."
         ;; Update buffers
         (thread-last (buffer-list)
                      (seq-filter (lambda (buffer)
-                                   (with-current-buffer buffer detached-attached-process)))
+                                   (with-current-buffer buffer detached-buffer-process)))
                      (seq-do (lambda (buffer)
                                (with-current-buffer buffer
-                                 (setq detached-attached-process nil)
+                                 (setq detached-buffer-process nil)
                                  (detached-mode -1)))))))
     ;; Process is running
     (when (and (eq action 'created)
@@ -1418,7 +1418,7 @@ STATUS is the state of the process."
   (pcase-let* ((`(,session ,_body ,_params ,_stdin ,_cdmline) args))
     (if-let ((id (and session
                       (with-current-buffer session
-                        detached-attached-process))))
+                        detached-buffer-process))))
         (cl-letf* ((uuid (org-id-uuid))
                    ((symbol-function #'org-id-uuid)
                     (lambda () (format "detached-process:%s:%s"id uuid))))
@@ -1434,7 +1434,7 @@ STATUS is the state of the process."
 			           eshell-last-output-end (1- (point))))
              (process (detached-create-process command))
              (dtach-command (detached--process-create-cmd process :return-type 'list)))
-        (setq detached-attached-process (detached-process-id process))
+        (setq detached-buffer-process (detached-process-id process))
         (detached-mode)
         dtach-command)
     (apply fn args)))
