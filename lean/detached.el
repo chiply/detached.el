@@ -623,7 +623,8 @@ This function uses the `notifications' library."
   
   ;; Integrate with other necessary functions
   (advice-add 'org-babel-sh-evaluate :around #'detached--org-babel-sh-id)
-  (advice-add 'eshell-parse-arguments :around #'detached--eshell-parse-arguments))
+  (advice-add 'eshell-parse-arguments :around #'detached--eshell-parse-arguments)
+  (advice-add 'shell-cd :around #'detached--shell-update-working-directory))
 
 (defun detached-command-transformer (input)
   "Transform INPUT to a command."
@@ -1142,6 +1143,16 @@ The default value is 0 if no exit code is found in the log."
    (setq detached-attached-process detached-process-id)
    (detached-mode)
    (comint-simple-send proc string)))
+
+(defun detached--shell-update-working-directory (fn &rest args)
+  "Update working directory if in a detached session before calling FN with ARGS."
+  (when (and detached-attached-process
+             (detached-process-session-p
+              (detached--db-get-process :id detached-attached-process)))
+    (detached--db-update-process-value :id detached-attached-process
+                                       :key "working_directory"
+                                       :value (car args)))
+  (apply fn args))
 
 ;;;;; Monitoring
 
