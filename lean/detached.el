@@ -774,6 +774,8 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
 
 ;;;;; Shell
 
+;; TODO: Handle history for sessions
+;; TODO: Handle history for commands
 (defun detached-shell ()
   "Launch a detached `shell'."
   (interactive)
