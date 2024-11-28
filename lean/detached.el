@@ -153,7 +153,9 @@
                                 "start_time REAL"
                                 "end_time REAL"
                                 "status TEXT"
-                                "exit_code INTEGER")
+                                "exit_code INTEGER"
+                                "history TEXT"
+                                "number_of_input INTEGER")
   "The schema of the `detached' database.")
 
 (defvar detached--db-connection nil
@@ -411,7 +413,8 @@ Accepts the following ARGS:
                                :attach (symbol-name (detached--get-process-config :attach))
                                :start-time (time-to-seconds)
                                :status "initialized"
-                               :exit-code 0)
+                               :exit-code 0
+                               :number-of-input 0)
      ;; Monitor directory where .socket and .log resides
      (unless (file-exists-p process-directory)
        (make-directory process-directory t))
@@ -1365,7 +1368,7 @@ Optionally provide the END-TIME to register in the database."
 
 ;;;;; Database
 
-(cl-defun detached--db-add-process (&key id origin command type log-type dtach-type directory working-directory name annotation attach start-time end-time status exit-code)
+(cl-defun detached--db-add-process (&key id origin command type log-type dtach-type directory working-directory name annotation attach start-time end-time status exit-code history number-of-input)
   "Add a process to the detached database.
 
 ID is the ID of the process.
@@ -1378,8 +1381,8 @@ STATUS is the state of the process."
   ;; TODO: Update docstring
   ;; TODO: Split string and make it shorter
   (sqlite-execute detached--db-connection
-                  "INSERT INTO processes (id, origin, command, type, log_type, dtach_type, directory, working_directory, name, annotation, attach, start_time, end_time, status, exit_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);"
-                  `(,id ,origin ,command ,type ,log-type ,dtach-type ,directory ,working-directory ,name ,annotation ,attach ,start-time ,end-time ,status ,exit-code)))
+                  "INSERT INTO processes (id, origin, command, type, log_type, dtach_type, directory, working_directory, name, annotation, attach, start_time, end_time, status, exit_code, history, number_of_input) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);"
+                  `(,id ,origin ,command ,type ,log-type ,dtach-type ,directory ,working-directory ,name ,annotation ,attach ,start-time ,end-time ,status ,exit-code ,history ,number-of-input)))
 
 (cl-defun detached--db-get-process (&key id)
   "Get the process with ID."
@@ -1427,7 +1430,7 @@ STATUS is the state of the process."
 
 (defun detached--db-process-to-plist (process)
   "Parse a PROCESS list into a property list."
-  (pcase-let* ((`(,id ,origin ,command ,type ,log-type ,dtach-type ,directory ,working-directory ,name ,annotation ,attach ,start-time ,end-time ,status ,exit-code) process))
+  (pcase-let* ((`(,id ,origin ,command ,type ,log-type ,dtach-type ,directory ,working-directory ,name ,annotation ,attach ,start-time ,end-time ,status ,exit-code ,history ,number-of-input) process))
     `(:id ,id
           :origin ,origin
           :command ,command
@@ -1442,7 +1445,9 @@ STATUS is the state of the process."
           :start-time ,start-time
           :end-time ,end-time
           :status ,status
-          :exit-code ,exit-code)))
+          :exit-code ,exit-code
+          :history ,history
+          :number-of-input ,number-of-input)))
 
 ;;;;; Dired
 
