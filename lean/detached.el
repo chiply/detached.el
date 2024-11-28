@@ -171,6 +171,9 @@
 (defvar detached--process-candidates nil
   "An alist of process candidates.")
 
+(defvar-local detached--buffer-history-count 0
+  "The history count in the current buffer.")
+
 ;;;;; Faces
 
 (defface detached-failure-face
@@ -433,6 +436,12 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 Make the path relative to the process host if RELATIVE-PATH is t."
   (detached--process-file process :extension ".detached" :relative-path relative-path))
 
+(cl-defun detached-process-hist (process &key (relative-path nil))
+  "Return path to hist file for PROCESS.
+
+Make the path relative to the process host if RELATIVE-PATH is t."
+  (detached--process-file process :extension ".hist" :relative-path relative-path))
+
 (defun detached-process-id (process)
   "Return id for PROCESS."
   (plist-get process :id))
@@ -567,6 +576,10 @@ This function uses the `notifications' library."
                                (when detached-process-id
                                  (detached-mode)
                                  (setq detached-buffer-process detached-process-id))))
+  (add-hook 'shell-mode-hook (defun detached-shell-save-history-on-kill ()
+                               "Add hook to save hisotyr when killing `shell' buffer."
+                               ;; TODO: Move this out to its own function
+                               (add-hook 'kill-buffer-hook #'detached--shell-save-history 0 t)))
 
   (eval-when-compile
     ;; Create detached functions
@@ -628,12 +641,19 @@ This function uses the `notifications' library."
   ;; Integrate with other necessary functions
   (advice-add 'org-babel-sh-evaluate :around #'detached--org-babel-sh-id)
   (advice-add 'eshell-parse-arguments :around #'detached--eshell-parse-arguments)
-  (advice-add 'shell-cd :around #'detached--shell-update-working-directory))
+  (advice-add 'shell-cd :around #'detached--shell-update-working-directory)
+  (advice-add 'shell :around #'detached--shell-override-history)
+  (advice-add 'comint-send-input :around #'detached-comint-send-input))
 
 (defun detached-command-transformer (input)
   "Transform INPUT to a command."
   (pcase-let ((`(,_shell ,_shell-flag ,args) input))
     args))
+
+(defun detached-comint-send-input (fn &rest args)
+  "Increase count after calling FN with ARGS."
+  (apply fn args)
+  (setq detached--buffer-history-count (1+ detached--buffer-history-count)))
 
 ;;;; Commands
 
@@ -726,6 +746,8 @@ If multiple exists in the database the user can select which one to open."
 
 ;;;;; Dired
 
+;; TODO: Create a macro to generate detached dired commands
+
 (defun detached-dired-mark-files-command-regexp (regexp &optional marker-char)
   "Mark files which process commands matches REGEXP.
 
@@ -780,18 +802,26 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
 
 ;;;;; Shell
 
-;; TODO: Handle history for sessions
-;; TODO: Handle history for commands
+;; TODO: Create attach command for shell sessions
+
 (defun detached-shell ()
   "Launch a detached `shell'."
   (interactive)
-  (with-detached-process
-   :origin 'shell
-   :process-type 'session
-   :dtach-type 'session
-   :name "detached shell"
-   :command-transformer (lambda (command) (string-join command " "))
-   :body (call-interactively #'shell)))
+  (let* ((default-directory (if current-prefix-arg
+                                (read-directory-name
+		                         "Default directory: " default-directory default-directory
+		                         t nil)
+                              default-directory))
+         (buffer (get-buffer-create (generate-new-buffer-name "*detached shell*"))))
+    (with-detached-process
+     :origin 'shell
+     :process-type 'session
+     :dtach-type 'session
+     :name "detached shell"
+     :command-transformer (lambda (command) (string-join command " "))
+     :body (shell buffer)))
+  ;; TODO: After creating the shell buffer update the `comint-input-ring-file-name' to its own private history file
+  )
 
 (defun detached-shell-command ()
   "Start a detached process in `shell'."
@@ -1158,6 +1188,48 @@ The default value is 0 if no exit code is found in the log."
                                        :key "working_directory"
                                        :value (car args)))
   (apply fn args))
+
+(defun detached--shell-override-history (orig-fun &rest args)
+  "Disable shell history before calling ORIG-FUN with ARGS.
+
+To avoid having the shell history being cluttered with dtach commands
+the `comint-input-ring' is used instead to the record the history."
+  (cl-letf (((getenv "HISTFILE") ""))
+    (apply (if (called-interactively-p 'any)
+               #'funcall-interactively #'funcall)
+           orig-fun
+           args)))
+
+(defun detached--shell-save-history ()
+  "Save history from current shell."
+  (let* ((ring comint-input-ring)
+         ;; TODO: Investigate if index is needed when buffer is full
+         ;; (index (ring-length ring))
+         (count detached--buffer-history-count)
+         (process (detached--db-get-process :id detached-buffer-process))
+         (full-history-file (detached-process-hist process))
+         (partial-history-file comint-input-ring-file-name))
+
+    ;; TODO: Remove writing partial history sessions?
+    ;; Its difficult because writing partial history for sessions
+    ;; would potentially fragment it in the shell history file. But
+    ;; not writing it until the process is terminated will mean that
+    ;; its unclear which history file to write it to. Unless we add
+    ;; such field in the database to know. Other option is not writing
+    ;; the history at all for sessions but that might be a bit
+    ;; unfortunate
+
+    ;; Write complete history detached history file
+    (let ((comint-input-ring-file-name full-history-file))
+      (comint-write-input-ring))
+
+    ;; Write partial history to comint history file
+    (with-temp-buffer
+      (erase-buffer)
+      (while (> count 0)
+        (setq count (1- count))
+        (insert (ring-ref ring count) comint-input-ring-separator))
+      (append-to-file (point-min) (point-max) partial-history-file))))
 
 ;;;;; Monitoring
 
