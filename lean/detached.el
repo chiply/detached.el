@@ -684,28 +684,29 @@ This function uses the `notifications' library."
   (if-let* ((detached-process-id (detached-process-id process))
             (default-directory (detached-process-working-directory process))
             (buffer (get-buffer-create (format "*detached-terminate-%s*" detached-process-id))))
-      (let* ((termination-delay 1.0)
-             (comint-exec-hook
-              `(,(lambda ()
-                   (run-with-timer termination-delay nil
-                                   (lambda ()
-                                     ;; Attach process to shell
-                                     (with-current-buffer buffer
-                                       (detached-shell-command-attach process)
-                                       (run-with-timer termination-delay nil
-                                                       (lambda ()
-                                                         ;; Send interuption
-                                                         (with-current-buffer buffer
-                                                           (let ((kill-buffer-query-functions nil))
-                                                             (if (detached-process-session-p process)
-                                                                 (call-interactively #'comint-send-eof)
-                                                               (call-interactively #'comint-interrupt-subjob))
-                                                             (run-with-timer termination-delay nil
-                                                                             (lambda ()
-                                                                               ;; Kill shell buffer
-                                                                               (with-current-buffer buffer
-                                                                                 (let ((kill-buffer-query-functions nil))
-                                                                                   (kill-buffer))))))))))))))))
+      (cl-letf* (((getenv "HISTFILE") "")
+                 (termination-delay 1.0)
+                 (comint-exec-hook
+                  `(,(lambda ()
+                       (run-with-timer termination-delay nil
+                                       (lambda ()
+                                         ;; Attach process to shell
+                                         (with-current-buffer buffer
+                                           (detached-shell-command-attach process)
+                                           (run-with-timer termination-delay nil
+                                                           (lambda ()
+                                                             ;; Send interuption
+                                                             (with-current-buffer buffer
+                                                               (let ((kill-buffer-query-functions nil))
+                                                                 (if (detached-process-session-p process)
+                                                                     (call-interactively #'comint-send-eof)
+                                                                   (call-interactively #'comint-interrupt-subjob))
+                                                                 (run-with-timer termination-delay nil
+                                                                                 (lambda ()
+                                                                                   ;; Kill shell buffer
+                                                                                   (with-current-buffer buffer
+                                                                                     (let ((kill-buffer-query-functions nil))
+                                                                                       (kill-buffer))))))))))))))))
         ;; Start an interactive shell
         (make-comint-in-buffer (format "detached-terminate-%s" detached-process-id) buffer detached-process-shell nil "-i"))
     (message "No running process to terminate")))
