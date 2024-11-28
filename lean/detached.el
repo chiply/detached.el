@@ -279,13 +279,13 @@ Accepts the following ARGS:
   :body - The body of the attach function."
   (let* ((attach-name (intern (concat "detached-" (symbol-name fn) "-attach")))
          (body (plist-get args :body))
-         (overrides (or (plist-get args :overrides) (quote (ignore t)))))
+         (overrides (or (plist-get args :overrides) (list (quote (ignore t))))))
     `(progn
        (defun ,attach-name (process)
          "Function to attach to PROCESS."
          (cl-letf* ((default-directory (detached-process-working-directory process))
                     (detached-process-id (detached-process-id process))
-                    ,overrides)
+                    ,@overrides)
            (with-detached-process :process-mode 'attach :body ,body))))))
 
 ;;;; Functions
@@ -594,28 +594,32 @@ This function uses the `notifications' library."
                                            (equal "t" (cdr (assq :detached params)))))
 
     ;; Create attach functions
+    (define-detached-attach-function shell
+                                     :body (call-interactively #'detached-shell)
+                                     :overrides (((getenv "HISTFILE") "")
+                                                 (comint-input-ring-file-name (detached-process-hist process))))
     (define-detached-attach-function compile
                                      :body (call-interactively #'compile)
-                                     :overrides ((symbol-function #'compilation-read-command)
-                                                 (lambda (_command)
-                                                   ;; Avoid recording the command when attaching
-                                                   (detached-process-command process))))
+                                     :overrides (((symbol-function #'compilation-read-command)
+                                                  (lambda (_command)
+                                                    ;; Avoid recording the command when attaching
+                                                    (detached-process-command process)))))
     (define-detached-attach-function async-shell-command
                                      :body (call-interactively #'async-shell-command)
-                                     :overrides ((symbol-function #'read-shell-command)
-                                                 (lambda (&rest _args)
-                                                   ;; Avoid recording the command when attaching
-                                                   (detached-process-command process))))
+                                     :overrides (((symbol-function #'read-shell-command)
+                                                  (lambda (&rest _args)
+                                                    ;; Avoid recording the command when attaching
+                                                    (detached-process-command process)))))
     ;; TODO: How to make it possible to log the prompt as well?
     (define-detached-attach-function run-python
                                      :body (call-interactively #'run-python)
-                                     :overrides ((symbol-function #'read-shell-command)
-                                                 (lambda (&rest _args)
-                                                   ;; Avoid asking and recording the command when attaching
-                                                   (detached-process-command process))))
+                                     :overrides (((symbol-function #'read-shell-command)
+                                                  (lambda (&rest _args)
+                                                    ;; Avoid asking and recording the command when attaching
+                                                    (detached-process-command process)))))
     (define-detached-attach-function org-babel-execute-src-block
                                      :body (call-interactively #'org-babel-execute-src-block)
-                                     :overrides ((symbol-function #'org-babel-comint-wait-for-output) #'ignore)))
+                                     :overrides (((symbol-function #'org-babel-comint-wait-for-output) #'ignore))))
 
   ;; Integrate with low-level functions that create processes
   (advice-add 'make-process :around #'detached-make-process)
