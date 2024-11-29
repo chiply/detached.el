@@ -481,6 +481,14 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   (string= (detached-process-host process)
            (detached--get-host)))
 
+(defun detached-process-history (process)
+  "Return the recorded history file of PROCESS."
+  (plist-get process :history))
+
+(defun detached-process-number-of-input (process)
+  "Return number of inputs registered to PROCESS."
+  (plist-get process :number-of-input))
+
 (defun detached-process-type (process)
   "Return the type of PROCESS."
   (intern (plist-get process :type)))
@@ -580,9 +588,21 @@ This function uses the `notifications' library."
                                  (detached-mode)
                                  (setq detached-buffer-process detached-process-id))))
   (add-hook 'shell-mode-hook (defun detached-shell-save-history-on-kill ()
-                               "Add hook to save hisotyr when killing `shell' buffer."
+                               "Add hook to save history when killing `shell' buffer."
                                ;; TODO: Move this out to its own function
-                               (add-hook 'kill-buffer-hook #'detached--shell-save-history 0 t)))
+                               (add-hook 'kill-buffer-hook #'detached--comint-save-history 0 t)))
+
+  (add-hook 'inferior-python-mode-hook (defun detached-enable-hook ()
+                                         "Function to enable `detached-mode' when run as a hook."
+                                         ;; TODO: Move out into its own function and re-use it
+                                         (when detached-process-id
+                                           (detached-mode)
+                                           (setq detached-buffer-process detached-process-id))))
+  (add-hook 'inferior-python-mode-hook (defun detached-python-save-history-on-kill ()
+                                         "Add hook to save history when killing an `inferior-python' buffer."
+                                         ;; TODO: Move this out to its own function
+                                         (add-hook 'kill-buffer-hook #'detached--comint-save-history 0 t)))
+  (add-hook 'shell-mode-hook #'detached--comint-set-history)
 
   (eval-when-compile
     ;; Create detached functions
@@ -590,6 +610,9 @@ This function uses the `notifications' library."
     (define-detached-function compile)
     (define-detached-function recompile
                               :origin 'compile)
+    ;; TODO: How to make it possible to log the prompt as well? It
+    ;; works when run from a normal shell but something with how its
+    ;; being run with run-python causes it to not log the prompt
     (define-detached-function run-python :process-type 'session
                               :command-transformer (lambda (command)
                                                      ;; TODO: Create a function for this behavior
@@ -611,9 +634,12 @@ This function uses the `notifications' library."
 
     ;; Create attach functions
     (define-detached-attach-function shell
-                                     :body (call-interactively #'detached-shell)
+                                     :body (and (call-interactively #'detached-shell)
+                                                ;; HACK: Re-draw the prompt when attaching to a session with a prompt as last output
+                                                ;; TODO: Add log parsing to see if this should be applied
+                                                (comint-send-input nil t) (comint-clear-buffer))
                                      :overrides (((getenv "HISTFILE") "")
-                                                 (comint-input-ring-file-name (detached-process-hist process))))
+                                                 (shell-history-file-name (detached-process-hist process))))
     (define-detached-attach-function compile
                                      :body (call-interactively #'compile)
                                      :overrides (((symbol-function #'compilation-read-command)
@@ -626,9 +652,11 @@ This function uses the `notifications' library."
                                                   (lambda (&rest _args)
                                                     ;; Avoid recording the command when attaching
                                                     (detached-process-command process)))))
-    ;; TODO: How to make it possible to log the prompt as well?
     (define-detached-attach-function run-python
-                                     :body (call-interactively #'run-python)
+                                     :body (when-let ((python-process (call-interactively #'run-python)))
+                                             (with-current-buffer (process-buffer python-process)
+                                               (let ((comint-input-ring-file-name (detached-process-hist process)))
+                                                 (comint-read-input-ring t))))
                                      :overrides (((symbol-function #'read-shell-command)
                                                   (lambda (&rest _args)
                                                     ;; Avoid asking and recording the command when attaching
@@ -640,7 +668,7 @@ This function uses the `notifications' library."
   ;; Integrate with low-level functions that create processes
   (advice-add 'make-process :around #'detached-make-process)
   (advice-add 'start-file-process :around #'detached-start-file-process)
-  
+
   ;; Integrate with other necessary functions
   (advice-add 'org-babel-sh-evaluate :around #'detached--org-babel-sh-id)
   (advice-add 'eshell-parse-arguments :around #'detached--eshell-parse-arguments)
@@ -656,7 +684,14 @@ This function uses the `notifications' library."
 (defun detached-comint-send-input (fn &rest args)
   "Increase count after calling FN with ARGS."
   (apply fn args)
-  (setq detached--buffer-history-count (1+ detached--buffer-history-count)))
+  (setq detached--buffer-history-count (1+ detached--buffer-history-count))
+
+  ;; Update session
+  (when-let* ((process (detached--db-get-process :id detached-buffer-process))
+              (is-session (detached-process-session-p process)))
+    (detached--db-update-process-value :id detached-buffer-process
+                                       :key "number_of_input"
+                                       :value (1+ (detached-process-number-of-input process)))))
 
 ;;;; Commands
 
@@ -1203,36 +1238,60 @@ the `comint-input-ring' is used instead to the record the history."
            orig-fun
            args)))
 
-(defun detached--shell-save-history ()
-  "Save history from current shell."
-  (let* ((ring comint-input-ring)
-         ;; TODO: Investigate if index is needed when buffer is full
-         ;; (index (ring-length ring))
-         (count detached--buffer-history-count)
-         (process (detached--db-get-process :id detached-buffer-process))
-         (full-history-file (detached-process-hist process))
-         (partial-history-file comint-input-ring-file-name))
+;; TODO: Move to correct place in file
+(defun detached--process-comint-write-history (process)
+  "Write PROCESS history to file."
+  (when-let* ((is-session (detached-process-session-p process))
+              (history-is-set (detached-process-history process))
+              (count (detached-process-number-of-input process))
+              (separator comint-input-ring-separator)
+              (has-input (> count 0))
+              (full-history
+               ;; Extract full process history
+               (with-temp-buffer
+                 (insert-file-contents-literally (detached-process-hist process))
+                 (split-string (buffer-string) separator t)))
+              ;; Extract partial process history
+              (partial-history (seq-reverse (seq-take (seq-reverse full-history) count))))
+    ;; Append to history file
+    (with-temp-buffer
+      (insert (string-join partial-history separator))
+      (append-to-file (point-min) (point-max) (detached-process-history process)))
 
-    ;; TODO: Remove writing partial history sessions?
-    ;; Its difficult because writing partial history for sessions
-    ;; would potentially fragment it in the shell history file. But
-    ;; not writing it until the process is terminated will mean that
-    ;; its unclear which history file to write it to. Unless we add
-    ;; such field in the database to know. Other option is not writing
-    ;; the history at all for sessions but that might be a bit
-    ;; unfortunate
+    ;; Remove session history
+    (delete-file (detached-process-hist process))))
+
+(defun detached--comint-save-history ()
+  "Save history from current comint process."
+  (let* ((ring comint-input-ring)
+         (index (ring-length ring))
+         (count detached--buffer-history-count)
+         (partial-history-file comint-input-ring-file-name)
+         (process (and detached-buffer-process (detached--db-get-process :id detached-buffer-process))))
 
     ;; Write complete history detached history file
-    (let ((comint-input-ring-file-name full-history-file))
-      (comint-write-input-ring))
+    (when (and process (detached-process-session-p process))
+      (let ((comint-input-ring-file-name (detached-process-hist process)))
+        (comint-write-input-ring)))
 
     ;; Write partial history to comint history file
-    (with-temp-buffer
-      (erase-buffer)
-      (while (> count 0)
-        (setq count (1- count))
-        (insert (ring-ref ring count) comint-input-ring-separator))
-      (append-to-file (point-min) (point-max) partial-history-file))))
+    (when (and (or (not process) (not (detached-process-session-p process)))
+               comint-input-ring-file-name)
+      (with-temp-buffer
+        (while (> count 0)
+          (setq count (1- count))
+          (insert (ring-ref ring (+ index count)) comint-input-ring-separator))
+        (append-to-file (point-min) (point-max) partial-history-file)))))
+
+;; TODO: Move function
+(defun detached--comint-set-history ()
+  "Set process history if process is a session."
+  (when-let* ((process (detached--db-get-process :id detached-process-id))
+              (is-session (detached-process-session-p process)))
+    ;; TODO: Update this to only set value unless already set
+    (detached--db-update-process-value :id (detached-process-id process)
+                                       :key "history"
+                                       :value comint-input-ring-file-name)))
 
 ;;;;; Monitoring
 
@@ -1333,6 +1392,10 @@ Optionally provide the END-TIME to register in the database."
                                   :exit-code (detached--parse-exit-code process)
                                   :end-time (or end-time (time-to-seconds)))
   (setq process (detached--db-get-process :id (detached-process-id process)))
+
+  ;; Write history
+  ;; TODO: Let's see if there is a need for a more generic solution
+  (detached--process-comint-write-history process)
 
   ;; Notification
   (funcall detached-notification-function process))
