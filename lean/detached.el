@@ -588,6 +588,13 @@ This function uses the `notifications' library."
                                  (detached-mode)
                                  (setq detached-buffer-process detached-process-id))))
 
+  (add-hook 'shell-mode-hook (defun detached-shell-session-no-echo ()
+                               ;; Avoid having echoes of input displayed when in session mode
+                               (when-let* ((process-id detached-process-id)
+                                           (process (detached--db-get-process :id process-id))
+                                           (is-session (detached-process-session-p process)))
+                                 (setq comint-process-echoes t))))
+
   (add-hook 'shell-mode-hook (defun detached-shell-save-history-on-kill ()
                                "Add hook to save history when killing `shell' buffer."
                                ;; TODO: Move this out to its own function
