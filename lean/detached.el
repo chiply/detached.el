@@ -587,6 +587,7 @@ This function uses the `notifications' library."
                                (when detached-process-id
                                  (detached-mode)
                                  (setq detached-buffer-process detached-process-id))))
+
   (add-hook 'shell-mode-hook (defun detached-shell-save-history-on-kill ()
                                "Add hook to save history when killing `shell' buffer."
                                ;; TODO: Move this out to its own function
@@ -598,6 +599,7 @@ This function uses the `notifications' library."
                                          (when detached-process-id
                                            (detached-mode)
                                            (setq detached-buffer-process detached-process-id))))
+
   (add-hook 'inferior-python-mode-hook (defun detached-python-save-history-on-kill ()
                                          "Add hook to save history when killing an `inferior-python' buffer."
                                          ;; TODO: Move this out to its own function
@@ -639,7 +641,7 @@ This function uses the `notifications' library."
                                                 ;; TODO: Add log parsing to see if this should be applied
                                                 (comint-send-input nil t) (comint-clear-buffer))
                                      :overrides (((getenv "HISTFILE") "")
-                                                 (shell-history-file-name (detached-process-hist process))))
+                                                 (shell-history-file-name (detached-process-hist process :relative-path t))))
     (define-detached-attach-function compile
                                      :body (call-interactively #'compile)
                                      :overrides (((symbol-function #'compilation-read-command)
@@ -655,7 +657,7 @@ This function uses the `notifications' library."
     (define-detached-attach-function run-python
                                      :body (when-let ((python-process (call-interactively #'run-python)))
                                              (with-current-buffer (process-buffer python-process)
-                                               (let ((comint-input-ring-file-name (detached-process-hist process)))
+                                               (let ((comint-input-ring-file-name (detached-process-hist process :relative-path t)))
                                                  (comint-read-input-ring t))))
                                      :overrides (((symbol-function #'read-shell-command)
                                                   (lambda (&rest _args)
@@ -743,6 +745,8 @@ This function uses the `notifications' library."
             (default-directory (detached-process-working-directory process))
             (buffer (get-buffer-create (format "*detached-terminate-%s*" detached-process-id))))
       (cl-letf* (((getenv "HISTFILE") "")
+                 (tramp-histfile-override nil)
+                 (comint-input-ring-file-name nil)
                  (termination-delay 1.0)
                  (comint-exec-hook
                   `(,(lambda ()
@@ -750,21 +754,22 @@ This function uses the `notifications' library."
                                        (lambda ()
                                          ;; Attach process to shell
                                          (with-current-buffer buffer
-                                           (detached-shell-command-attach process)
-                                           (run-with-timer termination-delay nil
-                                                           (lambda ()
-                                                             ;; Send interuption
-                                                             (with-current-buffer buffer
-                                                               (let ((kill-buffer-query-functions nil))
-                                                                 (if (detached-process-session-p process)
-                                                                     (call-interactively #'comint-send-eof)
-                                                                   (call-interactively #'comint-interrupt-subjob))
-                                                                 (run-with-timer termination-delay nil
-                                                                                 (lambda ()
-                                                                                   ;; Kill shell buffer
-                                                                                   (with-current-buffer buffer
-                                                                                     (let ((kill-buffer-query-functions nil))
-                                                                                       (kill-buffer))))))))))))))))
+                                           (cl-letf* ((dtach-command (detached--process-attach-cmd process :return-type 'string)))
+                                             (comint-simple-send (get-buffer-process (current-buffer)) dtach-command)
+                                             (run-with-timer termination-delay nil
+                                                             (lambda ()
+                                                               ;; Send interuption
+                                                               (with-current-buffer buffer
+                                                                 (let ((kill-buffer-query-functions nil))
+                                                                   (if (detached-process-session-p process)
+                                                                       (call-interactively #'comint-send-eof)
+                                                                     (call-interactively #'comint-interrupt-subjob))
+                                                                   (run-with-timer termination-delay nil
+                                                                                   (lambda ()
+                                                                                     ;; Kill shell buffer
+                                                                                     (with-current-buffer buffer
+                                                                                       (let ((kill-buffer-query-functions nil))
+                                                                                         (kill-buffer)))))))))))))))))
         ;; Start an interactive shell
         (make-comint-in-buffer (format "detached-terminate-%s" detached-process-id) buffer detached-process-shell nil "-i"))
     (message "No running process to terminate")))
@@ -1243,6 +1248,7 @@ the `comint-input-ring' is used instead to the record the history."
   "Write PROCESS history to file."
   (when-let* ((is-session (detached-process-session-p process))
               (history-is-set (detached-process-history process))
+              (hist-file-exists (file-exists-p (detached-process-hist process)))
               (count (detached-process-number-of-input process))
               (separator comint-input-ring-separator)
               (has-input (> count 0))
@@ -1289,9 +1295,9 @@ the `comint-input-ring' is used instead to the record the history."
   (when-let* ((process (detached--db-get-process :id detached-process-id))
               (is-session (detached-process-session-p process)))
     ;; TODO: Update this to only set value unless already set
-    (detached--db-update-process-value :id (detached-process-id process)
-                                       :key "history"
-                                       :value comint-input-ring-file-name)))
+    (sqlite-execute detached--db-connection
+                    "UPDATE processes SET history = CASE WHEN history IS NULL THEN ? ELSE history END WHERE ID = ?;"
+                    `(,comint-input-ring-file-name ,(detached-process-id process)))))
 
 ;;;;; Monitoring
 
