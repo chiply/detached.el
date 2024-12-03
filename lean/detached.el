@@ -847,7 +847,7 @@ Optionally privide MARKER-CHAR to unmark files instead."
 
 (defun detached-shell-command ()
   "Start a detached process in `shell'."
-  (interactive)
+  (interactive nil shell-mode)
   (with-detached-process
    :origin 'shell
    :body (let ((comint-input-sender #'detached--shell-input-sender))
@@ -860,7 +860,8 @@ Optionally privide MARKER-CHAR to unmark files instead."
                                                    (seq-filter #'detached-process-running-p)
                                                    (seq-filter #'detached-process-command-p)
                                                    (seq-filter #'detached-process-current-host-p))))
-                  (detached-select-process processes))))
+                  (detached-select-process processes)))
+               shell-mode)
   (if-let* ((detached-process-id (detached-process-id process))
             (comint-input-sender #'detached--shell-input-sender))
       (with-detached-process
@@ -870,7 +871,7 @@ Optionally privide MARKER-CHAR to unmark files instead."
 
 (defun detached-shell-command-detach ()
   "Detach current process in `shell'."
-  (interactive)
+  (interactive nil shell-mode)
   (when-let* ((is-attached detached-buffer-process)
               (shell-process (get-buffer-process (current-buffer))))
     (comint-simple-send shell-process "\C-\\")
@@ -882,7 +883,7 @@ Optionally privide MARKER-CHAR to unmark files instead."
 
 (defun detached-eshell-command ()
   "Start a detached process in `eshell'."
-  (interactive)
+  (interactive nil eshell-mode)
   (with-detached-process
    :origin 'eshell
    :dispatcher nil
@@ -895,7 +896,8 @@ Optionally privide MARKER-CHAR to unmark files instead."
                                                    (seq-filter #'detached-process-running-p)
                                                    (seq-filter #'detached-process-command-p)
                                                    (seq-filter #'detached-process-current-host-p))))
-                  (detached-select-process processes))))
+                  (detached-select-process processes)))
+               eshell-mode)
   (if-let* ((detached-process-id (detached-process-id process))
             (dtach-command (detached--process-attach-cmd process :return-type 'string)))
       (cl-letf* (((symbol-function #'eshell-add-to-history) #'ignore))
@@ -916,7 +918,7 @@ Optionally privide MARKER-CHAR to unmark files instead."
 
 (defun detached-eshell-detach ()
   "Detach current `detached' process."
-  (interactive)
+  (interactive nil eshell-mode)
   (when detached-buffer-process
     (when-let* ((process (and eshell-process-list (caar eshell-process-list)))
                 (dtach-process-p (string= (process-name process) "dtach")))
@@ -954,7 +956,7 @@ Update all processes which resides in DIRECTORY."
 
 (defun detached-org-babel-update-results ()
   "Update `detached' results in the current buffer."
-  (interactive)
+  (interactive nil org-mode)
   (require 'ob-shell)
   (let ((regexp (rx "detached-process:" (group (regexp ".*?")) ":" (regexp ".*"))))
     (save-excursion
