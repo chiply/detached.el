@@ -781,8 +781,6 @@ If multiple exists in the database the user can select which one to open."
 
 ;;;;; Dired
 
-;; TODO: Create a macro to generate detached dired commands
-
 (defun detached-dired-mark-files-command-regexp (regexp &optional marker-char)
   "Mark files which process commands matches REGEXP.
 
@@ -790,41 +788,38 @@ Optionally provide a prefix-argument MARKER-CHAR to unmark files instead."
   (interactive
    (list (read-regexp (concat (if current-prefix-arg "Unmark" "Mark")
                               " commands (regexp): "))
-         (if current-prefix-arg ?\s)))
-  (let ((dired-marker-char (or marker-char dired-marker-char)))
-    (dired-mark-if
-     (and (not (looking-at-p dired-re-dot))
-	      (not (eolp))			; empty line
-	      (when-let* ((fn (dired-get-filename t t))
-                      (id (file-name-base fn))
-                      ;; TODO: Now not only commands are displayed but name or annotation. Need to update this function to search through what is being displayed
-                      (process (detached--db-get-process :id id)))
-            (string-match regexp (detached-process-command process))))
-     "matching file")))
+         (if current-prefix-arg ?\s))
+   dired-mode)
+  (detached-dired-mark (lambda (process)
+                         (string-match regexp (detached-process-identifier process)))
+                       marker-char))
 
 (defun detached-dired-mark-files-succesful-process (&optional marker-char)
   "Mark all files which process is succesful.
 
 Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
-  ;; TODO: Dired commands could perhaps be unified
   (interactive
-   (list (if current-prefix-arg ?\s)))
-  (let ((dired-marker-char (or marker-char dired-marker-char)))
-    (dired-mark-if
-     (and (not (looking-at-p dired-re-dot))
-	      (not (eolp))			; empty line
-	      (when-let* ((fn (dired-get-filename t t))
-                      (id (file-name-base fn))
-                      (process (detached--db-get-process :id id)))
-            (= 0 (detached-process-exit-code process))))
-     "matching file")))
+   (list (if current-prefix-arg ?\s))
+   dired-mode)
+  (detached-dired-mark (lambda (process)
+                         (= 0 (detached-process-exit-code process)))
+                       marker-char))
 
 (defun detached-dired-mark-files-failed-process (&optional marker-char)
   "Mark all files which process is failed.
 
 Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
   (interactive
-   (list (if current-prefix-arg ?\s)))
+   (list (if current-prefix-arg ?\s))
+   dired-mode)
+  (detached-dired-mark (lambda (process)
+                         (not (= 0 (detached-process-exit-code process))))
+                       marker-char))
+
+(defun detached-dired-mark (predicate &optional marker-char)
+  "Mark all files where PREDICATE is true.
+
+Optionally privide MARKER-CHAR to unmark files instead."
   (let ((dired-marker-char (or marker-char dired-marker-char)))
     (dired-mark-if
      (and (not (looking-at-p dired-re-dot))
@@ -832,7 +827,7 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
 	      (when-let* ((fn (dired-get-filename t t))
                       (id (file-name-base fn))
                       (process (detached--db-get-process :id id)))
-            (not (= 0 (detached-process-exit-code process)))))
+            (funcall predicate process)))
      "matching file")))
 
 ;;;;; Shell
