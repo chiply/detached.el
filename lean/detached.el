@@ -400,7 +400,6 @@ Accepts the following ARGS:
   (let* ((id (detached--create-process-id command))
          (working-directory (detached--get-process-working-directory host))
          (process-directory (detached--get-process-directory host)))
-    ;; TODO: Replace with detached-with-connection-local-variables
     (with-connection-local-variables
      (detached--db-add-process :id id
                                :origin (symbol-name (detached--get-process-config :origin))
@@ -576,52 +575,16 @@ This function uses the `notifications' library."
   (detached--sync-database-with-process-directories)
 
   ;; Hooks
-  (add-hook 'shell-command-mode-hook (defun detached-enable-hook ()
-                                       "Function to enable `detached-mode' when run as a hook."
-                                       ;; TODO: Move out into its own function and re-use it
-                                       (when detached-process-id
-                                         (detached-mode)
-                                         (setq detached-buffer-process detached-process-id))))
+  (add-hook 'shell-command-mode-hook #'detached--enable-in-buffer)
 
-  (add-hook 'shell-mode-hook (defun detached-enable-hook ()
-                               "Function to enable `detached-mode' when run as a hook."
-                               ;; TODO: Move out into its own function and re-use it
-                               (when detached-process-id
-                                 (detached-mode)
-                                 (setq detached-buffer-process detached-process-id))))
-
-  (add-hook 'shell-mode-hook (defun detached-shell-session-no-echo ()
-                               ;; Avoid having echoes of input displayed when in session mode
-                               (when-let* ((process-id detached-process-id)
-                                           (process (detached--db-get-process :id process-id))
-                                           (is-session (detached-process-session-p process)))
-                                 (setq comint-process-echoes t))))
-
-  (add-hook 'shell-mode-hook (defun detached-shell-save-history-on-kill ()
-                               "Add hook to save history when killing `shell' buffer."
-                               ;; TODO: Move this out to its own function
-                               (add-hook 'kill-buffer-hook #'detached--comint-save-history 0 t)))
-
-  (add-hook 'inferior-python-mode-hook (defun detached-enable-hook ()
-                                         "Function to enable `detached-mode' when run as a hook."
-                                         ;; TODO: Move out into its own function and re-use it
-                                         (when detached-process-id
-                                           (detached-mode)
-                                           (setq detached-buffer-process detached-process-id))))
-
-  (add-hook 'inferior-python-mode-hook (defun detached-python-save-history-on-kill ()
-                                         "Add hook to save history when killing an `inferior-python' buffer."
-                                         ;; TODO: Move this out to its own function
-                                         (add-hook 'kill-buffer-hook #'detached--comint-save-history 0 t)))
+  (add-hook 'shell-mode-hook #'detached--enable-in-buffer)
+  (add-hook 'shell-mode-hook #'detached--comint-no-echo)
+  (add-hook 'shell-mode-hook #'detached--comint-save-history-on-kill)
   (add-hook 'shell-mode-hook #'detached--comint-set-history)
 
-  (add-hook 'inferior-python-mode-hook (defun detached--org-babel-python-setup-session ()
-                                         "Setup session."
-                                         (when-let* ((is-attaching (eq 'attach (detached--get-process-config :process-mode))))
-                                           ;; ob-python is waiting for the first prompt but when attaching
-                                           ;; the prompt could already have been shown so we force it to show
-                                           ;; again
-                                           (comint-send-input nil t))))
+  (add-hook 'inferior-python-mode-hook #'detached--enable-in-buffer)
+  (add-hook 'inferior-python-mode-hook #'detached--comint-save-history-on-kill)
+  (add-hook 'inferior-python-mode-hook #'detached--org-babel-python-trigger-prompt)
 
   (eval-when-compile
     ;; Create detached functions
@@ -874,8 +837,6 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
 
 ;;;;; Shell
 
-;; TODO: Create attach command for shell sessions
-
 (defun detached-shell ()
   "Launch a detached `shell'."
   (interactive)
@@ -891,9 +852,7 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
      :dtach-type 'session
      :name "detached shell"
      :command-transformer (lambda (command) (string-join command " "))
-     :body (shell buffer)))
-  ;; TODO: After creating the shell buffer update the `comint-input-ring-file-name' to its own private history file
-  )
+     :body (shell buffer))))
 
 (defun detached-shell-command ()
   "Start a detached process in `shell'."
@@ -1000,7 +959,7 @@ Update all processes which resides in DIRECTORY."
                  (seq-remove (lambda (it) (file-exists-p (detached-process-log it))))
                  (seq-do (lambda (it) (detached--db-delete-process :id (plist-get it :id)))))))
 
-;;;;; Other
+;;;;; Org
 
 (defun detached-org-babel-update-results ()
   "Update `detached' results in the current buffer."
@@ -1232,47 +1191,19 @@ The default value is 0 if no exit code is found in the log."
   (or (file-remote-p default-directory 'host)
       (system-name)))
 
-;;;;; Shell
+;;;;; Comint
 
-(defun detached--shell-input-sender (proc string)
-  "Create a `detached' process based on STRING and send to PROC."
-  (with-connection-local-variables
-   (if (eq 'attach (detached--get-process-config :process-mode))
-       ;; Attach
-       (let* ((process (detached--db-get-process :id detached-process-id))
-              (dtach-command (detached--process-attach-cmd process :return-type 'string)))
-         (setq string dtach-command))
-     ;; Create
-     (let* ((process (detached-create-process string))
-            (dtach-command (detached--process-create-cmd process :return-type 'string)))
-       (setq detached-process-id (detached-process-id process))
-       (setq string dtach-command)))
-   (setq detached-buffer-process detached-process-id)
-   (detached-mode)
-   (comint-simple-send proc string)))
+(defun detached--comint-no-echo ()
+  "Avoid having echo of input shown in current comint buffer."
+  (when-let* ((process-id detached-process-id)
+              (process (detached--db-get-process :id process-id))
+              (is-session (detached-process-session-p process)))
+    (setq comint-process-echoes t)))
 
-(defun detached--shell-update-working-directory (fn &rest args)
-  "Update working directory if in a detached session before calling FN with ARGS."
-  (when (and detached-buffer-process
-             (detached-process-session-p
-              (detached--db-get-process :id detached-buffer-process)))
-    (detached--db-update-process-value :id detached-buffer-process
-                                       :key "working_directory"
-                                       :value (car args)))
-  (apply fn args))
+(defun detached--comint-save-history-on-kill ()
+  "Add hook to save history when killing current buffer."
+  (add-hook 'kill-buffer-hook #'detached--comint-save-history 0 t))
 
-(defun detached--shell-override-history (orig-fun &rest args)
-  "Disable shell history before calling ORIG-FUN with ARGS.
-
-To avoid having the shell history being cluttered with dtach commands
-the `comint-input-ring' is used instead to the record the history."
-  (cl-letf (((getenv "HISTFILE") ""))
-    (apply (if (called-interactively-p 'any)
-               #'funcall-interactively #'funcall)
-           orig-fun
-           args)))
-
-;; TODO: Move to correct place in file
 (defun detached--process-comint-write-history (process)
   "Write PROCESS history to file."
   (when-let* ((is-session (detached-process-session-p process))
@@ -1318,15 +1249,53 @@ the `comint-input-ring' is used instead to the record the history."
           (insert (ring-ref ring (+ index count)) comint-input-ring-separator))
         (append-to-file (point-min) (point-max) partial-history-file)))))
 
-;; TODO: Move function
 (defun detached--comint-set-history ()
   "Set process history if process is a session."
   (when-let* ((process (detached--db-get-process :id detached-process-id))
               (is-session (detached-process-session-p process)))
-    ;; TODO: Update this to only set value unless already set
     (sqlite-execute detached--db-connection
                     "UPDATE processes SET history = CASE WHEN history IS NULL THEN ? ELSE history END WHERE ID = ?;"
                     `(,comint-input-ring-file-name ,(detached-process-id process)))))
+
+;;;;; Shell
+
+(defun detached--shell-input-sender (proc string)
+  "Create a `detached' process based on STRING and send to PROC."
+  (with-connection-local-variables
+   (if (eq 'attach (detached--get-process-config :process-mode))
+       ;; Attach
+       (let* ((process (detached--db-get-process :id detached-process-id))
+              (dtach-command (detached--process-attach-cmd process :return-type 'string)))
+         (setq string dtach-command))
+     ;; Create
+     (let* ((process (detached-create-process string))
+            (dtach-command (detached--process-create-cmd process :return-type 'string)))
+       (setq detached-process-id (detached-process-id process))
+       (setq string dtach-command)))
+   (setq detached-buffer-process detached-process-id)
+   (detached-mode)
+   (comint-simple-send proc string)))
+
+(defun detached--shell-update-working-directory (fn &rest args)
+  "Update working directory if in a detached session before calling FN with ARGS."
+  (when (and detached-buffer-process
+             (detached-process-session-p
+              (detached--db-get-process :id detached-buffer-process)))
+    (detached--db-update-process-value :id detached-buffer-process
+                                       :key "working_directory"
+                                       :value (car args)))
+  (apply fn args))
+
+(defun detached--shell-override-history (orig-fun &rest args)
+  "Disable shell history before calling ORIG-FUN with ARGS.
+
+To avoid having the shell history being cluttered with dtach commands
+the `comint-input-ring' is used instead to the record the history."
+  (cl-letf (((getenv "HISTFILE") ""))
+    (apply (if (called-interactively-p 'any)
+               #'funcall-interactively #'funcall)
+           orig-fun
+           args)))
 
 ;;;;; Monitoring
 
@@ -1407,7 +1376,7 @@ process is missing its deleted from the database."
                         (detached--db-delete-process :id (detached-process-id process))
                       (when-let ((has-socket (file-exists-p (detached-process-socket process)))
                                  (is-initialized (string= "initialized" (detached-process-status process))))
-                        ;; TODO: We don't expect this to happen
+                        ;; HACK: We don't expect this to happen
                         ;; `file-notify-add-watch' should have caught
                         ;; the .socket creation but for some reason it
                         ;; doesn't sometimes, needs more
@@ -1591,9 +1560,28 @@ STATUS is the state of the process."
             (overlay-put overlay 'display (concat name (detached--process-annotation-info name)))))))))
 
 
-;;;;; Advices
+;;;;; Org
 
-;; TODO: Rename to reflect usage in both shell and python
+(defun detached--org-babel-python-trigger-prompt ()
+  "Trigger redraw of a new prompt."
+  (when-let* ((is-attaching (eq 'attach (detached--get-process-config :process-mode))))
+    ;; ob-python is waiting for the first prompt but when attaching
+    ;; the prompt could already have been shown so we force it to show
+    ;; again
+    (comint-send-input nil t)))
+
+(defun detached--org-babel-insert-result (process result)
+  "Insert PROCESS's RESULT in the current buffer."
+  (let* ((inhibit-modification-hooks t)
+         (info (org-babel-get-src-block-info))
+         (params (nth 2 info))
+         (result-params
+          (cdr (assq :result-params params)))
+         (default-directory (detached-process-working-directory process)))
+	(org-babel-insert-result
+     result result-params info)
+    (set-buffer-modified-p nil)))
+
 (defun detached--org-id-uuid (fn &rest args)
   "Advice to alter the uuid to use before calling FN with ARGS."
   (pcase-let* ((`(,session ,_body ,_params ,_stdin ,_cdmline) args))
@@ -1605,6 +1593,8 @@ STATUS is the state of the process."
                     (lambda () (format "detached-process:%s:%s"id uuid))))
           (apply fn args))
       (apply fn args))))
+
+;;;;; Eshell
 
 (defun detached--eshell-parse-arguments (fn &rest args)
   "Override FN parser and ARGS.
@@ -1738,17 +1728,11 @@ STATUS is the state of the process."
 
 ;;;;; Other
 
-(defun detached--org-babel-insert-result (process result)
-  "Insert PROCESS's RESULT in the current buffer."
-  (let* ((inhibit-modification-hooks t)
-         (info (org-babel-get-src-block-info))
-         (params (nth 2 info))
-         (result-params
-          (cdr (assq :result-params params)))
-         (default-directory (detached-process-working-directory process)))
-	(org-babel-insert-result
-     result result-params info)
-    (set-buffer-modified-p nil)))
+(defun detached--enable-in-buffer ()
+  "Function to conditionally enable `detached-mode' in current buffer."
+  (when detached-process-id
+    (detached-mode)
+    (setq detached-buffer-process detached-process-id)))
 
 ;;;; Modes
 
