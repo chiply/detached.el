@@ -328,9 +328,7 @@ Accepts the following ARGS:
           (t nil))
     (when-let ((buffer (get-buffer (plist-get args :buffer))))
       (with-current-buffer buffer
-        ;; TODO: This pattern exists often in the code there should be a solution for it
-        (setq detached-buffer-process detached-process-id)
-        (detached-mode))))
+        (detached--enable-in-buffer))))
   (apply fn args))
 
 (defun detached-start-file-process (fn &rest args)
@@ -366,9 +364,7 @@ Accepts the following ARGS:
               ;; TODO: Should not end up here, issue an error?
               (t nil))
         (with-current-buffer buffer
-          ;; TODO: Make this a more generic solution
-          (setq detached-buffer-process detached-process-id)
-          (detached-mode)))))
+          (detached--enable-in-buffer)))))
   (apply fn args))
 
 ;;;;; Process
