@@ -263,14 +263,16 @@ Accepts the following ARGS:
   :attach - The attach function of the process (symbol).
   :command-transformer - The command transformer function.
   :condition - The condition to evaluate the body (t or nil).
+  :overrides - The overrides to use in the detached function.
   :body - The body to evaluate."
   (let ((advice-name (intern (concat "detached-" (symbol-name fn))))
         (params (seq-copy args))
+        (overrides (or (plist-get args :overrides) (list (quote (_ignore t)))))
         (origin (or (plist-get :origin args) fn)))
     `(progn
        (defun ,advice-name (adviced-fn &rest adviced-args)
          "Advice for function ADVICED-FN."
-         (progn
+         (cl-letf* (,@overrides)
            (with-detached-process ,@params
                                   :origin (quote ,origin)
                                   :body (apply adviced-fn adviced-args))))
@@ -284,7 +286,7 @@ Accepts the following ARGS:
   :body - The body of the attach function."
   (let* ((attach-name (intern (concat "detached-" (symbol-name fn) "-attach")))
          (body (plist-get args :body))
-         (overrides (or (plist-get args :overrides) (list (quote (ignore t))))))
+         (overrides (or (plist-get args :overrides) (list (quote (_ignore t))))))
     `(progn
        (defun ,attach-name (process)
          "Function to attach to PROCESS."
@@ -613,15 +615,21 @@ This function uses the `notifications' library."
                                          (add-hook 'kill-buffer-hook #'detached--comint-save-history 0 t)))
   (add-hook 'shell-mode-hook #'detached--comint-set-history)
 
+  (add-hook 'inferior-python-mode-hook (defun detached--org-babel-python-setup-session ()
+                                         "Setup session."
+                                         (when-let* ((is-attaching (eq 'attach (detached--get-process-config :process-mode))))
+                                           ;; ob-python is waiting for the first prompt but when attaching
+                                           ;; the prompt could already have been shown so we force it to show
+                                           ;; again
+                                           (comint-send-input nil t))))
+
   (eval-when-compile
     ;; Create detached functions
     (define-detached-function async-shell-command)
     (define-detached-function compile)
     (define-detached-function recompile
                               :origin 'compile)
-    ;; TODO: How to make it possible to log the prompt as well? It
-    ;; works when run from a normal shell but something with how its
-    ;; being run with run-python causes it to not log the prompt
+
     (define-detached-function run-python :process-type 'session
                               :command-transformer (lambda (command)
                                                      ;; TODO: Create a function for this behavior
@@ -631,6 +639,19 @@ This function uses the `notifications' library."
                               :log-type 'text
                               :process-type 'session
                               :dtach-type 'session
+                              :attach 'detached-org-babel-execute-src-block-attach
+                              :annotation (format "ob shell file: %s, session: %s"
+                                                  (file-name-base (buffer-file-name))
+                                                  (pcase-let* ((`(,_body ,params) adviced-args))
+                                                    (cdr (assq :session params))))
+                              :command-transformer (lambda (command)
+                                                     (string-join command " "))
+                              :condition (pcase-let* ((`(,_body ,params) adviced-args))
+                                           (equal "t" (cdr (assq :detached params)))))
+    (define-detached-function org-babel-execute:python
+                              :log-type 'terminal
+                              :process-type 'session
+                              :dtach-type 'command
                               :attach 'detached-org-babel-execute-src-block-attach
                               :annotation (format "ob shell file: %s, session: %s"
                                                   (file-name-base (buffer-file-name))
@@ -679,7 +700,8 @@ This function uses the `notifications' library."
   (advice-add 'start-file-process :around #'detached-start-file-process)
 
   ;; Integrate with other necessary functions
-  (advice-add 'org-babel-sh-evaluate :around #'detached--org-babel-sh-id)
+  (advice-add 'org-babel-sh-evaluate :around #'detached--org-id-uuid)
+  (advice-add 'org-babel-python-async-evaluate-session :around #'detached--org-id-uuid)
   (advice-add 'eshell-parse-arguments :around #'detached--eshell-parse-arguments)
   (advice-add 'shell-cd :around #'detached--shell-update-working-directory)
   (advice-add 'shell :around #'detached--shell-override-history)
@@ -1571,7 +1593,8 @@ STATUS is the state of the process."
 
 ;;;;; Advices
 
-(defun detached--org-babel-sh-id (fn &rest args)
+;; TODO: Rename to reflect usage in both shell and python
+(defun detached--org-id-uuid (fn &rest args)
   "Advice to alter the uuid to use before calling FN with ARGS."
   (pcase-let* ((`(,session ,_body ,_params ,_stdin ,_cdmline) args))
     (if-let ((id (and session
