@@ -980,10 +980,10 @@ Update all processes which resides in DIRECTORY."
               (insert-file-contents (detached-process-log process))
               (goto-char (point-min))
               ;; Find the start of the identifier
-              (when (re-search-forward (concat "start_" identifier "\n"))
+              (when (re-search-forward (concat "start_" identifier "\n") nil t)
                 (setq begin (match-end 0))
                 ;; Find the end of the identifier
-                (when (re-search-forward (concat "\n.*" "end_" identifier))
+                (when (re-search-forward (concat "\n.*" "end_" identifier) nil t)
                   ;; Extract the text in between
                   (setq end (match-beginning 0))
                   (setq result (string-replace org-babel-sh-prompt "" (buffer-substring begin end))))))
