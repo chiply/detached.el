@@ -580,7 +580,6 @@ This function uses the `notifications' library."
 
   (add-hook 'inferior-python-mode-hook #'detached--enable-in-buffer)
   (add-hook 'inferior-python-mode-hook #'detached--comint-save-history-on-kill)
-  (add-hook 'inferior-python-mode-hook #'detached--org-babel-python-trigger-prompt)
 
   (eval-when-compile
     ;; Create detached functions
@@ -608,11 +607,12 @@ This function uses the `notifications' library."
                               :condition (pcase-let* ((`(,_body ,params) adviced-args))
                                            (equal "t" (cdr (assq :detached params)))))
     (define-detached-function org-babel-execute:python
+                              :origin 'ob-python
                               :log-type 'terminal
                               :process-type 'session
                               :dtach-type 'command
-                              :attach 'detached-org-babel-execute-src-block-attach
-                              :annotation (format "ob shell file: %s, session: %s"
+                              :attach 'detached-ob-python-attach
+                              :annotation (format "ob python file: %s, session: %s"
                                                   (file-name-base (buffer-file-name))
                                                   (pcase-let* ((`(,_body ,params) adviced-args))
                                                     (cdr (assq :session params))))
@@ -622,6 +622,14 @@ This function uses the `notifications' library."
                                            (equal "t" (cdr (assq :detached params)))))
 
     ;; Create attach functions
+    (define-detached-attach-function ob-python
+                                     :body (pcase-let* ((info (org-babel-get-src-block-info))
+                                                        (`(,_lang ,_body ,params) info)
+                                                        (python-shell-buffer-name (cdr (assq :session params))))
+                                             (run-python)
+                                             (with-current-buffer (format "*%s*" python-shell-buffer-name)
+                                               (setq-local org-babel-python--initialized t))
+                                             (org-babel-python-initiate-session python-shell-buffer-name)))
     (define-detached-attach-function shell
                                      :body (and (call-interactively #'detached-shell)
                                                 ;; HACK: Re-draw the prompt when attaching to a session with a prompt as last output
@@ -1554,14 +1562,6 @@ STATUS is the state of the process."
 
 
 ;;;;; Org
-
-(defun detached--org-babel-python-trigger-prompt ()
-  "Trigger redraw of a new prompt."
-  (when-let* ((is-attaching (eq 'attach (detached--get-process-config :process-mode))))
-    ;; ob-python is waiting for the first prompt but when attaching
-    ;; the prompt could already have been shown so we force it to show
-    ;; again
-    (comint-send-input nil t)))
 
 (defun detached--org-babel-insert-result (process result)
   "Insert PROCESS's RESULT in the current buffer."
