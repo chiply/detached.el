@@ -793,7 +793,7 @@ Optionally provide a prefix-argument MARKER-CHAR to unmark files instead."
    (list (read-regexp (concat (if current-prefix-arg "Unmark" "Mark")
                               " commands (regexp): "))
          (if current-prefix-arg ?\s))
-   dired-mode)
+   detached-dired-info-mode)
   (detached-dired-mark (lambda (process)
                          (string-match regexp (detached-process-identifier process)))
                        marker-char))
@@ -804,7 +804,7 @@ Optionally provide a prefix-argument MARKER-CHAR to unmark files instead."
 Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
   (interactive
    (list (if current-prefix-arg ?\s))
-   dired-mode)
+   detached-dired-info-mode)
   (detached-dired-mark (lambda (process)
                          (= 0 (detached-process-exit-code process)))
                        marker-char))
@@ -815,7 +815,7 @@ Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
 Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
   (interactive
    (list (if current-prefix-arg ?\s))
-   dired-mode)
+   detached-dired-info-mode)
   (detached-dired-mark (lambda (process)
                          (not (= 0 (detached-process-exit-code process))))
                        marker-char))
