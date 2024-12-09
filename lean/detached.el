@@ -965,7 +965,6 @@ Update all processes which resides in DIRECTORY."
 (defun detached-org-babel-update-results ()
   "Update `detached' results in the current buffer."
   (interactive nil org-mode)
-  (require 'ob-shell)
   (let ((regexp (rx "detached-process:" (group (regexp ".*?")) ":" (regexp ".*"))))
     (save-excursion
       (goto-char (point-min))
@@ -986,11 +985,12 @@ Update all processes which resides in DIRECTORY."
                 (when (re-search-forward (concat "\n.*" "end_" identifier) nil t)
                   ;; Extract the text in between
                   (setq end (match-beginning 0))
-                  (setq result (string-replace org-babel-sh-prompt "" (buffer-substring begin end))))))
+                  (setq result (buffer-substring begin end)))))
             (when result
-              (org-babel-previous-src-block)
-              (detached--org-babel-insert-result process
-                                                 result))))))))
+              (save-excursion
+                (when (re-search-backward org-babel-src-block-regexp)
+                  (detached--org-babel-insert-result process
+                                                     result))))))))))
 
 ;;;; Support functions
 
@@ -1573,7 +1573,9 @@ STATUS is the state of the process."
          (default-directory (detached-process-working-directory process)))
 	(org-babel-insert-result
      result result-params info)
-    (set-buffer-modified-p nil)))
+    ;; TODO: Should this be used or not?
+    ;;(set-buffer-modified-p nil)
+    ))
 
 (defun detached--org-id-uuid (fn &rest args)
   "Advice to alter the uuid to use before calling FN with ARGS."
