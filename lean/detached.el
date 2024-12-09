@@ -597,7 +597,7 @@ This function uses the `notifications' library."
                               :log-type 'text
                               :process-type 'session
                               :dtach-type 'session
-                              :attach 'detached-org-babel-execute-src-block-attach
+                              :attach 'detached-ob-shell-attach
                               :annotation (format "ob shell file: %s, session: %s"
                                                   (file-name-base (buffer-file-name))
                                                   (pcase-let* ((`(,_body ,params) adviced-args))
@@ -658,8 +658,11 @@ This function uses the `notifications' library."
                                                   (lambda (&rest _args)
                                                     ;; Avoid asking and recording the command when attaching
                                                     (detached-process-command process)))))
-    (define-detached-attach-function org-babel-execute-src-block
-                                     :body (call-interactively #'org-babel-execute-src-block)
+    (define-detached-attach-function ob-shell
+                                     :body (pcase-let* ((info (org-babel-get-src-block-info))
+                                                        (`(,_lang ,_body ,params) info)
+                                                        (session (cdr (assq :session params))))
+                                             (org-babel-sh-initiate-session session))
                                      :overrides (((symbol-function #'org-babel-comint-wait-for-output) #'ignore))))
 
   ;; Integrate with low-level functions that create processes
@@ -982,7 +985,7 @@ Update all processes which resides in DIRECTORY."
               (when (re-search-forward (concat "start_" identifier "\n") nil t)
                 (setq begin (match-end 0))
                 ;; Find the end of the identifier
-                (when (re-search-forward (concat "\n.*" "end_" identifier) nil t)
+                (when (re-search-forward (concat ".*" "end_" identifier) nil t)
                   ;; Extract the text in between
                   (setq end (match-beginning 0))
                   (setq result (buffer-substring begin end)))))
