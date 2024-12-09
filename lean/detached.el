@@ -420,6 +420,10 @@ Accepts the following ARGS:
       (detached--create-process-validator process)
       process)))
 
+(defun detached-process-origin (process)
+  "Return the origin of the PROCESS."
+  (intern (plist-get process :origin)))
+
 (defun detached-process-log-type (process)
   "Return type of log used to log PROCESS output."
   (intern (plist-get process :log-type)))
@@ -988,7 +992,14 @@ Update all processes which resides in DIRECTORY."
                 (when (re-search-forward (concat ".*" "end_" identifier) nil t)
                   ;; Extract the text in between
                   (setq end (match-beginning 0))
-                  (setq result (buffer-substring begin end)))))
+                  (setq result (buffer-substring begin end))
+                  ;; TODO: Make this solution more generic
+                  (pcase (detached-process-origin process)
+                    ('org-babel-execute:shell
+                     (progn
+                       (require 'ob-shell)
+                       (setq result (string-replace org-babel-sh-prompt "" result))))
+                    (_ t)))))
             (when result
               (save-excursion
                 (when (re-search-backward org-babel-src-block-regexp)
