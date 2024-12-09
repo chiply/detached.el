@@ -60,7 +60,6 @@
 (declare-function org-babel-get-src-block-info "ob-core")
 (declare-function org-babel-initiate-session "ob-core")
 (declare-function org-babel-insert-result "ob-core")
-(declare-function org-babel-previous-src-block "ob-core")
 (declare-function org-id-uuid "ob-macs")
 
 (defvar comint-input-sender)
@@ -72,6 +71,7 @@
 (defvar eshell-last-output-end)
 (defvar eshell-process-list)
 
+(defvar org-babel-src-block-regexp)
 (defvar org-babel-sh-prompt)
 
 ;;;; Variables
@@ -498,7 +498,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   "Return dtach type for PROCESS."
   (intern (plist-get process :dtach-type)))
 
-(cl-defun detached-process-directory (process)
+(defun detached-process-directory (process)
   "Return PROCESS directory."
   (plist-get process :directory))
 
