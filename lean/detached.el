@@ -369,11 +369,14 @@ Accepts the following ARGS:
 
 ;;;;; Process
 
-(defun detached-select-process (&optional processes)
-  "Select a process from PROCESSES through `completing-read'."
-  (let* ((processes (or processes (detached--db-get-processes)))
+(defun detached-select-process (&optional predicate)
+  "Select a process through `completing-read'.
+
+Optionally provide a PREDICATE to filter the candidates with."
+  (let* ((processes (detached--db-get-processes))
          (sorted-processes (seq-sort-by #'detached-process-start-time #'> processes))
          (candidates (detached--process-candidates sorted-processes))
+         (filtered-candidates (if predicate (seq-filter predicate candidates) candidates))
          (metadata `(metadata
                      (category . detached)
                      (cycle-sort-function . identity)
@@ -387,7 +390,7 @@ Accepts the following ARGS:
          (collection (lambda (string predicate action)
                        (if (eq action 'metadata)
                            metadata
-                         (complete-with-action action candidates string predicate))))
+                         (complete-with-action action filtered-candidates string predicate))))
          (cand (completing-read "Select process: " collection nil t)))
     (detached--decode-process cand)))
 
@@ -705,9 +708,8 @@ This function uses the `notifications' library."
 (defun detached-attach-process (process)
   "Attach to detached PROCESS."
   (interactive (list
-                (when-let ((processes (seq-filter #'detached-process-running-p
-                                                  (detached--db-get-processes))))
-                  (detached-select-process processes))))
+                (detached-select-process (lambda (candidate)
+                                           (detached-process-running-p (cdr candidate))))))
   (if-let* ((detached-process-id (detached-process-id process))
             (default-directory (detached-process-working-directory process))
             ;; TODO: Improve this, it is not very robust
@@ -719,9 +721,8 @@ This function uses the `notifications' library."
 (defun detached-tail-process (process)
   "Tail a detached PROCESS."
   (interactive (list
-                (when-let ((processes (seq-filter #'detached-process-running-p
-                                                  (detached--db-get-processes))))
-                  (detached-select-process processes))))
+                (detached-select-process (lambda (candidate)
+                                           (detached-process-running-p (cdr candidate))))))
   (if-let* ((detached-process-id (detached-process-id process))
             (default-directory (detached-process-working-directory process))
             (buffer (get-buffer-create (format "*detached-%s*" detached-process-id))))
@@ -741,9 +742,8 @@ This function uses the `notifications' library."
 (defun detached-terminate-process (process)
   "Terminate the detached PROCESS."
   (interactive (list
-                (when-let ((processes (seq-filter #'detached-process-running-p
-                                                  (detached--db-get-processes))))
-                  (detached-select-process processes))))
+                (detached-select-process (lambda (candidate)
+                                           (detached-process-running-p (cdr candidate))))))
   (if-let* ((detached-process-id (detached-process-id process))
             (default-directory (detached-process-working-directory process))
             (buffer (get-buffer-create (format "*detached-terminate-%s*" detached-process-id))))
@@ -871,11 +871,11 @@ Optionally privide MARKER-CHAR to unmark files instead."
 (defun detached-shell-command-attach (process)
   "Attach to a detached PROCESS command in `shell'."
   (interactive (list
-                (when-let ((processes (thread-last (detached--db-get-processes)
-                                                   (seq-filter #'detached-process-running-p)
-                                                   (seq-filter #'detached-process-command-p)
-                                                   (seq-filter #'detached-process-current-host-p))))
-                  (detached-select-process processes)))
+                (detached-select-process (lambda (candidate)
+                                           (let ((process (cdr candidate)))
+                                             (and (detached-process-running-p process)
+                                                  (detached-process-command-p process)
+                                                  (detached-process-current-host-p process))))))
                shell-mode)
   (if-let* ((detached-process-id (detached-process-id process))
             (comint-input-sender #'detached--shell-input-sender))
@@ -907,11 +907,11 @@ Optionally privide MARKER-CHAR to unmark files instead."
 (defun detached-eshell-attach (process)
   "Attach to a detached PROCESS command in `eshell'."
   (interactive (list
-                (when-let ((processes (thread-last (detached--db-get-processes)
-                                                   (seq-filter #'detached-process-running-p)
-                                                   (seq-filter #'detached-process-command-p)
-                                                   (seq-filter #'detached-process-current-host-p))))
-                  (detached-select-process processes)))
+                (detached-select-process (lambda (candidate)
+                                           (let ((process (cdr candidate)))
+                                             (and (detached-process-running-p process)
+                                                  (detached-process-command-p process)
+                                                  (detached-process-current-host-p process))))))
                eshell-mode)
   (if-let* ((detached-process-id (detached-process-id process))
             (dtach-command (detached--process-attach-cmd process :return-type 'string)))
@@ -1787,6 +1787,19 @@ STATUS is the state of the process."
     (remove-hook 'dired-after-readin-hook #'detached--dired-info t)
     (detached--dired-remove-overlays)
     (dired-revert)))
+
+;;; WIP
+
+(with-eval-after-load 'embark
+  (defvar-keymap embark-detached-actions
+    :doc "Keymap for actions for detached processes."
+    :parent embark-general-map
+    "a" #'detached-attach-process
+    "d" #'detached-terminate-process
+    "v" #'detached-view-process
+    "t" #'detached-tail-process)
+
+  (add-to-list 'embark-keymap-alist '(detached . embark-detached-actions)))
 
 (provide 'detached)
 
