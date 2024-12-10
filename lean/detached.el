@@ -847,6 +847,7 @@ Optionally privide MARKER-CHAR to unmark files instead."
 
 ;;;;; Shell
 
+;;;###autoload
 (defun detached-shell ()
   "Launch a detached `shell'."
   (interactive)
@@ -855,14 +856,19 @@ Optionally privide MARKER-CHAR to unmark files instead."
 		                         "Default directory: " default-directory default-directory
 		                         t nil)
                               default-directory))
-         (buffer (get-buffer-create (generate-new-buffer-name "*detached shell*"))))
-    (with-detached-process
-     :origin 'shell
-     :process-type 'session
-     :dtach-type 'session
-     :name "detached shell"
-     :command-transformer (lambda (command) (string-join command " "))
-     :body (shell buffer))))
+         (buffer (if current-prefix-arg
+                     (get-buffer-create (generate-new-buffer-name "*detached shell*"))
+                   (get-buffer-create "*detached shell*"))))
+    (with-current-buffer buffer
+      (if (eq major-mode 'shell-mode)
+          (switch-to-buffer buffer)
+        (with-detached-process
+         :origin 'shell
+         :process-type 'session
+         :dtach-type 'session
+         :name "detached shell"
+         :command-transformer (lambda (command) (string-join command " "))
+         :body (shell buffer))))))
 
 (defun detached-shell-command ()
   "Start a detached process in `shell'."
