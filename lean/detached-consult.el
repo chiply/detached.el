@@ -42,7 +42,10 @@
 (defcustom detached-consult-sources
   '(detached-consult--source-process
 	detached-consult--source-running-process
-	detached-consult--source-terminated-process)
+	detached-consult--source-terminated-process
+    detached-consult--source-failed-process
+    detached-consult--source-succeeded-process
+    detached-consult--source-remote-process)
   "Sources used by `detached-consult-process'.
 
 See `consult-multi' for a description of the source values."
@@ -77,7 +80,7 @@ See `consult-multi' for a description of the source values."
                        (thread-last (detached--process-candidates
                                      (seq-sort-by #'detached-process-start-time #'> (detached--db-get-processes)))
                                     (seq-filter (lambda (it) (detached-process-running-p (cdr it))))))))
-  "Active `detached' processs as a source for `consult'.")
+  "Running `detached' processs as a source for `consult'.")
 
 (defvar detached-consult--source-terminated-process
   `(:narrow (?t . "Terminated")
@@ -91,7 +94,49 @@ See `consult-multi' for a description of the source values."
                        (thread-last (detached--process-candidates
                                      (seq-sort-by #'detached-process-start-time #'> (detached--db-get-processes)))
                                     (seq-remove (lambda (it) (detached-process-running-p (cdr it))))))))
-  "Inactive `detached' processs as a source for `consult'.")
+  "Terminated `detached' processs as a source for `consult'.")
+
+(defvar detached-consult--source-failed-process
+  `(:narrow (?f . "Failed")
+            :hidden t
+            :category detached
+            :annotate detached--process-annotation-info
+            :action (lambda (x) (detached-view-process (detached--decode-process x)))
+            :items
+            ,(lambda ()
+               (mapcar #'car
+                       (thread-last (detached--process-candidates
+                                     (seq-sort-by #'detached-process-start-time #'> (detached--db-get-processes)))
+                                    (seq-filter (lambda (it) (detached-process-failed-p (cdr it))))))))
+  "Failed `detached' processs as a source for `consult'.")
+
+(defvar detached-consult--source-succeeded-process
+  `(:narrow (?s . "Succeeded")
+            :hidden t
+            :category detached
+            :annotate detached--process-annotation-info
+            :action (lambda (x) (detached-view-process (detached--decode-process x)))
+            :items
+            ,(lambda ()
+               (mapcar #'car
+                       (thread-last (detached--process-candidates
+                                     (seq-sort-by #'detached-process-start-time #'> (detached--db-get-processes)))
+                                    (seq-filter (lambda (it) (detached-process-succeeded-p (cdr it))))))))
+  "Succeeded `detached' processs as a source for `consult'.")
+
+(defvar detached-consult--source-remote-process
+  `(:narrow (?e . "External Host")
+            :hidden t
+            :category detached
+            :annotate detached--process-annotation-info
+            :action (lambda (x) (detached-view-process (detached--decode-process x)))
+            :items
+            ,(lambda ()
+               (mapcar #'car
+                       (thread-last (detached--process-candidates
+                                     (seq-sort-by #'detached-process-start-time #'> (detached--db-get-processes)))
+                                    (seq-filter (lambda (it) (detached-process-remote-p (cdr it))))))))
+  "Remote host `detached' sessions as a source for `consult'.")
 
 ;;;; Commands
 
