@@ -1792,19 +1792,6 @@ STATUS is the state of the process."
     (detached--dired-remove-overlays)
     (dired-revert)))
 
-;;; WIP
-
-(with-eval-after-load 'embark
-  (defvar-keymap embark-detached-actions
-    :doc "Keymap for actions for detached processes."
-    :parent embark-general-map
-    "a" #'detached-attach-process
-    "d" #'detached-terminate-process
-    "v" #'detached-view-process
-    "t" #'detached-tail-process)
-
-  (add-to-list 'embark-keymap-alist '(detached . embark-detached-actions)))
-
 (provide 'detached)
 
 ;;; detached.el ends here
