@@ -106,6 +106,7 @@
 (defcustom detached-annotation-format
   ;; TODO: Add more annotations
   '((:width 3 :padding 2 :function detached--status-str :face detached-failure-face)
+    (:width 40 :padding 4 :function detached-process-annotation :face detached-annotation-face)
     (:width 40 :padding 4 :function detached-process-working-directory :face detached-working-dir-face)
     (:width 10 :padding 4 :function detached--duration-str :face detached-duration-face)
     (:width 12 :padding 4 :function detached--creation-str :face detached-creation-face))
@@ -114,7 +115,7 @@
   :group 'detached)
 
 (defcustom detached-command-format
-  '(:width 90 :padding 4 :function detached--command-str)
+  '(:width 70 :padding 4 :function detached--command-str)
   "The format for displaying the command."
   :type 'integer
   :group 'detached)
@@ -181,6 +182,10 @@
 (defface detached-failure-face
   '((t :inherit error))
   "Face used to highlight failure in `detached'.")
+
+(defface detached-annotation-face
+  '((t :inherit font-lock-comment-face))
+  "Face used to highlight annotation in `detached'.")
 
 (defface detached-duration-face
   '((t :inherit font-lock-builtin-face))
@@ -455,8 +460,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 
 (defun detached-process-identifier (process)
   "Return identifier for PROCESS."
-  (or (detached-process-annotation process)
-      (detached-process-name process)
+  (or (detached-process-name process)
       (detached-process-command process)))
 
 (defun detached-process-exit-code (process)
@@ -528,7 +532,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 
 (defun detached-process-annotation (process)
   "Return annotation running in PROCESS."
-  (plist-get process :annotation))
+  (or (plist-get process :annotation) ""))
 
 (defun detached-process-status (process)
   "Return the status of PROCESS."
@@ -590,6 +594,7 @@ This function uses the `notifications' library."
 
   (add-hook 'shell-mode-hook #'detached--enable-in-buffer)
   (add-hook 'shell-mode-hook #'detached--comint-no-echo)
+  (add-hook 'shell-mode-hook #'detached-process--comint-redraw-prompt)
   (add-hook 'shell-mode-hook #'detached--comint-save-history-on-kill)
   (add-hook 'shell-mode-hook #'detached--comint-set-history)
 
@@ -609,14 +614,14 @@ This function uses the `notifications' library."
                                                      (string-join command " "))
                               :name "python repl")
     (define-detached-function org-babel-execute:shell
+                              :origin 'ob-shell
                               :log-type 'text
                               :process-type 'session
                               :dtach-type 'session
-                              :attach 'detached-ob-shell-attach
-                              :annotation (format "ob shell file: %s, session: %s"
-                                                  (file-name-base (buffer-file-name))
-                                                  (pcase-let* ((`(,_body ,params) adviced-args))
-                                                    (cdr (assq :session params))))
+                              :name (format "ob shell file: %s, session: %s"
+                                            (file-name-base (buffer-file-name))
+                                            (pcase-let* ((`(,_body ,params) adviced-args))
+                                              (cdr (assq :session params))))
                               :command-transformer (lambda (command)
                                                      (string-join command " "))
                               :condition (pcase-let* ((`(,_body ,params) adviced-args))
@@ -626,11 +631,10 @@ This function uses the `notifications' library."
                               :log-type 'terminal
                               :process-type 'session
                               :dtach-type 'command
-                              :attach 'detached-ob-python-attach
-                              :annotation (format "ob python file: %s, session: %s"
-                                                  (file-name-base (buffer-file-name))
-                                                  (pcase-let* ((`(,_body ,params) adviced-args))
-                                                    (cdr (assq :session params))))
+                              :name (format "ob python file: %s, session: %s"
+                                            (file-name-base (buffer-file-name))
+                                            (pcase-let* ((`(,_body ,params) adviced-args))
+                                              (cdr (assq :session params))))
                               :command-transformer (lambda (command)
                                                      (string-join command " "))
                               :condition (pcase-let* ((`(,_body ,params) adviced-args))
@@ -646,10 +650,16 @@ This function uses the `notifications' library."
                                                (setq-local org-babel-python--initialized t))
                                              (org-babel-python-initiate-session python-shell-buffer-name)))
     (define-detached-attach-function shell
-                                     :body (and (call-interactively #'detached-shell)
-                                                ;; HACK: Re-draw the prompt when attaching to a session with a prompt as last output
-                                                ;; TODO: Add log parsing to see if this should be applied
-                                                (comint-send-input nil t) (comint-clear-buffer))
+                                     :body
+                                     (let ((buffer
+                                            (or (thread-last (buffer-list)
+                                                             (seq-filter (lambda (buffer)
+                                                                           (string-match-p "^\\*detached shell.*" (buffer-name buffer))))
+                                                             (seq-find (lambda (buffer)
+                                                                         (with-current-buffer buffer
+                                                                           (string= detached-buffer-process (detached-process-id process))))))
+                                                (get-buffer-create (generate-new-buffer-name "*detached shell*")))))
+                                       (detached-shell buffer))
                                      :overrides (((getenv "HISTFILE") "")
                                                  (shell-history-file-name (detached-process-hist process :relative-path t))))
     (define-detached-attach-function compile
@@ -858,17 +868,19 @@ Optionally privide MARKER-CHAR to unmark files instead."
 ;;;;; Shell
 
 ;;;###autoload
-(defun detached-shell ()
-  "Launch a detached `shell'."
+(defun detached-shell (&optional buffer)
+  "Launch a detached `shell'.
+
+Optionally use provided BUFFER."
   (interactive)
   (let* ((default-directory (if current-prefix-arg
                                 (read-directory-name
 		                         "Default directory: " default-directory default-directory
 		                         t nil)
                               default-directory))
-         (buffer (if current-prefix-arg
-                     (get-buffer-create (generate-new-buffer-name "*detached shell*"))
-                   (get-buffer-create "*detached shell*"))))
+         (buffer (or buffer (if current-prefix-arg
+                                (get-buffer-create (generate-new-buffer-name "*detached shell*"))
+                              (get-buffer-create "*detached shell*")))))
     (with-current-buffer buffer
       (if (eq major-mode 'shell-mode)
           (switch-to-buffer buffer)
@@ -1227,6 +1239,24 @@ The default value is 0 if no exit code is found in the log."
       (system-name)))
 
 ;;;;; Comint
+
+(defun detached-process--comint-redraw-prompt ()
+  "Redraw the prompt if that is the last thing shown in process output."
+  (when-let* ((regexp comint-prompt-regexp)
+              (process-id detached-process-id)
+              (process (detached--db-get-process :id process-id))
+              (is-attaching (eq 'attach (plist-get detached--process-config :process-mode)))
+              (is-session (detached-process-session-p process))
+              (buffer (current-buffer)))
+    (with-temp-buffer
+      (insert-file-contents-literally (detached-process-log process))
+      (goto-char (point-max))
+      (when (string-match regexp (car (last (split-string (thing-at-point 'line) "\n"))))
+        (with-current-buffer buffer
+          (comint-send-input nil t)
+          ;; Sleep to make sure the commands are executed in serial
+          (sleep-for 0.1)
+          (comint-clear-buffer))))))
 
 (defun detached--comint-no-echo ()
   "Avoid having echo of input shown in current comint buffer."
