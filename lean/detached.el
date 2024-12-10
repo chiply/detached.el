@@ -485,6 +485,14 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   (string= (detached-process-host process)
            (detached--get-host)))
 
+(defun detached-process-failed-p (process)
+  "Return t if PROCESS failed."
+  (not (= 0 (detached-process-exit-code process))))
+
+(defun detached-process-succeeded-p (process)
+  "Return t if PROCESS Succeeded."
+  (= 0 (detached-process-exit-code process)))
+
 (defun detached-process-history (process)
   "Return the recorded history file of PROCESS."
   (plist-get process :history))
@@ -793,7 +801,7 @@ If multiple exists in the database the user can select which one to open."
 ;;;;; Dired
 
 (defun detached-dired-mark-files-command-regexp (regexp &optional marker-char)
-  "Mark files which process commands matches REGEXP.
+  "Mark files where process commands matches REGEXP.
 
 Optionally provide a prefix-argument MARKER-CHAR to unmark files instead."
   (interactive
@@ -805,27 +813,23 @@ Optionally provide a prefix-argument MARKER-CHAR to unmark files instead."
                          (string-match regexp (detached-process-identifier process)))
                        marker-char))
 
-(defun detached-dired-mark-files-succesful-process (&optional marker-char)
-  "Mark all files which process is succesful.
+(defun detached-dired-mark-files-succeeded-process (&optional marker-char)
+  "Mark all files with succeeded processes.
 
 Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
   (interactive
    (list (if current-prefix-arg ?\s))
    detached-dired-info-mode)
-  (detached-dired-mark (lambda (process)
-                         (= 0 (detached-process-exit-code process)))
-                       marker-char))
+  (detached-dired-mark #'detached-process-succeeded-p marker-char))
 
 (defun detached-dired-mark-files-failed-process (&optional marker-char)
-  "Mark all files which process is failed.
+  "Mark all files with failed processes.
 
 Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
   (interactive
    (list (if current-prefix-arg ?\s))
    detached-dired-info-mode)
-  (detached-dired-mark (lambda (process)
-                         (not (= 0 (detached-process-exit-code process))))
-                       marker-char))
+  (detached-dired-mark #'detached-process-failed-p marker-char))
 
 (defun detached-dired-mark (predicate &optional marker-char)
   "Mark all files where PREDICATE is true.
