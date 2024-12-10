@@ -104,7 +104,6 @@
   :group 'detached)
 
 (defcustom detached-annotation-format
-  ;; TODO: Add more annotations
   '((:width 3 :padding 2 :function detached--status-str :face detached-failure-face)
     (:width 40 :padding 4 :function detached-process-annotation :face detached-annotation-face)
     (:width 40 :padding 4 :function detached-process-working-directory :face detached-working-dir-face)
@@ -1150,6 +1149,7 @@ Update all processes which resides in DIRECTORY."
   (let* ((log (detached-process-log process
                                     :relative-path t)))
     ;; TODO: Make the number customizable
+    ;; Alternatively use shell and execute cat && tail?
     `(,detached-tail-program "-F" "-n" "50" ,log)))
 
 (defun detached--set-process-config (key value)
@@ -1637,7 +1637,7 @@ STATUS is the state of the process."
          (default-directory (detached-process-working-directory process)))
 	(org-babel-insert-result
      result result-params info)
-    ;; TODO: Should this be used or not?
+    ;; TODO: Should updating the results be done silently or not?
     ;;(set-buffer-modified-p nil)
     ))
 
