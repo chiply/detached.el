@@ -798,6 +798,16 @@ If multiple exists in the database the user can select which one to open."
         (find-file directory)
         (detached-dired-info-mode)))))
 
+(defun detached-annotate-process (process)
+  "Annotate PROCESS."
+  (interactive (list
+                (detached-select-process)))
+  (when-let* ((annotation (read-string "Annotation: " )))
+    ;; If empty string send nil to database
+    (detached--db-update-process-value :id (detached-process-id process)
+                                       :key "annotation"
+                                       :value (unless (string-empty-p annotation) annotation))))
+
 ;;;;; Dired
 
 (defun detached-dired-mark-files-command-regexp (regexp &optional marker-char)
