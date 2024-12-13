@@ -597,7 +597,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   "Return the working directory of PROCESS."
   (plist-get process :working-directory))
 
-;;;;; Database
+;;;;; Other
 
 (defun detached-db-init ()
   "Initialize the detached database."
@@ -607,8 +607,6 @@ Make the path relative to the process host if RELATIVE-PATH is t."
     (sqlite-execute detached--db-connection
                     (format "CREATE TABLE processes (%s);"
                             (string-join detached--db-schema ", ")))))
-
-;;;;; Other
 
 (defun detached-process-terminated-notification (process)
   "Issue a notification when PROCESS is terminated.
@@ -639,7 +637,7 @@ This function uses the `notifications' library."
 
   (add-hook 'shell-mode-hook #'detached--enable-in-buffer)
   (add-hook 'shell-mode-hook #'detached--comint-no-echo)
-  (add-hook 'shell-mode-hook #'detached-process--comint-redraw-prompt)
+  (add-hook 'shell-mode-hook #'detached--comint-redraw-prompt)
   (add-hook 'shell-mode-hook #'detached--comint-save-history-on-kill)
   (add-hook 'shell-mode-hook #'detached--comint-set-history)
 
@@ -1272,7 +1270,7 @@ The default value is 0 if no exit code is found in the log."
 
 ;;;;; Comint
 
-(defun detached-process--comint-redraw-prompt ()
+(defun detached--comint-redraw-prompt ()
   "Redraw the prompt if that is the last thing shown in process output."
   (when-let* ((regexp comint-prompt-regexp)
               (process-id detached-process-id)
@@ -1301,7 +1299,7 @@ The default value is 0 if no exit code is found in the log."
   "Add hook to save history when killing current buffer."
   (add-hook 'kill-buffer-hook #'detached--comint-save-history 0 t))
 
-(defun detached--process-comint-write-history (process)
+(defun detached--comint-write-history (process)
   "Write PROCESS history to file."
   (when-let* ((is-session (detached-process-session-p process))
               (history-is-set (detached-process-history process))
@@ -1497,7 +1495,7 @@ Optionally provide the END-TIME to register in the database."
 
   ;; Write history
   ;; TODO: Let's see if there is a need for a more generic solution
-  (detached--process-comint-write-history process)
+  (detached--comint-write-history process)
 
   ;; Notification
   (funcall detached-notification-function process))
