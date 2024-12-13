@@ -40,10 +40,13 @@
 
 ;;;; Forward declarations
 
-(declare-function comint-simple-send "comint")
-(declare-function comint-send-input "comint")
-(declare-function comint-interrupt-subjob "comint")
 (declare-function comint-carriage-motion "comint")
+(declare-function comint-clear-buffer "comint")
+(declare-function comint-interrupt-subjob "comint")
+(declare-function comint-send-eof "comint")
+(declare-function comint-send-input "comint")
+(declare-function comint-simple-send "comint")
+(declare-function comint-write-input-ring "comint")
 
 (declare-function compilation-read-command "compile")
 
@@ -64,8 +67,16 @@
 (declare-function org-id-uuid "ob-macs")
 (declare-function org-trim "org-macs")
 
-(defvar comint-input-sender)
+(declare-function ring-ref "ring")
+(declare-function ring-length "ring")
+
 (defvar comint-exec-hook)
+(defvar comint-input-ring)
+(defvar comint-input-ring-file-name)
+(defvar comint-input-ring-separator)
+(defvar comint-input-sender)
+(defvar comint-prompt-regexp)
+(defvar comint-process-echoes)
 
 (defvar dired-re-dot)
 (defvar dired-marker-char)
@@ -77,6 +88,10 @@
 (defvar org-babel-sh-prompt)
 (defvar org-babel-comint-async-buffers)
 (defvar org-babel-comint-async-chunk-callback)
+
+(defvar shell-history-file-name)
+
+(defvar tramp-histfile-override)
 
 ;;;; Variables
 
@@ -1098,10 +1113,6 @@ Update all processes which resides in DIRECTORY."
            detached-process-directory))
         ;; No host specified
         (t default-directory)))
-
-(let ((default-directory "/ssh:raspberry:/home/pi"))
-  (detached--get-process-directory 'local))
-
 
 (cl-defun detached--process-create-cmd (process &key (return-type 'list))
   "Return command to create a `detached' PROCESS.
