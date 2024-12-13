@@ -1315,6 +1315,7 @@ The default value is 0 if no exit code is found in the log."
 
 (defun detached--comint-save-history ()
   "Save history from current comint process."
+  ;; TODO: Observed potential bug with two commands being concatenated, watch out for this
   (let* ((ring comint-input-ring)
          (index (ring-length ring))
          (count detached--buffer-history-count)
