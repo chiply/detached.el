@@ -57,10 +57,12 @@
 (declare-function eshell-add-to-history "em-hist")
 
 (declare-function org-babel-comint-wait-for-output "ob-comint")
+(declare-function org-babel-comint--prompt-filter "ob-comint")
 (declare-function org-babel-get-src-block-info "ob-core")
 (declare-function org-babel-initiate-session "ob-core")
 (declare-function org-babel-insert-result "ob-core")
 (declare-function org-id-uuid "ob-macs")
+(declare-function org-trim "org-macs")
 
 (defvar comint-input-sender)
 (defvar comint-exec-hook)
@@ -73,6 +75,8 @@
 
 (defvar org-babel-src-block-regexp)
 (defvar org-babel-sh-prompt)
+(defvar org-babel-comint-async-buffers)
+(defvar org-babel-comint-async-chunk-callback)
 
 ;;;; Variables
 
@@ -508,6 +512,15 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   "Return the type of PROCESS."
   (intern (plist-get process :type)))
 
+(defun detached-process-buffer (process &optional _mode)
+  "Return the buffer where PROCESS is in the specific mode."
+  ;; TODO: Add support for mode to destinguish different buffers
+  (seq-find (lambda (buffer)
+              (with-current-buffer buffer
+                (and detached-buffer-process
+                     (string= detached-buffer-process (detached-process-id process)))))
+            (buffer-list)))
+
 (defun detached-process-dtach-type (process)
   "Return dtach type for PROCESS."
   (intern (plist-get process :dtach-type)))
@@ -643,10 +656,14 @@ This function uses the `notifications' library."
     (define-detached-attach-function ob-python
                                      :body (pcase-let* ((info (org-babel-get-src-block-info))
                                                         (`(,_lang ,_body ,params) info)
-                                                        (python-shell-buffer-name (cdr (assq :session params))))
+                                                        (python-shell-buffer-name (cdr (assq :session params)))
+                                                        (buffer (format "*%s*" python-shell-buffer-name)))
                                              (run-python)
-                                             (with-current-buffer (format "*%s*" python-shell-buffer-name)
-                                               (setq-local org-babel-python--initialized t))
+                                             ;; Make sure to have incomplete output coverted and that initialization has been done
+                                             (with-current-buffer buffer
+                                               (setq-local org-babel-python--initialized t)
+                                               (add-hook 'comint-output-filter-functions #'detached--org-babel-comint-async-filter nil t))
+                                             ;; Initialize python session
                                              (org-babel-python-initiate-session python-shell-buffer-name)))
     (define-detached-attach-function shell
                                      :body
@@ -686,7 +703,21 @@ This function uses the `notifications' library."
                                      :body (pcase-let* ((info (org-babel-get-src-block-info))
                                                         (`(,_lang ,_body ,params) info)
                                                         (session (cdr (assq :session params))))
-                                             (org-babel-sh-initiate-session session))
+                                             ;; Launch a new session
+                                             (when (and (not (string= session "none"))
+                                                        (not (org-babel-comint-buffer-livep session)))
+                                               (save-window-excursion
+                                                 (shell session)))
+                                             ;; Configure session buffer
+                                             (when-let* ((process (detached--db-get-process :id detached-process-id))
+                                                         (buffer (detached-process-buffer process)))
+                                               (with-current-buffer buffer
+                                                 (add-hook 'comint-output-filter-functions #'detached--org-babel-comint-async-filter nil t)
+                                                 (setq-local
+                                                  org-babel-comint-prompt-regexp-old comint-prompt-regexp
+                                                  comint-prompt-regexp
+                                                  (concat "^" (regexp-quote org-babel-sh-prompt)
+                                                          " *")))))
                                      :overrides (((symbol-function #'org-babel-comint-wait-for-output) #'ignore))))
 
   ;; Integrate with low-level functions that create processes
@@ -1007,35 +1038,7 @@ Update all processes which resides in DIRECTORY."
     (save-excursion
       (goto-char (point-min))
       (while (re-search-forward regexp nil t)
-        (when-let* ((process-id (match-string 1))
-                    (process (detached--db-get-process :id process-id))
-                    (identifier (match-string 0)))
-          (let ((begin nil)
-                (end nil)
-                (result nil))
-            (with-temp-buffer
-              (insert-file-contents (detached-process-log process))
-              (goto-char (point-min))
-              ;; Find the start of the identifier
-              (when (re-search-forward (concat "start_" identifier "\n") nil t)
-                (setq begin (match-end 0))
-                ;; Find the end of the identifier
-                (when (re-search-forward (concat ".*" "end_" identifier) nil t)
-                  ;; Extract the text in between
-                  (setq end (match-beginning 0))
-                  (setq result (buffer-substring begin end))
-                  ;; TODO: Make this solution more generic
-                  (pcase (detached-process-origin process)
-                    ('org-babel-execute:shell
-                     (progn
-                       (require 'ob-shell)
-                       (setq result (string-replace org-babel-sh-prompt "" result))))
-                    (_ t)))))
-            (when result
-              (save-excursion
-                (when (re-search-backward org-babel-src-block-regexp)
-                  (detached--org-babel-insert-result process
-                                                     result))))))))))
+        (detached--org-babel-update-result (match-string 0))))))
 
 ;;;; Support functions
 
@@ -1627,19 +1630,104 @@ STATUS is the state of the process."
 
 ;;;;; Org
 
+(defun detached--org-babel-update-result (org-uuid)
+  "Update result of PROCESS-ID and ORG-UUID."
+  (when-let* ((process (detached--org-uuid-to-process org-uuid))
+              (result (detached--org-babel-get-result org-uuid)))
+    (save-excursion
+      (when (re-search-backward org-babel-src-block-regexp)
+        (detached--org-babel-insert-result process
+                                           result)))))
+
+(defun detached--org-babel-ended-uuids (output)
+  "Return all the ended uuids in OUTPUT."
+  (let* ((regexp (rx "end_detached-process:" (group (regexp ".*?")) ":" (regexp ".*")))
+         (uuids nil))
+    (with-temp-buffer
+      (insert output)
+      (goto-char (point-min))
+      (while (re-search-forward regexp nil t)
+        (push (string-remove-prefix "end_" (match-string 0)) uuids)))
+    uuids))
+
+(defun detached--org-babel-incomplete-uuids (uuids)
+  "From the list of UUIDS return the ones that has incomplete output."
+  (thread-last uuids
+               (seq-remove (lambda (uuid)
+                             (when-let* ((process (detached--org-uuid-to-process uuid))
+                                         (buffer (detached-process-buffer process)))
+                               (with-current-buffer buffer
+                                 ;; Check if org babel can be trusted to handle normal outputs yet or of this function needs to do it all
+                                 (when (member 'org-babel-comint-async-filter comint-output-filter-functions)
+                                   (save-excursion
+                                     (goto-char (point-min))
+                                     (search-forward (concat "start_" uuid) nil t))
+                                   uuids)))))))
+
+(defun detached--org-babel-comint-async-filter (output)
+  "Search through OUTPUT and act on ended commands."
+  (when-let* ((uuids (detached--org-babel-ended-uuids output))
+              (incomplete-uuids (detached--org-babel-incomplete-uuids uuids)))
+    (seq-do (lambda (uuid)
+              (when-let* ((result (detached--org-babel-get-result uuid)))
+                (detached--org-babel-buffer-with-uuid uuid)))
+            incomplete-uuids)))
+
+(defun detached--org-babel-buffer-with-uuid (uuid)
+  "Return the org buffer containing UUID."
+  (thread-last (buffer-list)
+               (seq-filter (lambda (it)
+                             (with-current-buffer it
+                               (eq 'org-mode major-mode))))
+               (seq-find (lambda (it)
+                           (with-current-buffer it
+                             (save-excursion
+                               (goto-char (point-min))
+                               (when (search-forward uuid nil t)
+                                 (detached--org-babel-update-result uuid))))))))
+
+
 (defun detached--org-babel-insert-result (process result)
   "Insert PROCESS's RESULT in the current buffer."
-  (let* ((inhibit-modification-hooks t)
-         (info (org-babel-get-src-block-info))
+  (let* ((info (org-babel-get-src-block-info))
          (params (nth 2 info))
          (result-params
           (cdr (assq :result-params params)))
          (default-directory (detached-process-working-directory process)))
 	(org-babel-insert-result
-     result result-params info)
-    ;; TODO: Should updating the results be done silently or not?
-    ;;(set-buffer-modified-p nil)
-    ))
+     result result-params info)))
+
+(defun detached--org-babel-get-result (org-uuid)
+  "Return the result of the detached ORG-UUID."
+  (when-let* ((process (detached--org-uuid-to-process org-uuid)))
+    (let ((begin nil)
+          (end nil)
+          (result nil))
+      (with-temp-buffer
+        (insert-file-contents (detached-process-log process))
+        (goto-char (point-min))
+        ;; Find the start of the identifier
+        (when (re-search-forward (concat "start_" org-uuid "\n") nil t)
+          (setq begin (match-end 0))
+          ;; Find the end of the identifier
+          (when (re-search-forward (concat ".*" "end_" org-uuid) nil t)
+            ;; Extract the text in between
+            (setq end (match-beginning 0))
+            (setq result (buffer-substring begin end)))))
+      ;; TODO: Implement more generic solution for formatting
+      (when-let* ((process (detached--org-uuid-to-process org-uuid))
+                  (regexp (pcase (detached-process-origin process)
+                            ('ob-shell (progn (require 'ob-shell) org-babel-sh-prompt))
+                            (_ nil))))
+        (setq result (org-trim (string-join (mapcar #'org-trim (org-babel-comint--prompt-filter result regexp)) "\n") "\n")))
+      result)))
+
+(defun detached--org-uuid-to-process (org-uuid)
+  "Take a detached ORG-UUID and return its process."
+  (when-let* ((regexp (rx "detached-process:" (group (regexp ".*?")) ":" (regexp ".*")))
+              (is-a-match (string-match regexp org-uuid))
+              (process-id (match-string 1 org-uuid)))
+    (detached--db-get-process :id process-id)))
 
 (defun detached--org-id-uuid (fn &rest args)
   "Advice to alter the uuid to use before calling FN with ARGS."
