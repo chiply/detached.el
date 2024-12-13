@@ -112,6 +112,11 @@
   :type 'string
   :group 'detached)
 
+(defcustom detached-cat-program "cat"
+  "The program to use for print output of detached processes."
+  :type 'string
+  :group 'detached)
+
 (defcustom detached-process-directory (expand-file-name "detached" temporary-file-directory)
   "The directory where detached processes are stored."
   :type 'directory
@@ -1181,9 +1186,9 @@ Update all processes which resides in DIRECTORY."
   "Return tail command for tailing a PROCESS."
   (let* ((log (detached-process-log process
                                     :relative-path t)))
-    ;; TODO: Make the number customizable
-    ;; TODO: Alternatively use shell and execute cat && tail?
-    `(,detached-tail-program "-F" "-n" "50" ,log)))
+    `(,detached-process-shell "-c" ,(format "%s %s; %s -F %s"
+                                            detached-cat-program log
+                                            detached-tail-program log))))
 
 (defun detached--set-process-config (key value)
   "Set KEY to VALUE in process config."
