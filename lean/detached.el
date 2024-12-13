@@ -1763,6 +1763,7 @@ NUMBER-OF-INPUT is the number of inputs the process has received."
       (when-let* ((process (detached--org-uuid-to-process org-uuid))
                   (regexp (pcase (detached-process-origin process)
                             ('ob-shell (progn (require 'ob-shell) org-babel-sh-prompt))
+                            ('ob-python "^>>> ")
                             (_ nil))))
         (setq result (org-trim (string-join (mapcar #'org-trim (org-babel-comint--prompt-filter result regexp)) "\n") "\n")))
       result)))
