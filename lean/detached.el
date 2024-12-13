@@ -255,7 +255,7 @@ Accepts the following ARGS:
          (dispatcher (or (plist-get args :dispatcher) (quote (if (file-remote-p default-directory)
                                                                  'start-file-process
                                                                'make-process))))
-         (command-transformer (or (plist-get args :command-transformer) (quote #'detached-command-transformer)))
+         (command-transformer (or (plist-get args :command-transformer) (quote #'detached-command-shell-transformer)))
          (condition (or (plist-get args :condition) t))
          (body (plist-get args :body)))
     `(if detached--process-config
@@ -660,9 +660,7 @@ This function uses the `notifications' library."
                               :origin 'compile)
 
     (define-detached-function run-python :process-type 'session
-                              :command-transformer (lambda (command)
-                                                     ;; TODO: Create a function for this behavior
-                                                     (string-join command " "))
+                              :command-transformer #'detached-command-list-transformer
                               :name "python repl")
     (define-detached-function org-babel-execute:shell
                               :origin 'ob-shell
@@ -673,8 +671,7 @@ This function uses the `notifications' library."
                                             (file-name-base (buffer-file-name))
                                             (pcase-let* ((`(,_body ,params) adviced-args))
                                               (cdr (assq :session params))))
-                              :command-transformer (lambda (command)
-                                                     (string-join command " "))
+                              :command-transformer #'detached-command-list-transformer
                               :condition (pcase-let* ((`(,_body ,params) adviced-args))
                                            (equal "t" (cdr (assq :detached params)))))
     (define-detached-function org-babel-execute:python
@@ -686,8 +683,7 @@ This function uses the `notifications' library."
                                             (file-name-base (buffer-file-name))
                                             (pcase-let* ((`(,_body ,params) adviced-args))
                                               (cdr (assq :session params))))
-                              :command-transformer (lambda (command)
-                                                     (string-join command " "))
+                              :command-transformer #'detached-command-list-transformer
                               :condition (pcase-let* ((`(,_body ,params) adviced-args))
                                            (equal "t" (cdr (assq :detached params)))))
 
@@ -771,10 +767,14 @@ This function uses the `notifications' library."
   (advice-add 'shell :around #'detached--shell-override-history)
   (advice-add 'comint-send-input :around #'detached-comint-send-input))
 
-(defun detached-command-transformer (input)
-  "Transform INPUT to a command."
+(defun detached-command-shell-transformer (input)
+  "Transform shell INPUT to a command."
   (pcase-let ((`(,_shell ,_shell-flag ,args) input))
     args))
+
+(defun detached-command-list-transformer (input)
+  "Transform list INPUT to a string."
+  (string-join input " "))
 
 (defun detached-comint-send-input (fn &rest args)
   "Increase count after calling FN with ARGS."
@@ -958,7 +958,7 @@ Optionally use provided BUFFER."
          :process-type 'session
          :dtach-type 'session
          :name "detached shell"
-         :command-transformer (lambda (command) (string-join command " "))
+         :command-transformer #'detached-command-list-transformer
          :body (shell buffer))))))
 
 (defun detached-shell-command ()
