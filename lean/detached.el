@@ -148,6 +148,11 @@
   :type 'function
   :group 'detached)
 
+(defcustom detached-identifier-command-length 20
+  "The length of the command to use as identifier."
+  :type 'integer
+  :group 'detached)
+
 ;;;;; Public
 
 (defvar detached-process-id nil
@@ -347,8 +352,7 @@ Accepts the following ARGS:
                 (let* ((process (detached-get-process detached-process-id))
                        (tail-command (detached--process-tail-cmd process)))
                   (setq args (plist-put args :command tail-command)))))
-          ;; TODO: Should not end up here, issue an error?
-          (t nil))
+          (t (error "Invalid process mode")))
     (when-let ((buffer (get-buffer (plist-get args :buffer))))
       (with-current-buffer buffer
         (detached--enable-in-buffer))))
@@ -384,8 +388,7 @@ Accepts the following ARGS:
                     (let* ((process (detached-get-process detached-process-id))
                            (tail-command (detached--process-tail-cmd process)))
                       (setq args `(,name ,buffer ,@tail-command)))))
-              ;; TODO: Should not end up here, issue an error?
-              (t nil))
+              (t (error "Invalid process mode")))
         (with-current-buffer buffer
           (detached--enable-in-buffer)))))
   (apply fn args))
@@ -791,10 +794,10 @@ This function uses the `notifications' library."
                                            (detached-process-running-p (cdr candidate))))))
   (if-let* ((detached-process-id (detached-process-id process))
             (default-directory (detached-process-working-directory process))
-            ;; TODO: Improve this, it is not very robust
             (attach-fun (or (intern (plist-get process :attach))
                             (intern (format "detached-%s-attach" (intern (plist-get process :origin)))))))
-      (funcall attach-fun process)
+      (when (functionp attach-fun)
+        (funcall attach-fun process))
     (message "No running process to attach to")))
 
 (defun detached-tail-process (process)
@@ -1143,7 +1146,7 @@ Update all processes which resides in DIRECTORY."
           (if (eq 'command (detached-process-dtach-type process))
               (if quote
                   (format " --command \\\"%s\\\"" (detached-process-command process))
-                ;; TODO: Is there a better way to escape quotation marks?
+                ;; TODO: Is there a better way to escape quotation marks in commands?
                 (format " --command \"%s\"" (string-replace "\"" "\\\"" (detached-process-command process))))
             "")))
 
@@ -1179,7 +1182,7 @@ Update all processes which resides in DIRECTORY."
   (let* ((log (detached-process-log process
                                     :relative-path t)))
     ;; TODO: Make the number customizable
-    ;; Alternatively use shell and execute cat && tail?
+    ;; TODO: Alternatively use shell and execute cat && tail?
     `(,detached-tail-program "-F" "-n" "50" ,log)))
 
 (defun detached--set-process-config (key value)
@@ -1216,12 +1219,11 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 
 (defun detached--command-to-filename (command)
   "Convert COMMAND to a string which can be used as filename."
-  ;; TODO: Add variable to control truncation of filename at specific length
   (let ((filename (downcase command)))
     (setq filename (string-trim filename))
     (setq filename (replace-regexp-in-string " " "_" filename))
     (setq filename (replace-regexp-in-string "[^a-z0-9_]" "" filename))
-    (setq filename (truncate-string-to-width filename 20))
+    (setq filename (truncate-string-to-width filename detached-identifier-command-length))
     filename))
 
 (defun detached--parse-exit-code (process)
@@ -1324,7 +1326,6 @@ The default value is 0 if no exit code is found in the log."
 
 (defun detached--comint-save-history ()
   "Save history from current comint process."
-  ;; TODO: Observed potential bug with two commands being concatenated, watch out for this
   (let* ((ring comint-input-ring)
          (index (ring-length ring))
          (count detached--buffer-history-count)
@@ -1343,6 +1344,7 @@ The default value is 0 if no exit code is found in the log."
         (while (> count 0)
           (setq count (1- count))
           (insert (ring-ref ring (+ index count)) comint-input-ring-separator))
+        ;; TODO: Observed potential bug with two commands being concatenated, watch out for this
         (append-to-file (point-min) (point-max) partial-history-file)))))
 
 (defun detached--comint-set-history ()
@@ -1531,21 +1533,54 @@ Optionally provide the END-TIME to register in the database."
 
 ;;;;; Database
 
-(cl-defun detached--db-add-process (&key id origin command type log-type dtach-type directory working-directory name annotation attach start-time end-time status exit-code history number-of-input)
+(cl-defun detached--db-add-process (&key id
+                                         origin
+                                         command
+                                         type
+                                         log-type
+                                         dtach-type
+                                         directory
+                                         working-directory
+                                         name
+                                         annotation
+                                         attach
+                                         start-time
+                                         end-time
+                                         status
+                                         exit-code
+                                         history
+                                         number-of-input)
   "Add a process to the detached database.
 
 ID is the ID of the process.
 ORIGIN is the identifier of the process origin.
-TYPE is the type of the process.
 COMMAND is the command of the process.
+TYPE is the type of the process.
+LOG-TYPE is the type of the log.
+DTACH-TYPE is the type of dtach (session or command).
 DIRECTORY is where the process .socket and .log resides.
 WORKING-DIRECTORY is the directory where the process runs.
-STATUS is the state of the process."
-  ;; TODO: Update docstring
-  ;; TODO: Split string and make it shorter
-  (sqlite-execute detached--db-connection
-                  "INSERT INTO processes (id, origin, command, type, log_type, dtach_type, directory, working_directory, name, annotation, attach, start_time, end_time, status, exit_code, history, number_of_input) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);"
-                  `(,id ,origin ,command ,type ,log-type ,dtach-type ,directory ,working-directory ,name ,annotation ,attach ,start-time ,end-time ,status ,exit-code ,history ,number-of-input)))
+NAME is the an alternative name of the process instead of its command.
+ANNOTATION is a user defined annotation of the process.
+ATTACH is the function to use when attaching to the process.
+START-TIME is the time the process started.
+END-TIME is the time the process ended.
+STATUS is the state of the process.
+EXIT-CODE is the exit code of the process.
+HISTORY is the history of the process.
+NUMBER-OF-INPUT is the number of inputs the process has received."
+  (let ((rows '("id" "origin" "command" "type" "log_type" "dtach_type"
+                "directory" "working_directory" "name" "annotation"
+                "attach" "start_time" "end_time" "status" "exit_code"
+                "history" "number_of_input")))
+    (sqlite-execute detached--db-connection
+                    (format "INSERT INTO processes (%s) VALUES (%s);"
+                            (string-join rows ", ")
+                            (string-join (make-list (length rows) "?") ", "))
+                    `(,id ,origin ,command ,type ,log-type ,dtach-type
+                          ,directory ,working-directory ,name ,annotation
+                          ,attach ,start-time ,end-time ,status ,exit-code
+                          ,history ,number-of-input))))
 
 (defun detached--db-delete-process (&key id)
   "Delete the process with ID."
