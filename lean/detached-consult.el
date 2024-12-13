@@ -65,7 +65,7 @@ See `consult-multi' for a description of the source values."
 										(apply predicate `(,(cdr x))))
 									  detached-consult-hidden-predicates))
                           (detached--process-candidates
-                           (seq-sort-by #'detached-process-start-time #'> (detached--db-get-processes)))))))
+                           (seq-sort-by #'detached-process-start-time #'> (detached-get-processes)))))))
   "All `detached' processs as a source for `consult'.")
 
 (defvar detached-consult--source-running-process
@@ -78,7 +78,7 @@ See `consult-multi' for a description of the source values."
             ,(lambda ()
                (mapcar #'car
                        (thread-last (detached--process-candidates
-                                     (seq-sort-by #'detached-process-start-time #'> (detached--db-get-processes)))
+                                     (seq-sort-by #'detached-process-start-time #'> (detached-get-processes)))
                                     (seq-filter (lambda (it) (detached-process-running-p (cdr it))))))))
   "Running `detached' processs as a source for `consult'.")
 
@@ -92,7 +92,7 @@ See `consult-multi' for a description of the source values."
             ,(lambda ()
                (mapcar #'car
                        (thread-last (detached--process-candidates
-                                     (seq-sort-by #'detached-process-start-time #'> (detached--db-get-processes)))
+                                     (seq-sort-by #'detached-process-start-time #'> (detached-get-processes)))
                                     (seq-remove (lambda (it) (detached-process-running-p (cdr it))))))))
   "Terminated `detached' processs as a source for `consult'.")
 
@@ -106,7 +106,7 @@ See `consult-multi' for a description of the source values."
             ,(lambda ()
                (mapcar #'car
                        (thread-last (detached--process-candidates
-                                     (seq-sort-by #'detached-process-start-time #'> (detached--db-get-processes)))
+                                     (seq-sort-by #'detached-process-start-time #'> (detached-get-processes)))
                                     (seq-filter (lambda (it) (detached-process-failed-p (cdr it))))))))
   "Failed `detached' processs as a source for `consult'.")
 
@@ -120,7 +120,7 @@ See `consult-multi' for a description of the source values."
             ,(lambda ()
                (mapcar #'car
                        (thread-last (detached--process-candidates
-                                     (seq-sort-by #'detached-process-start-time #'> (detached--db-get-processes)))
+                                     (seq-sort-by #'detached-process-start-time #'> (detached-get-processes)))
                                     (seq-filter (lambda (it) (detached-process-succeeded-p (cdr it))))))))
   "Succeeded `detached' processs as a source for `consult'.")
 
@@ -134,7 +134,7 @@ See `consult-multi' for a description of the source values."
             ,(lambda ()
                (mapcar #'car
                        (thread-last (detached--process-candidates
-                                     (seq-sort-by #'detached-process-start-time #'> (detached--db-get-processes)))
+                                     (seq-sort-by #'detached-process-start-time #'> (detached-get-processes)))
                                     (seq-filter (lambda (it) (detached-process-remote-p (cdr it))))))))
   "Remote host `detached' sessions as a source for `consult'.")
 

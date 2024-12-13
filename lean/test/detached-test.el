@@ -80,13 +80,13 @@
      (detached-db-test--add-process process1)
      (detached-db-test--add-process process2)
      ;; Get processes
-     (setq test (detached--db-get-process :id "foo_0"))
+     (setq test (detached-get-process "foo_0"))
      (setq test2 process1)
-     (should (equal (detached--db-get-process :id "foo_0") process1))
-     (should (equal (detached--db-get-process :id "bar_0") process2)))))
+     (should (equal (detached-get-process "foo_0") process1))
+     (should (equal (detached-get-process "bar_0") process2)))))
 
-(ert-deftest detached--db-get-processes-test ()
-  "Test `detached--db-get-processes'."
+(ert-deftest detached-get-processes-test ()
+  "Test `detached-get-processes'."
   (detached-db-test--with-temp-database
    (let ((process1 (detached-db-test--create-process :id "foo_0" :type "command" :command "ls"))
          (process2 (detached-db-test--create-process :id "bar_0" :type "session" :command "bash")))
@@ -94,7 +94,7 @@
      (detached-db-test--add-process process1)
      (detached-db-test--add-process process2)
      ;; Get processes
-     (should (equal (detached--db-get-processes) `(,process1 ,process2))))))
+     (should (equal (detached-get-processes) `(,process1 ,process2))))))
 
 (ert-deftest detached--db-delete-process-test ()
   "Test `detached--db-delete-process'."
@@ -107,7 +107,7 @@
      ;; Delete process
      (detached--db-delete-process :id "foo_0")
      ;; Get processes
-     (should (equal (detached--db-get-processes) `(,process2))))))
+     (should (equal (detached-get-processes) `(,process2))))))
 
 (ert-deftest detached--db-update-process-value-test ()
   "Test `detached--db-update-process-value'."
@@ -119,7 +119,7 @@
      ;; Update process
      (detached--db-update-process-value :id "foo_0" :key "type" :value "session")
      ;; Get processes
-     (should (equal (detached--db-get-processes) `(,updated-process))))))
+     (should (equal (detached-get-processes) `(,updated-process))))))
 
 ;;;;; Other
 
