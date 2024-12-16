@@ -1252,7 +1252,7 @@ Update all processes which resides in DIRECTORY."
   "Return tail command for tailing a PROCESS."
   (let* ((log (detached-process-log process
                                     :relative-path t)))
-    `(,detached-process-shell "-c" ,(format "%s %s; %s -F %s"
+    `(,detached-process-shell "-c" ,(format "%s %s; %s -F -n 0 %s"
                                             detached-cat-program log
                                             detached-tail-program log))))
 
