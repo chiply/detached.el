@@ -557,13 +557,16 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   "Return the type of PROCESS."
   (intern (plist-get process :type)))
 
-(defun detached-process-buffer (process &optional _mode)
-  "Return the buffer where PROCESS is in the specific mode."
-  ;; TODO: Add support for mode to destinguish different buffers
+(defun detached-process-buffer (process &optional mode)
+  "Return the buffer where PROCESS is in the specific MODE."
   (seq-find (lambda (buffer)
               (with-current-buffer buffer
                 (and detached-buffer-process
-                     (string= detached-buffer-process (detached-process-id process)))))
+                     (and (string= (plist-get detached-buffer-process :id)
+                                   (detached-process-id process))
+                          (if mode
+                              (eq mode (plist-get detached-buffer-process :mode))
+                            t)))))
             (buffer-list)))
 
 (defun detached-process-dtach-type (process)
@@ -712,7 +715,8 @@ This function uses the `notifications' library."
                                                                            (string-match-p "^\\*detached shell.*" (buffer-name buffer))))
                                                              (seq-find (lambda (buffer)
                                                                          (with-current-buffer buffer
-                                                                           (string= detached-buffer-process (detached-process-id process))))))
+                                                                           (string= (plist-get detached-buffer-process :id)
+                                                                                    (detached-process-id process))))))
                                                 (get-buffer-create (generate-new-buffer-name "*detached shell*")))))
                                        (detached-shell buffer))
                                      :overrides (((getenv "HISTFILE") "")
@@ -786,9 +790,10 @@ This function uses the `notifications' library."
   (setq detached--buffer-history-count (1+ detached--buffer-history-count))
 
   ;; Update session
-  (when-let* ((process (detached-get-process detached-buffer-process))
+  (when-let* ((id (plist-get detached-buffer-process :id))
+              (process (detached-get-process id))
               (is-session (detached-process-session-p process)))
-    (detached--db-update-process-value :id detached-buffer-process
+    (detached--db-update-process-value :id id
                                        :key "number_of_input"
                                        :value (1+ (detached-process-number-of-input process)))))
 
@@ -801,34 +806,43 @@ This function uses the `notifications' library."
   (interactive (list
                 (detached-select-process (lambda (candidate)
                                            (detached-process-running-p (cdr candidate))))))
-  (if-let* ((detached-process-id (detached-process-id process))
-            (default-directory (detached-process-working-directory process))
-            (attach-fun (or (intern (plist-get process :attach))
-                            (intern (format "detached-%s-attach" (intern (plist-get process :origin)))))))
-      (when (functionp attach-fun)
-        (funcall attach-fun process))
-    (message "No running process to attach to")))
+  (if-let ((buffer (detached-process-buffer process 'attach)))
+      ;; TODO: Use display buffer instead
+      (switch-to-buffer buffer)
+    (if-let* ((detached-process-id (detached-process-id process))
+              (default-directory (detached-process-working-directory process))
+              (attach-fun (or (intern (plist-get process :attach))
+                              (intern (format "detached-%s-attach" (intern (plist-get process :origin)))))))
+        (when (functionp attach-fun)
+          (funcall attach-fun process))
+      (message "No running process to attach to"))))
 
 (defun detached-tail-process (process)
   "Tail a detached PROCESS."
   (interactive (list
                 (detached-select-process (lambda (candidate)
                                            (detached-process-running-p (cdr candidate))))))
-  (if-let* ((detached-process-id (detached-process-id process))
-            (default-directory (detached-process-working-directory process))
-            (buffer (get-buffer-create (format "*detached-%s*" detached-process-id))))
-      (with-detached-process
-       :process-mode 'tail
-       :body (progn (make-comint-in-buffer (format "detached-tail-%s" detached-process-id)
-                                           buffer "detached" nil nil)
-                    (pop-to-buffer buffer)))
-    (message "No running process to tail")))
+  (if-let ((buffer (detached-process-buffer process 'tail)))
+      ;; TODO: Use display buffer instead
+      (switch-to-buffer buffer)
+    (if-let* ((detached-process-id (detached-process-id process))
+              (default-directory (detached-process-working-directory process))
+              (buffer (get-buffer-create (format "*detached-%s*" detached-process-id))))
+        (with-detached-process
+         :process-mode 'tail
+         :body (progn (make-comint-in-buffer (format "detached-tail-%s" detached-process-id)
+                                             buffer "detached" nil nil)
+                      (pop-to-buffer buffer)))
+      (message "No running process to tail"))))
 
 (defun detached-view-process (process)
   "View the output of a detached PROCESS."
   (interactive (list (detached-select-process)))
-  (when process
-    (find-file (detached-process-log process))))
+  (when-let* ((detached-process-id (detached-process-id process))
+              (detached--process-config `(:process-mode 'view)))
+    (find-file (detached-process-log process))
+    (detached--set-buffer-process)
+    (detached--enable-in-buffer)))
 
 (defun detached-terminate-process (process)
   "Terminate the detached PROCESS."
@@ -872,14 +886,15 @@ This function uses the `notifications' library."
   "Open the detached process directory.
 If multiple exists in the database the user can select which one to open."
   (interactive)
-  (when-let ((directories (detached-get-process-directories)))
-    (if (= (length directories) 1)
-        (progn
-          (find-file (car directories))
-          (detached-dired-info-mode))
-      (when-let ((directory (completing-read "Select directory: " directories)))
-        (find-file directory)
-        (detached-dired-info-mode)))))
+  (if-let ((directories (detached-get-process-directories)))
+      (if (= (length directories) 1)
+          (progn
+            (find-file (car directories))
+            (detached-dired-info-mode))
+        (when-let ((directory (completing-read "Select directory: " directories)))
+          (find-file directory)
+          (detached-dired-info-mode)))
+    (message "No detached directories")))
 
 (defun detached-annotate-process (process)
   "Annotate PROCESS."
@@ -1031,7 +1046,7 @@ Optionally use provided BUFFER."
           (put-text-property begin end 'invisible t)
           (insert "\n"))
         ;; Enable detached mode
-        (setq detached-buffer-process detached-process-id)
+        (detached--set-buffer-process)
         (detached-mode)
         (call-interactively #'eshell-send-input))
     (message "No active command to attach to on %s" (detached--get-host))))
@@ -1083,9 +1098,48 @@ Update all processes which resides in DIRECTORY."
       (while (re-search-forward regexp nil t)
         (detached--org-babel-update-result (match-string 0))))))
 
+;;;;; WIP
+
+(defun detached-switch-to-view ()
+  "Switch to view of the current detached process."
+  (interactive nil detached-mode)
+  (if-let* ((process-id (plist-get detached-buffer-process :id))
+            (process (detached-get-process process-id))
+            (is-not-view (not (eq 'view (plist-get detached-buffer-process :mode)))))
+      (detached-view-process process)
+    (message "No detached process in current context")))
+
+(defun detached-switch-to-attach ()
+  "Switch to attach of the current detached process."
+  (interactive nil detached-mode)
+  (if-let* ((process-id (plist-get detached-buffer-process :id))
+            (process (detached-get-process process-id))
+            (is-not-attach (not (eq 'attach (plist-get detached-buffer-process :mode)))))
+      (detached-attach-process process)
+    (message "No detached process in current context")))
+
+(defun detached-switch-to-tail ()
+  "Switch to tail of the current detached process."
+  (interactive nil detached-mode)
+  (if-let* ((process-id (plist-get detached-buffer-process :id))
+            (process (detached-get-process process-id))
+            (is-not-tail (not (eq 'tail (plist-get detached-buffer-process :mode)))))
+      (detached-tail-process process)
+    (message "No detached process in current context")))
+
 ;;;; Support functions
 
 ;;;;; Process
+
+(defun detached--set-buffer-process ()
+  "Set the buffer process variable."
+  (let ((mode (pcase (detached--get-process-config :process-mode)
+                ('create 'attach)
+                ('attach 'attach)
+                ('tail 'tail)
+                ('view 'view)
+                (_ 'view))))
+    (setq detached-buffer-process `(:id ,detached-process-id :mode ,mode))))
 
 (defun detached--get-process-directory (host)
   "Return process directory for HOST."
@@ -1339,7 +1393,8 @@ The default value is 0 if no exit code is found in the log."
          (index (ring-length ring))
          (count detached--buffer-history-count)
          (partial-history-file comint-input-ring-file-name)
-         (process (and detached-buffer-process (detached-get-process detached-buffer-process))))
+         (process-id (plist-get detached-buffer-process :id))
+         (process (and detached-buffer-process (detached-get-process process-id))))
 
     ;; Write complete history detached history file
     (when (and process (detached-process-session-p process))
@@ -1379,16 +1434,16 @@ The default value is 0 if no exit code is found in the log."
             (dtach-command (detached--process-create-cmd process :return-type 'string)))
        (setq detached-process-id (detached-process-id process))
        (setq string dtach-command)))
-   (setq detached-buffer-process detached-process-id)
+   (detached--set-buffer-process)
    (detached-mode)
    (comint-simple-send proc string)))
 
 (defun detached--shell-update-working-directory (fn &rest args)
   "Update working directory if in a detached session before calling FN with ARGS."
-  (when (and detached-buffer-process
-             (detached-process-session-p
-              (detached-get-process detached-buffer-process)))
-    (detached--db-update-process-value :id detached-buffer-process
+  (when-let* ((process-id (plist-get detached-buffer-process :id))
+              (process (detached-get-process process-id))
+              (is-session (detached-process-session-p process)))
+    (detached--db-update-process-value :id process-id
                                        :key "working_directory"
                                        :value (car args)))
   (apply fn args))
@@ -1508,6 +1563,8 @@ Optionally provide the END-TIME to register in the database."
   ;; TODO: Let's see if there is a need for a more generic solution
   (detached--comint-write-history process)
 
+  ;; TODO: Shutdown tail processes
+
   ;; Notification
   (funcall detached-notification-function process))
 
@@ -1520,14 +1577,18 @@ Optionally provide the END-TIME to register in the database."
       (let ((process (detached-get-process (file-name-base file))))
         ;; Update database
         (detached--terminated-process process)
+
+        ;; TODO: Is this correct, let's remove it at first
         ;; Update buffers
-        (thread-last (buffer-list)
-                     (seq-filter (lambda (buffer)
-                                   (with-current-buffer buffer detached-buffer-process)))
-                     (seq-do (lambda (buffer)
-                               (with-current-buffer buffer
-                                 (setq detached-buffer-process nil)
-                                 (detached-mode -1)))))))
+        ;; (thread-last (buffer-list)
+        ;;              (seq-filter (lambda (buffer)
+        ;;                            (with-current-buffer buffer detached-buffer-process)))
+        ;;              (seq-do (lambda (buffer)
+        ;;                        (with-current-buffer buffer
+        ;;                          (setq detached-buffer-process nil)
+        ;;                          (detached-mode -1)))))
+        ))
+
     ;; Process is running
     (when (and (eq action 'created)
                (string= "detached" (file-name-extension file)))
@@ -1789,7 +1850,7 @@ NUMBER-OF-INPUT is the number of inputs the process has received."
   (pcase-let* ((`(,session ,_body ,_params ,_stdin ,_cdmline) args))
     (if-let ((id (and session
                       (with-current-buffer session
-                        detached-buffer-process))))
+                        (plist-get detached-buffer-process :id)))))
         (cl-letf* ((uuid (org-id-uuid))
                    ((symbol-function #'org-id-uuid)
                     (lambda () (format "detached-process:%s:%s"id uuid))))
@@ -1806,8 +1867,9 @@ NUMBER-OF-INPUT is the number of inputs the process has received."
       (let* ((command (buffer-substring-no-properties
 			           eshell-last-output-end (1- (point))))
              (process (detached-create-process command))
+             (detached-process-id (detached-process-id process))
              (dtach-command (detached--process-create-cmd process :return-type 'list)))
-        (setq detached-buffer-process (detached-process-id process))
+        (detached--set-buffer-process)
         (detached-mode)
         dtach-command)
     (apply fn args)))
@@ -1934,7 +1996,7 @@ NUMBER-OF-INPUT is the number of inputs the process has received."
   "Function to conditionally enable `detached-mode' in current buffer."
   (when detached-process-id
     (detached-mode)
-    (setq detached-buffer-process detached-process-id)))
+    (detached--set-buffer-process)))
 
 ;;;; Modes
 
