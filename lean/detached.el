@@ -227,6 +227,10 @@
   '((t :inherit font-lock-variable-name-face))
   "Face used to highlight working directory in `detached'.")
 
+(defface detached-identifier-face
+  '((t :inherit font-lock-variable-name-face))
+  "Face used to highlight identifier in `detached'.")
+
 ;;;; Macros
 
 (defmacro with-detached-process (&rest args)
