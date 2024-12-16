@@ -158,6 +158,12 @@
   :type 'integer
   :group 'detached)
 
+(defcustom detached-display-buffer-action
+  '(display-buffer-same-window)
+  "The action used to display a detached session."
+  :group 'detached
+  :type 'sexp)
+
 ;;;;; Public
 
 (defvar detached-process-id nil
@@ -807,8 +813,8 @@ This function uses the `notifications' library."
                 (detached-select-process (lambda (candidate)
                                            (detached-process-running-p (cdr candidate))))))
   (if-let ((buffer (detached-process-buffer process 'attach)))
-      ;; TODO: Use display buffer instead
-      (switch-to-buffer buffer)
+      (select-window
+       (display-buffer buffer detached-display-buffer-action))
     (if-let* ((detached-process-id (detached-process-id process))
               (default-directory (detached-process-working-directory process))
               (attach-fun (or (intern (plist-get process :attach))
@@ -823,8 +829,8 @@ This function uses the `notifications' library."
                 (detached-select-process (lambda (candidate)
                                            (detached-process-running-p (cdr candidate))))))
   (if-let ((buffer (detached-process-buffer process 'tail)))
-      ;; TODO: Use display buffer instead
-      (switch-to-buffer buffer)
+      (select-window
+       (display-buffer buffer detached-display-buffer-action))
     (if-let* ((detached-process-id (detached-process-id process))
               (default-directory (detached-process-working-directory process))
               (buffer (get-buffer-create (format "*detached-%s*" detached-process-id))))
@@ -832,7 +838,8 @@ This function uses the `notifications' library."
          :process-mode 'tail
          :body (progn (make-comint-in-buffer (format "detached-tail-%s" detached-process-id)
                                              buffer "detached" nil nil)
-                      (pop-to-buffer buffer)))
+                      (select-window
+                       (display-buffer buffer detached-display-buffer-action))))
       (message "No running process to tail"))))
 
 (defun detached-view-process (process)
@@ -971,7 +978,8 @@ Optionally use provided BUFFER."
                               (get-buffer-create "*detached shell*")))))
     (with-current-buffer buffer
       (if (eq major-mode 'shell-mode)
-          (switch-to-buffer buffer)
+          (select-window
+           (display-buffer buffer detached-display-buffer-action))
         (with-detached-process
          :origin 'shell
          :process-type 'session
