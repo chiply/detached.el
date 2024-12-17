@@ -159,7 +159,7 @@
   :group 'detached)
 
 (defcustom detached-display-buffer-action
-  '(display-buffer-same-window)
+  '(display-buffer-pop-up-window)
   "The action used to display a detached session."
   :group 'detached
   :type 'sexp)
@@ -1110,7 +1110,8 @@ Update all processes which resides in DIRECTORY."
 (defun detached-annotate-in-buffer ()
   "Annotate process in buffer."
   (interactive nil detached-mode)
-  (if-let* ((process-id (plist-get detached-buffer-process :id))
+  (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
+            (process-id (plist-get detached-buffer-process :id))
             (process (detached-get-process process-id)))
       (detached-annotate-process process)
     (message "No detached process in current context")) )
@@ -1118,7 +1119,8 @@ Update all processes which resides in DIRECTORY."
 (defun detached-switch-to-view ()
   "Switch to view of the current detached process."
   (interactive nil detached-mode)
-  (if-let* ((process-id (plist-get detached-buffer-process :id))
+  (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
+            (process-id (plist-get detached-buffer-process :id))
             (process (detached-get-process process-id))
             (is-not-view (not (eq 'view (plist-get detached-buffer-process :mode)))))
       (detached-view-process process)
@@ -1127,7 +1129,8 @@ Update all processes which resides in DIRECTORY."
 (defun detached-switch-to-attach ()
   "Switch to attach of the current detached process."
   (interactive nil detached-mode)
-  (if-let* ((process-id (plist-get detached-buffer-process :id))
+  (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
+            (process-id (plist-get detached-buffer-process :id))
             (process (detached-get-process process-id))
             (is-not-attach (not (eq 'attach (plist-get detached-buffer-process :mode)))))
       (detached-attach-process process)
@@ -1136,7 +1139,8 @@ Update all processes which resides in DIRECTORY."
 (defun detached-switch-to-tail ()
   "Switch to tail of the current detached process."
   (interactive nil detached-mode)
-  (if-let* ((process-id (plist-get detached-buffer-process :id))
+  (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
+            (process-id (plist-get detached-buffer-process :id))
             (process (detached-get-process process-id))
             (is-not-tail (not (eq 'tail (plist-get detached-buffer-process :mode)))))
       (detached-tail-process process)
