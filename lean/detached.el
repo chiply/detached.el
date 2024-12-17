@@ -618,6 +618,200 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   "Return the working directory of PROCESS."
   (plist-get process :working-directory))
 
+
+;;;;; Setup
+
+(defun detached-setup ()
+  "Setup integration of `detached'."
+  ;; Initialize the database
+  (detached-db-init)
+
+  ;; Monitor process directories
+  (detached--sync-database-with-process-directories)
+
+  ;; Setup
+  (detached-setup-core)
+  (detached-setup-eshell)
+  (detached-setup-async-shell-command)
+  (detached-setup-compile)
+  (detached-setup-python)
+  (detached-setup-org-babel)
+  (detached-setup-shell))
+
+(defun detached-setup-core ()
+  "Setup core integration of `detached'."
+
+  ;; Advices
+  (advice-add 'make-process :around #'detached-make-process)
+  (advice-add 'start-file-process :around #'detached-start-file-process)
+  (advice-add 'comint-send-input :around #'detached-comint-send-input))
+
+(defun detached-setup-eshell ()
+  "Setup integration with `eshell'."
+
+  ;; Advices
+  (advice-add 'eshell-parse-arguments :around #'detached--eshell-parse-arguments))
+
+(defun detached-setup-async-shell-command ()
+  "Setup integration with `async-shell-command'."
+
+  (eval-when-compile
+    ;; Detached functions
+    (define-detached-function async-shell-command)
+
+    ;; Attach functions
+    (define-detached-attach-function async-shell-command
+                                     :body (call-interactively #'async-shell-command)
+                                     :overrides (((symbol-function #'read-shell-command)
+                                                  (lambda (&rest _args)
+                                                    ;; Avoid recording the command when attaching
+                                                    (detached-process-command process))))))
+
+  ;; Hooks
+  (add-hook 'shell-command-mode-hook #'detached--enable-in-buffer))
+
+(defun detached-setup-compile ()
+  "Setup integration with `compile'."
+
+  (eval-when-compile
+    ;; Detached functions
+    (define-detached-function compile)
+    (define-detached-function recompile
+                              :origin 'compile)
+
+    ;; Attach functions
+    (define-detached-attach-function compile
+                                     :body (call-interactively #'compile)
+                                     :overrides (((symbol-function #'compilation-read-command)
+                                                  (lambda (_command)
+                                                    ;; Avoid recording the command when attaching
+                                                    (detached-process-command process)))))))
+
+(defun detached-setup-python ()
+  "Setup integration with `python'."
+
+  (eval-when-compile
+    ;; Detached functions
+    (define-detached-function run-python :process-type 'session
+                              :command-transformer #'detached-command-list-transformer
+                              :name "python repl")
+
+    ;; Attach functions
+    (define-detached-attach-function run-python
+                                     :body (when-let ((python-process (call-interactively #'run-python)))
+                                             (with-current-buffer (process-buffer python-process)
+                                               (let ((comint-input-ring-file-name (detached-process-hist process :relative-path t)))
+                                                 (comint-read-input-ring t))))
+                                     :overrides (((symbol-function #'read-shell-command)
+                                                  (lambda (&rest _args)
+                                                    ;; Avoid asking and recording the command when attaching
+                                                    (detached-process-command process))))))
+
+  ;; Hooks
+  (add-hook 'inferior-python-mode-hook #'detached--enable-in-buffer)
+  (add-hook 'inferior-python-mode-hook #'detached--comint-save-history-on-kill))
+
+(defun detached-setup-org-babel ()
+  "Setup integration with `org-babel'."
+
+  (eval-when-compile
+    ;; Detached functions
+    (define-detached-function org-babel-execute:shell
+                              :origin 'ob-shell
+                              :log-type 'text
+                              :process-type 'session
+                              :dtach-type 'session
+                              :name (format "ob shell file: %s, session: %s"
+                                            (file-name-base (buffer-file-name))
+                                            (pcase-let* ((`(,_body ,params) adviced-args))
+                                              (cdr (assq :session params))))
+                              :command-transformer #'detached-command-list-transformer
+                              :condition (pcase-let* ((`(,_body ,params) adviced-args))
+                                           (equal "t" (cdr (assq :detached params)))))
+    (define-detached-function org-babel-execute:python
+                              :origin 'ob-python
+                              :log-type 'terminal
+                              :process-type 'session
+                              :dtach-type 'command
+                              :name (format "ob python file: %s, session: %s"
+                                            (file-name-base (buffer-file-name))
+                                            (pcase-let* ((`(,_body ,params) adviced-args))
+                                              (cdr (assq :session params))))
+                              :command-transformer #'detached-command-list-transformer
+                              :condition (pcase-let* ((`(,_body ,params) adviced-args))
+                                           (equal "t" (cdr (assq :detached params)))))
+
+    ;; Attach functions
+    (define-detached-attach-function ob-shell
+                                     :body (pcase-let* ((info (org-babel-get-src-block-info))
+                                                        (`(,_lang ,_body ,params) info)
+                                                        (session (cdr (assq :session params))))
+                                             ;; Launch a new session
+                                             (when (and (not (string= session "none"))
+                                                        (not (org-babel-comint-buffer-livep session)))
+                                               (save-window-excursion
+                                                 (shell session)))
+                                             ;; Configure session buffer
+                                             (when-let* ((process (detached-get-process detached-process-id))
+                                                         (buffer (detached-process-buffer process)))
+                                               (with-current-buffer buffer
+                                                 (add-hook 'comint-output-filter-functions #'detached--org-babel-comint-async-filter nil t)
+                                                 (setq-local
+                                                  org-babel-comint-prompt-regexp-old comint-prompt-regexp
+                                                  comint-prompt-regexp
+                                                  (concat "^" (regexp-quote org-babel-sh-prompt)
+                                                          " *")))))
+                                     :overrides (((symbol-function #'org-babel-comint-wait-for-output) #'ignore)))
+
+    (define-detached-attach-function ob-python
+                                     :body (pcase-let* ((info (org-babel-get-src-block-info))
+                                                        (`(,_lang ,_body ,params) info)
+                                                        (python-shell-buffer-name (cdr (assq :session params)))
+                                                        (buffer (format "*%s*" python-shell-buffer-name)))
+                                             (run-python)
+                                             ;; Make sure to have incomplete output coverted and that initialization has been done
+                                             (with-current-buffer buffer
+                                               (setq-local org-babel-python--initialized t)
+                                               (add-hook 'comint-output-filter-functions #'detached--org-babel-comint-async-filter nil t))
+                                             ;; Initialize python session
+                                             (org-babel-python-initiate-session python-shell-buffer-name))))
+
+  ;; Advices
+  (advice-add 'org-babel-sh-evaluate :around #'detached--org-id-uuid)
+  (advice-add 'org-babel-python-async-evaluate-session :around #'detached--org-id-uuid))
+
+(defun detached-setup-shell ()
+  "Setup integration with `shell'."
+
+  ;; Attach functions
+  (eval-when-compile
+    (define-detached-attach-function
+     shell
+     :body
+     (let ((buffer
+            (or (thread-last (buffer-list)
+                             (seq-filter (lambda (buffer)
+                                           (string-match-p "^\\*detached shell.*" (buffer-name buffer))))
+                             (seq-find (lambda (buffer)
+                                         (with-current-buffer buffer
+                                           (string= (plist-get detached-buffer-process :id)
+                                                    (detached-process-id process))))))
+                (get-buffer-create (generate-new-buffer-name "*detached shell*")))))
+       (detached-shell buffer))
+     :overrides (((getenv "HISTFILE") "")
+                 (shell-history-file-name (detached-process-hist process :relative-path t)))))
+
+  ;; Hooks
+  (add-hook 'shell-mode-hook #'detached--enable-in-buffer)
+  (add-hook 'shell-mode-hook #'detached--comint-no-echo)
+  (add-hook 'shell-mode-hook #'detached--comint-redraw-prompt)
+  (add-hook 'shell-mode-hook #'detached--comint-save-history-on-kill)
+  (add-hook 'shell-mode-hook #'detached--comint-set-history)
+
+  ;; Advices
+  (advice-add 'shell-cd :around #'detached--shell-update-working-directory)
+  (advice-add 'shell :around #'detached--shell-override-history))
+
 ;;;;; Other
 
 (defun detached-db-init ()
@@ -644,142 +838,6 @@ This function uses the `notifications' library."
      :urgency (pcase status
                 ('success 'normal)
                 ('failure 'critical)))))
-
-(defun detached-setup ()
-  "Setup integration of `detached'."
-  ;; Initialize the database
-  (detached-db-init)
-
-  ;; Monitor process directories
-  (detached--sync-database-with-process-directories)
-
-  ;; Hooks
-  (add-hook 'shell-command-mode-hook #'detached--enable-in-buffer)
-
-  (add-hook 'shell-mode-hook #'detached--enable-in-buffer)
-  (add-hook 'shell-mode-hook #'detached--comint-no-echo)
-  (add-hook 'shell-mode-hook #'detached--comint-redraw-prompt)
-  (add-hook 'shell-mode-hook #'detached--comint-save-history-on-kill)
-  (add-hook 'shell-mode-hook #'detached--comint-set-history)
-
-  (add-hook 'inferior-python-mode-hook #'detached--enable-in-buffer)
-  (add-hook 'inferior-python-mode-hook #'detached--comint-save-history-on-kill)
-
-  (eval-when-compile
-    ;; Create detached functions
-    (define-detached-function async-shell-command)
-    (define-detached-function compile)
-    (define-detached-function recompile
-                              :origin 'compile)
-
-    (define-detached-function run-python :process-type 'session
-                              :command-transformer #'detached-command-list-transformer
-                              :name "python repl")
-    (define-detached-function org-babel-execute:shell
-                              :origin 'ob-shell
-                              :log-type 'text
-                              :process-type 'session
-                              :dtach-type 'session
-                              :name (format "ob shell file: %s, session: %s"
-                                            (file-name-base (buffer-file-name))
-                                            (pcase-let* ((`(,_body ,params) adviced-args))
-                                              (cdr (assq :session params))))
-                              :command-transformer #'detached-command-list-transformer
-                              :condition (pcase-let* ((`(,_body ,params) adviced-args))
-                                           (equal "t" (cdr (assq :detached params)))))
-    (define-detached-function org-babel-execute:python
-                              :origin 'ob-python
-                              :log-type 'terminal
-                              :process-type 'session
-                              :dtach-type 'command
-                              :name (format "ob python file: %s, session: %s"
-                                            (file-name-base (buffer-file-name))
-                                            (pcase-let* ((`(,_body ,params) adviced-args))
-                                              (cdr (assq :session params))))
-                              :command-transformer #'detached-command-list-transformer
-                              :condition (pcase-let* ((`(,_body ,params) adviced-args))
-                                           (equal "t" (cdr (assq :detached params)))))
-
-    ;; Create attach functions
-    (define-detached-attach-function ob-python
-                                     :body (pcase-let* ((info (org-babel-get-src-block-info))
-                                                        (`(,_lang ,_body ,params) info)
-                                                        (python-shell-buffer-name (cdr (assq :session params)))
-                                                        (buffer (format "*%s*" python-shell-buffer-name)))
-                                             (run-python)
-                                             ;; Make sure to have incomplete output coverted and that initialization has been done
-                                             (with-current-buffer buffer
-                                               (setq-local org-babel-python--initialized t)
-                                               (add-hook 'comint-output-filter-functions #'detached--org-babel-comint-async-filter nil t))
-                                             ;; Initialize python session
-                                             (org-babel-python-initiate-session python-shell-buffer-name)))
-    (define-detached-attach-function shell
-                                     :body
-                                     (let ((buffer
-                                            (or (thread-last (buffer-list)
-                                                             (seq-filter (lambda (buffer)
-                                                                           (string-match-p "^\\*detached shell.*" (buffer-name buffer))))
-                                                             (seq-find (lambda (buffer)
-                                                                         (with-current-buffer buffer
-                                                                           (string= (plist-get detached-buffer-process :id)
-                                                                                    (detached-process-id process))))))
-                                                (get-buffer-create (generate-new-buffer-name "*detached shell*")))))
-                                       (detached-shell buffer))
-                                     :overrides (((getenv "HISTFILE") "")
-                                                 (shell-history-file-name (detached-process-hist process :relative-path t))))
-    (define-detached-attach-function compile
-                                     :body (call-interactively #'compile)
-                                     :overrides (((symbol-function #'compilation-read-command)
-                                                  (lambda (_command)
-                                                    ;; Avoid recording the command when attaching
-                                                    (detached-process-command process)))))
-    (define-detached-attach-function async-shell-command
-                                     :body (call-interactively #'async-shell-command)
-                                     :overrides (((symbol-function #'read-shell-command)
-                                                  (lambda (&rest _args)
-                                                    ;; Avoid recording the command when attaching
-                                                    (detached-process-command process)))))
-    (define-detached-attach-function run-python
-                                     :body (when-let ((python-process (call-interactively #'run-python)))
-                                             (with-current-buffer (process-buffer python-process)
-                                               (let ((comint-input-ring-file-name (detached-process-hist process :relative-path t)))
-                                                 (comint-read-input-ring t))))
-                                     :overrides (((symbol-function #'read-shell-command)
-                                                  (lambda (&rest _args)
-                                                    ;; Avoid asking and recording the command when attaching
-                                                    (detached-process-command process)))))
-    (define-detached-attach-function ob-shell
-                                     :body (pcase-let* ((info (org-babel-get-src-block-info))
-                                                        (`(,_lang ,_body ,params) info)
-                                                        (session (cdr (assq :session params))))
-                                             ;; Launch a new session
-                                             (when (and (not (string= session "none"))
-                                                        (not (org-babel-comint-buffer-livep session)))
-                                               (save-window-excursion
-                                                 (shell session)))
-                                             ;; Configure session buffer
-                                             (when-let* ((process (detached-get-process detached-process-id))
-                                                         (buffer (detached-process-buffer process)))
-                                               (with-current-buffer buffer
-                                                 (add-hook 'comint-output-filter-functions #'detached--org-babel-comint-async-filter nil t)
-                                                 (setq-local
-                                                  org-babel-comint-prompt-regexp-old comint-prompt-regexp
-                                                  comint-prompt-regexp
-                                                  (concat "^" (regexp-quote org-babel-sh-prompt)
-                                                          " *")))))
-                                     :overrides (((symbol-function #'org-babel-comint-wait-for-output) #'ignore))))
-
-  ;; Integrate with low-level functions that create processes
-  (advice-add 'make-process :around #'detached-make-process)
-  (advice-add 'start-file-process :around #'detached-start-file-process)
-
-  ;; Integrate with other necessary functions
-  (advice-add 'org-babel-sh-evaluate :around #'detached--org-id-uuid)
-  (advice-add 'org-babel-python-async-evaluate-session :around #'detached--org-id-uuid)
-  (advice-add 'eshell-parse-arguments :around #'detached--eshell-parse-arguments)
-  (advice-add 'shell-cd :around #'detached--shell-update-working-directory)
-  (advice-add 'shell :around #'detached--shell-override-history)
-  (advice-add 'comint-send-input :around #'detached-comint-send-input))
 
 (defun detached-command-shell-transformer (input)
   "Transform shell INPUT to a command."
