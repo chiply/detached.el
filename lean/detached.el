@@ -1105,7 +1105,15 @@ Update all processes which resides in DIRECTORY."
       (while (re-search-forward regexp nil t)
         (detached--org-babel-update-result (match-string 0))))))
 
-;;;;; WIP
+;;;;; Context process
+
+(defun detached-annotate-in-buffer ()
+  "Annotate process in buffer."
+  (interactive nil detached-mode)
+  (if-let* ((process-id (plist-get detached-buffer-process :id))
+            (process (detached-get-process process-id)))
+      (detached-annotate-process process)
+    (message "No detached process in current context")) )
 
 (defun detached-switch-to-view ()
   "Switch to view of the current detached process."
