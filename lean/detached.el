@@ -1018,9 +1018,8 @@ Optionally use provided BUFFER."
   (when-let* ((is-attached detached-buffer-process)
               (shell-process (get-buffer-process (current-buffer))))
     (comint-simple-send shell-process "\C-\\")
-    ;; Disable detached mode
-    (detached-mode -1)
-    (setq detached-buffer-process nil)))
+    (detached--disable-in-buffer (detached-get-process
+                                  (plist-get detached-buffer-process :id)))))
 
 ;;;;; Eshell
 
@@ -1065,9 +1064,9 @@ Optionally use provided BUFFER."
   (when detached-buffer-process
     (when-let* ((process (and eshell-process-list (caar eshell-process-list)))
                 (dtach-process-p (string= (process-name process) "dtach")))
-      (detached-mode -1)
-      (setq detached-buffer-process nil)
-      (process-send-string process "\C-\\"))))
+      (process-send-string process "\C-\\")
+      (detached--disable-in-buffer (detached-get-process
+                                    (plist-get detached-buffer-process :id))))))
 
 ;;;;; Database
 
@@ -1576,6 +1575,16 @@ Optionally provide the END-TIME to register in the database."
   ;; Notification
   (funcall detached-notification-function process))
 
+(defun detached--disable-in-buffer (process)
+  "Disable detached in PROCESS's attached buffer."
+  (when-let* ((disable-modes '(shell-mode eshell-mode))
+              (is-command (detached-process-command-p process))
+              (attached-buffer (detached-process-buffer process 'attach)))
+    (with-current-buffer attached-buffer
+      (when (memq major-mode disable-modes)
+        (setq detached-buffer-process nil)
+        (detached-mode -1)))))
+
 (defun detached--monitor-handler (event)
   "Act on EVENT in a detached process directory."
   (pcase-let* ((`(,_ ,action ,file) event))
@@ -1585,17 +1594,8 @@ Optionally provide the END-TIME to register in the database."
       (let ((process (detached-get-process (file-name-base file))))
         ;; Update database
         (detached--terminated-process process)
-
-        ;; TODO: Is this correct, let's remove it at first
-        ;; Update buffers
-        ;; (thread-last (buffer-list)
-        ;;              (seq-filter (lambda (buffer)
-        ;;                            (with-current-buffer buffer detached-buffer-process)))
-        ;;              (seq-do (lambda (buffer)
-        ;;                        (with-current-buffer buffer
-        ;;                          (setq detached-buffer-process nil)
-        ;;                          (detached-mode -1)))))
-        ))
+        ;; Disable in specific buffers
+        (detached--disable-in-buffer process)))
 
     ;; Process is running
     (when (and (eq action 'created)
