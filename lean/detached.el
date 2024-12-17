@@ -1289,7 +1289,7 @@ Update all processes which resides in DIRECTORY."
           (if (eq 'command (detached-process-dtach-type process))
               (if quote
                   (format " --command \\\"%s\\\"" (detached-process-command process))
-                ;; TODO: Is there a better way to escape quotation marks in commands?
+                ;; TODO: Is it only quotes that needs to be escape or more is needed here?
                 (format " --command \"%s\"" (string-replace "\"" "\\\"" (detached-process-command process))))
             "")))
 
@@ -1768,7 +1768,11 @@ NUMBER-OF-INPUT is the number of inputs the process has received."
 
 (defun detached--db-process-to-plist (process)
   "Parse a PROCESS list into a property list."
-  (pcase-let* ((`(,id ,origin ,command ,type ,log-type ,dtach-type ,directory ,working-directory ,name ,annotation ,attach ,start-time ,end-time ,status ,exit-code ,history ,number-of-input) process))
+  (pcase-let* ((`(,id ,origin ,command ,type ,log-type ,dtach-type
+                      ,directory ,working-directory ,name
+                      ,annotation ,attach ,start-time ,end-time
+                      ,status ,exit-code ,history ,number-of-input)
+                process))
     `(:id ,id
           :origin ,origin
           :command ,command
@@ -1824,12 +1828,12 @@ NUMBER-OF-INPUT is the number of inputs the process has received."
                  (overlay (make-overlay beg end))
                  (id (file-name-base filename))
                  (name (thread-last candidates
-                                    (seq-find (lambda (it) (string-equal (detached-process-id (cdr it)) id)))
+                                    (seq-find (lambda (it)
+                                                (string-equal (detached-process-id (cdr it)) id)))
                                     (car))))
             (overlay-put overlay 'detached t)
             (overlay-put overlay 'detached-process-id id)
             (overlay-put overlay 'display (concat name (detached--process-annotation-info name)))))))))
-
 
 ;;;;; Org
 
@@ -1860,7 +1864,13 @@ NUMBER-OF-INPUT is the number of inputs the process has received."
                              (when-let* ((process (detached--org-uuid-to-process uuid))
                                          (buffer (detached-process-buffer process)))
                                (with-current-buffer buffer
-                                 ;; Check if org babel can be trusted to handle normal outputs yet or of this function needs to do it all
+                                 ;; Here we first make sure that
+                                 ;; org-babel-comint-async-filter has
+                                 ;; been setup, otherwise we need to
+                                 ;; handle all ended uuids. If its
+                                 ;; there we only need to bother with
+                                 ;; the ones that have a missing start
+                                 ;; header in the comint buffer
                                  (when (member 'org-babel-comint-async-filter comint-output-filter-functions)
                                    (save-excursion
                                      (goto-char (point-min))
@@ -2057,7 +2067,8 @@ NUMBER-OF-INPUT is the number of inputs the process has received."
       (if-let (count (gethash (car process) ht))
           (setcar process (format "%s%s" (car process)
                                   (truncate-string-to-width
-                                   (propertize (format " (%s)" (puthash (car process) (1+ count) ht)) 'face 'detached-identifier-face)
+                                   (propertize (format " (%s)" (puthash (car process) (1+ count) ht))
+                                               'face 'detached-identifier-face)
                                    identifier-width 0 ?\s)))
         (puthash (car process) 0 ht)
         (setcar process (format "%s%s" (car process) (make-string identifier-width ?\s)))))
