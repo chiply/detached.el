@@ -1976,11 +1976,12 @@ NUMBER-OF-INPUT is the number of inputs the process has received."
 
 (defun detached--status-str (process)
   "Return string if PROCESS has failed."
-  (if (equal "terminated" (detached-process-status process))
-      (if (= (detached-process-exit-code process) 0)
-          ""
-        "!")
-    ""))
+  (pcase (detached-process-status process)
+    ("terminated" (if (= (detached-process-exit-code process) 0)
+                      ""
+                    "!"))
+    ("running" "*")
+    (_ "")))
 
 (defun detached--creation-str (process)
   "Return PROCESS's creation time."
