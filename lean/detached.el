@@ -164,6 +164,12 @@
   :group 'detached
   :type 'sexp)
 
+(defcustom detached-tail-context-limit nil
+  "Number of lines to limit context to when tailing.
+If the value is nil use all of the context."
+  :type 'integer
+  :group 'detached)
+
 ;;;;; Public
 
 (defvar detached-process-id nil
@@ -1333,9 +1339,11 @@ Update all processes which resides in DIRECTORY."
   "Return tail command for tailing a PROCESS."
   (let* ((log (detached-process-log process
                                     :relative-path t)))
-    `(,detached-process-shell "-c" ,(format "%s %s; %s -F -n 0 %s"
-                                            detached-cat-program log
-                                            detached-tail-program log))))
+    (if detached-tail-context-limit
+        `(,detached-tail-program "-F" "-n" ,(number-to-string detached-tail-context-limit) ,log)
+      `(,detached-process-shell "-c" ,(format "%s %s; %s -F -n 0 %s"
+                                              detached-cat-program log
+                                              detached-tail-program log)))))
 
 (defun detached--set-process-config (key value)
   "Set KEY to VALUE in process config."
