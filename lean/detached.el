@@ -746,6 +746,9 @@ Make the path relative to the process host if RELATIVE-PATH is t."
                                      :body (pcase-let* ((info (org-babel-get-src-block-info))
                                                         (`(,_lang ,_body ,params) info)
                                                         (session (cdr (assq :session params))))
+                                             ;; Update current org file
+                                             (detached-org-babel-update-results)
+
                                              ;; Launch a new session
                                              (when (and (not (string= session "none"))
                                                         (not (org-babel-comint-buffer-livep session)))
@@ -768,11 +771,17 @@ Make the path relative to the process host if RELATIVE-PATH is t."
                                                         (`(,_lang ,_body ,params) info)
                                                         (python-shell-buffer-name (cdr (assq :session params)))
                                                         (buffer (format "*%s*" python-shell-buffer-name)))
+                                             ;; Update current org file
+                                             (detached-org-babel-update-results)
+
+                                             ;; Start or setup a python buffer
                                              (run-python)
+
                                              ;; Make sure to have incomplete output coverted and that initialization has been done
                                              (with-current-buffer buffer
                                                (setq-local org-babel-python--initialized t)
                                                (add-hook 'comint-output-filter-functions #'detached--org-babel-comint-async-filter nil t))
+
                                              ;; Initialize python session
                                              (org-babel-python-initiate-session python-shell-buffer-name))))
 
