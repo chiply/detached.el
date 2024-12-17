@@ -1578,7 +1578,11 @@ Optionally provide the END-TIME to register in the database."
   ;; TODO: Let's see if there is a need for a more generic solution
   (detached--comint-write-history process)
 
-  ;; TODO: Shutdown tail processes
+  ;; Shutdown tail processes
+  (detached--terminate-tail-process process)
+
+  ;; Disable in specific buffers
+  (detached--disable-in-buffer process)
 
   ;; Notification
   (funcall detached-notification-function process))
@@ -1593,6 +1597,12 @@ Optionally provide the END-TIME to register in the database."
         (setq detached-buffer-process nil)
         (detached-mode -1)))))
 
+(defun detached--terminate-tail-process (process)
+  "Terminate any tail buffer of PROCESS."
+  (when-let ((buffer (detached-process-buffer process 'tail)))
+    (with-current-buffer
+        (kill-process (get-buffer-process (current-buffer))))))
+
 (defun detached--monitor-handler (event)
   "Act on EVENT in a detached process directory."
   (pcase-let* ((`(,_ ,action ,file) event))
@@ -1600,10 +1610,7 @@ Optionally provide the END-TIME to register in the database."
     (when (and (eq action 'deleted)
                (string= "socket" (file-name-extension file)))
       (let ((process (detached-get-process (file-name-base file))))
-        ;; Update database
-        (detached--terminated-process process)
-        ;; Disable in specific buffers
-        (detached--disable-in-buffer process)))
+        (detached--terminated-process process)))
 
     ;; Process is running
     (when (and (eq action 'created)
