@@ -839,7 +839,9 @@ This function uses the `notifications' library."
          :body (progn (make-comint-in-buffer (format "detached-tail-%s" detached-process-id)
                                              buffer "detached" nil nil)
                       (select-window
-                       (display-buffer buffer detached-display-buffer-action))))
+                       (display-buffer buffer detached-display-buffer-action))
+                      (with-current-buffer buffer
+                        (goto-char (point-max)))))
       (message "No running process to tail"))))
 
 (defun detached-view-process (process)
@@ -849,7 +851,8 @@ This function uses the `notifications' library."
               (detached--process-config `(:process-mode 'view)))
     (find-file (detached-process-log process))
     (detached--set-buffer-process)
-    (detached--enable-in-buffer)))
+    (detached--enable-in-buffer)
+    (goto-char (point-max))))
 
 (defun detached-terminate-process (process)
   "Terminate the detached PROCESS."
