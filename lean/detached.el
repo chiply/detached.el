@@ -1482,9 +1482,11 @@ The default value is 0 if no exit code is found in the log."
                  (split-string (buffer-string) separator t)))
               ;; Extract partial process history
               (partial-history (seq-reverse (seq-take (seq-reverse full-history) count))))
+
     ;; Append to history file
     (with-temp-buffer
       (insert (string-join partial-history separator))
+      (insert "\n")
       (append-to-file (point-min) (point-max) (detached-process-history process)))
 
     ;; Remove session history
@@ -1506,7 +1508,6 @@ The default value is 0 if no exit code is found in the log."
         (while (> count 0)
           (setq count (1- count))
           (insert (ring-ref ring (+ index count)) comint-input-ring-separator))
-        ;; TODO: Observed potential bug with two commands being concatenated, watch out for this
         (append-to-file (point-min) (point-max) partial-history-file)))))
 
 (defun detached--comint-set-history ()
