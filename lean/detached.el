@@ -898,8 +898,9 @@ This function uses the `notifications' library."
               (default-directory (detached-process-working-directory process))
               (attach-fun (or (intern (plist-get process :attach))
                               (intern (format "detached-%s-attach" (intern (plist-get process :origin)))))))
-        (when (functionp attach-fun)
-          (funcall attach-fun process))
+        (if (functionp attach-fun)
+            (funcall attach-fun process)
+          (message "Attach function `%s' doesn't exist" attach-fun))
       (message "No running process to attach to"))))
 
 (defun detached-tail-process (process)
