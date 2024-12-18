@@ -932,6 +932,8 @@ This function uses the `notifications' library."
     (find-file (detached-process-log process))
     (detached--set-buffer-process)
     (detached--enable-in-buffer)
+    (setq default-directory (detached-process-working-directory process))
+    (setq buffer-file-name nil)
     (goto-char (point-max))))
 
 (defun detached-terminate-process (process)
