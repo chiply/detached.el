@@ -872,6 +872,12 @@ This function uses the `notifications' library."
   (when-let* ((id (plist-get detached-buffer-process :id))
               (process (detached-get-process id))
               (is-session (detached-process-session-p process)))
+
+    ;; Write history to file
+    (let ((comint-input-ring-file-name (detached-process-hist process)))
+      (comint-write-input-ring))
+
+    ;; Update process
     (detached--db-update-process-value :id id
                                        :key "number_of_input"
                                        :value (1+ (detached-process-number-of-input process)))))
@@ -1492,11 +1498,6 @@ The default value is 0 if no exit code is found in the log."
          (partial-history-file comint-input-ring-file-name)
          (process-id (plist-get detached-buffer-process :id))
          (process (and detached-buffer-process (detached-get-process process-id))))
-
-    ;; Write complete history detached history file
-    (when (and process (detached-process-session-p process))
-      (let ((comint-input-ring-file-name (detached-process-hist process)))
-        (comint-write-input-ring)))
 
     ;; Write partial history to comint history file
     (when (and (or (not process) (not (detached-process-session-p process)))
