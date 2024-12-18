@@ -1417,18 +1417,13 @@ The default value is 0 if no exit code is found in the log."
     ;; Remove header
     (save-excursion
       (goto-char (point-min))
-      (let ((overlay (make-overlay (point)
-                                   (progn (forward-line 1) (point)))))
-        (overlay-put overlay 'invisible t)))
+      (delete-region (point) (progn (forward-line 1) (point))))
 
     (when (equal "terminated" (detached-process-status process))
       ;; Remove footer
       (save-excursion
         (goto-char (point-max))
-        (let ((overlay (make-overlay
-                        (point)
-                        (progn (forward-line -2) (point)))))
-          (overlay-put overlay 'invisible t))))))
+        (delete-region (point) (progn (forward-line -2) (point)))))))
 
 (defun detached--get-filename-process (filename)
   "Return FILENAME's process."
@@ -2129,7 +2124,7 @@ NUMBER-OF-INPUT is the number of inputs the process has received."
   "Major mode for detached process output."
   (let ((buffer-read-only nil))
     (comint-carriage-motion (point-min) (point-max))
-    (ansi-color-apply-on-region (point-min) (point-max) 'preserve-sequences)
+    (ansi-color-apply-on-region (point-min) (point-max))
     (when-let* ((process (detached--get-filename-process
                           (buffer-file-name))))
       (detached--output-hide-script-output process))
