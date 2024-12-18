@@ -913,7 +913,7 @@ This function uses the `notifications' library."
        (display-buffer buffer detached-display-buffer-action))
     (if-let* ((detached-process-id (detached-process-id process))
               (default-directory (detached-process-working-directory process))
-              (buffer (get-buffer-create (format "*detached-%s*" detached-process-id))))
+              (buffer (get-buffer-create (format "*detached-tail:%s*" detached-process-id))))
         (with-detached-process
          :process-mode 'tail
          :body (progn (make-comint-in-buffer (format "detached-tail-%s" detached-process-id)
@@ -924,12 +924,16 @@ This function uses the `notifications' library."
                         (goto-char (point-max)))))
       (message "No running process to tail"))))
 
-(defun detached-view-process (process)
-  "View the output of a detached PROCESS."
+(defun detached-view-process (process &optional compile)
+  "View the output of a detached PROCESS.
+
+Optionally if COMPILE is t then mimic compilation mode."
   (interactive (list (detached-select-process)))
   (when-let* ((detached-process-id (detached-process-id process))
-              (detached--process-config `(:process-mode 'view))
-              (buffer (get-buffer-create (format "*detached-view:%s*" detached-process-id))))
+              (detached--process-config `(:process-mode ,(if compile 'compile 'view)))
+              (buffer (get-buffer-create (format "*detached-%s:%s*"
+                                                 (if compile 'compile 'view)
+                                                 detached-process-id))))
     (with-current-buffer buffer
       (let ((buffer-read-only nil))
         (erase-buffer)
@@ -937,10 +941,19 @@ This function uses the `notifications' library."
         (detached-output-mode)
         (detached--set-buffer-process)
         (detached--enable-in-buffer)
-        (setq default-directory (detached-process-working-directory process)))
+        (setq default-directory (detached-process-working-directory process))
+        (when compile
+          (compilation-minor-mode)
+          (setq-local font-lock-defaults '(compilation-mode-font-lock-keywords t))
+          (font-lock-mode)))
       (goto-char (point-max))
       (select-window
        (display-buffer buffer detached-display-buffer-action)))))
+
+(defun detached-compile-process (process)
+  "View the output of a detached PROCESS in compilation mode."
+  (interactive (list (detached-select-process)))
+  (detached-view-process process 'compile))
 
 (defun detached-terminate-process (process)
   "Terminate the detached PROCESS."
@@ -949,7 +962,7 @@ This function uses the `notifications' library."
                                            (detached-process-running-p (cdr candidate))))))
   (if-let* ((detached-process-id (detached-process-id process))
             (default-directory (detached-process-working-directory process))
-            (buffer (get-buffer-create (format "*detached-terminate-%s*" detached-process-id))))
+            (buffer (get-buffer-create (format "*detached-terminate:%s*" detached-process-id))))
       (cl-letf* (((getenv "HISTFILE") "")
                  (tramp-histfile-override nil)
                  (comint-input-ring-file-name nil)
@@ -1212,9 +1225,21 @@ Update all processes which resides in DIRECTORY."
   (interactive nil detached-mode)
   (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
             (process-id (plist-get detached-buffer-process :id))
-            (process (detached-get-process process-id))
-            (is-not-view (not (eq 'view (plist-get detached-buffer-process :mode)))))
-      (detached-view-process process)
+            (process (detached-get-process process-id)))
+      (if (eq 'view (plist-get detached-buffer-process :mode))
+          (message "Already in view")
+        (detached-view-process process))
+    (message "No detached process in current context")))
+
+(defun detached-switch-to-compile ()
+  "Switch to compilation view of the current detached process."
+  (interactive nil detached-mode)
+  (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
+            (process-id (plist-get detached-buffer-process :id))
+            (process (detached-get-process process-id)))
+      (if (eq 'compile (plist-get detached-buffer-process :mode))
+          (message "Already in compile")
+        (detached-compile-process process))
     (message "No detached process in current context")))
 
 (defun detached-switch-to-attach ()
@@ -1222,9 +1247,10 @@ Update all processes which resides in DIRECTORY."
   (interactive nil detached-mode)
   (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
             (process-id (plist-get detached-buffer-process :id))
-            (process (detached-get-process process-id))
-            (is-not-attach (not (eq 'attach (plist-get detached-buffer-process :mode)))))
-      (detached-attach-process process)
+            (process (detached-get-process process-id)))
+      (if (eq 'attach (plist-get detached-buffer-process :mode))
+          (message "Already in attach")
+        (detached-attach-process process))
     (message "No detached process in current context")))
 
 (defun detached-switch-to-tail ()
@@ -1248,6 +1274,7 @@ Update all processes which resides in DIRECTORY."
                 ('attach 'attach)
                 ('tail 'tail)
                 ('view 'view)
+                ('compile 'compile)
                 (_ 'view))))
     (setq detached-buffer-process `(:id ,detached-process-id :mode ,mode))))
 
