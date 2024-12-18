@@ -928,13 +928,19 @@ This function uses the `notifications' library."
   "View the output of a detached PROCESS."
   (interactive (list (detached-select-process)))
   (when-let* ((detached-process-id (detached-process-id process))
-              (detached--process-config `(:process-mode 'view)))
-    (find-file (detached-process-log process))
-    (detached--set-buffer-process)
-    (detached--enable-in-buffer)
-    (setq default-directory (detached-process-working-directory process))
-    (setq buffer-file-name nil)
-    (goto-char (point-max))))
+              (detached--process-config `(:process-mode 'view))
+              (buffer (get-buffer-create (format "*detached-view:%s*" detached-process-id))))
+    (with-current-buffer buffer
+      (let ((buffer-read-only nil))
+        (erase-buffer)
+        (insert-file-contents (detached-process-log process))
+        (detached-output-mode)
+        (detached--set-buffer-process)
+        (detached--enable-in-buffer)
+        (setq default-directory (detached-process-working-directory process)))
+      (goto-char (point-max))
+      (select-window
+       (display-buffer buffer detached-display-buffer-action)))))
 
 (defun detached-terminate-process (process)
   "Terminate the detached PROCESS."
@@ -2125,8 +2131,10 @@ NUMBER-OF-INPUT is the number of inputs the process has received."
   (let ((buffer-read-only nil))
     (comint-carriage-motion (point-min) (point-max))
     (ansi-color-apply-on-region (point-min) (point-max))
-    (when-let* ((process (detached--get-filename-process
-                          (buffer-file-name))))
+    (when-let* ((process (or (when-let* ((id detached-process-id))
+                               (detached-get-process id))
+                             (detached--get-filename-process
+                              (buffer-file-name)))))
       (detached--output-hide-script-output process))
     (set-buffer-modified-p nil))
   (setq buffer-read-only t))
