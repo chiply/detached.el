@@ -1034,6 +1034,13 @@ If multiple exists in the database the user can select which one to open."
       (insert (detached-process-output process))
       (kill-new (buffer-string)))))
 
+(defun detached-copy-process-command (process)
+  "Copy PROCESS command to clipboard."
+  (interactive (list
+                (detached-select-process)))
+  (when process
+    (kill-new (detached-process-command process))))
+
 ;;;;; Dired
 
 (defun detached-dired-mark-files-command-regexp (regexp &optional marker-char)
@@ -1243,6 +1250,14 @@ Update all processes which resides in DIRECTORY."
   (if-let* ((process-id (plist-get detached-buffer-process :id))
             (process (detached-get-process process-id)))
       (detached-copy-process-output process)
+    (message "No detached process in current context")))
+
+(defun detached-copy-command-in-buffer ()
+  "Copy process command in buffer."
+  (interactive nil detached-mode)
+  (if-let* ((process-id (plist-get detached-buffer-process :id))
+            (process (detached-get-process process-id)))
+      (detached-copy-process-command process)
     (message "No detached process in current context")))
 
 (defun detached-switch-to-view ()
