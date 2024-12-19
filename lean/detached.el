@@ -593,6 +593,14 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   "Return command running in PROCESS."
   (plist-get process :command))
 
+(defun detached-process-output (process)
+  "Return the output of PROCESS."
+  (let ((detached-process-id (detached-process-id process)))
+    (with-temp-buffer
+      (insert-file-contents (detached-process-log process))
+      (detached-output-mode)
+      (buffer-string))))
+
 (defun detached-process-host (process)
   "Return the hostname of PROCESS."
   (or (file-remote-p (detached-process-directory process) 'host)
@@ -1017,6 +1025,15 @@ If multiple exists in the database the user can select which one to open."
                                        :key "annotation"
                                        :value (unless (string-empty-p annotation) annotation))))
 
+(defun detached-copy-process-output (process)
+  "Copy PROCESS output to clipboard."
+  (interactive (list
+                (detached-select-process)))
+  (when process
+    (with-temp-buffer
+      (insert (detached-process-output process))
+      (kill-new (buffer-string)))))
+
 ;;;;; Dired
 
 (defun detached-dired-mark-files-command-regexp (regexp &optional marker-char)
@@ -1219,6 +1236,14 @@ Update all processes which resides in DIRECTORY."
             (process (detached-get-process process-id)))
       (detached-annotate-process process)
     (message "No detached process in current context")) )
+
+(defun detached-copy-output-in-buffer ()
+  "Copy process output in buffer."
+  (interactive nil detached-mode)
+  (if-let* ((process-id (plist-get detached-buffer-process :id))
+            (process (detached-get-process process-id)))
+      (detached-copy-process-output process)
+    (message "No detached process in current context")))
 
 (defun detached-switch-to-view ()
   "Switch to view of the current detached process."
