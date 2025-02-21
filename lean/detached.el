@@ -671,7 +671,10 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 
   (eval-when-compile
     ;; Detached functions
-    (define-detached-function async-shell-command)
+    (define-detached-function async-shell-command
+                              :overrides
+                              ;; Avoid having echo of input shown
+                              ((comint-process-echoes t)))
 
     ;; Attach functions
     (define-detached-attach-function async-shell-command
