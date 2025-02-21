@@ -1483,7 +1483,7 @@ The default value is 0 if no exit code is found in the log."
         (goto-char (point-max))
         (forward-line -1)
         (beginning-of-line)
-        (if (search-forward-regexp regexp)
+        (if (search-forward-regexp regexp nil t)
             (string-to-number (match-string 1))
           0)))))
 
