@@ -1004,6 +1004,47 @@ Optionally if COMPILE is t then mimic compilation mode."
         (make-comint-in-buffer (format "detached-terminate-%s" detached-process-id) buffer detached-process-shell nil "-i"))
     (message "No running process to terminate")))
 
+(defun detached-maybe-cleanup-socket (process)
+  "Remove PROCESS's dtach socket if it is not possible to connect to."
+  (cl-letf* ((detached-process-id (detached-process-id process))
+             (default-directory (detached-process-directory process))
+             (buffer (get-buffer-create (format "*detached-test-attach:%s" detached-process-id))))
+    (with-detached-process :process-mode 'attach
+                           :body (cl-letf* (((getenv "HISTFILE") "")
+                                            (tramp-histfile-override nil)
+                                            (comint-input-ring-file-name nil)
+                                            (termination-delay 1.0)
+                                            (comint-buffer (make-comint-in-buffer
+                                                            (format "detached-test-attach:%s" detached-process-id)
+                                                            buffer
+                                                            "detached"))
+                                            (comint-exec-hook
+                                             `(,(lambda ()
+                                                  (run-with-timer termination-delay nil
+                                                                  (lambda ()
+                                                                    ;; Kill buffer
+                                                                    (with-current-buffer buffer
+                                                                      (let ((kill-buffer-query-functions nil))
+                                                                        (kill-process (get-buffer-process comint-buffer))
+                                                                        (kill-buffer)))))))))
+                                   (set-process-sentinel (get-buffer-process comint-buffer)
+                                                         (lambda (_proc event)
+                                                           (when (string-match-p "^exited abnormally.*" event)
+                                                             ;; Delete socket
+                                                             (delete-file (detached-process-socket process :relative-path t)))))))))
+
+(defun detached-cleanup-sockets ()
+  "Delete sockets which are not possible to connect to.
+
+For unknown reason some sockets exists even if a computer has been
+rebooted, this causes them to show up in detached as running
+indenfintely.  This function can be called to cleanup such sockets."
+  ;; TODO: Understand why sockets sometimes remains
+  (interactive)
+  (when-let* ((processes (seq-filter #'detached-process-running-p
+                                     (detached-get-processes))))
+    (seq-do #'detached-maybe-cleanup-socket processes)))
+
 (defun detached-open-process-directory ()
   "Open the detached process directory.
 If multiple exists in the database the user can select which one to open."
