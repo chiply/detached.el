@@ -1063,11 +1063,11 @@ If multiple exists in the database the user can select which one to open."
   "Annotate PROCESS."
   (interactive (list
                 (detached-select-process)))
-  (when-let* ((annotation (read-string "Annotation: " )))
+  (when-let* ((annotation (read-string "Annotation: " (detached-process-annotation process))))
     ;; If empty string send nil to database
     (detached--db-update-process-value :id (detached-process-id process)
                                        :key "annotation"
-                                       :value (unless (string-empty-p annotation) annotation))))
+                                       :value (unless (string-empty-p annotation) annotation)))))
 
 (defun detached-copy-process-output (process)
   "Copy PROCESS output to clipboard."
