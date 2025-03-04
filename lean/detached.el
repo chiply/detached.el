@@ -37,6 +37,7 @@
 (require 'filenotify)
 (require 'notifications)
 (require 'subr-x)
+(require 'sqlite)
 
 ;;;; Forward declarations
 
@@ -170,6 +171,11 @@ If the value is nil use all of the context."
   :type 'integer
   :group 'detached)
 
+(defcustom detached-metadata-annotators nil
+  "An alist of functions to use for annotating metadata."
+  :type 'list
+  :group 'detached)
+
 ;;;;; Public
 
 (defvar detached-process-id nil
@@ -196,7 +202,8 @@ If the value is nil use all of the context."
                                 "status TEXT"
                                 "exit_code INTEGER"
                                 "history TEXT"
-                                "number_of_input INTEGER")
+                                "number_of_input INTEGER"
+                                "metadata BLOB")
   "The schema of the `detached' database.")
 
 (defvar detached--db-connection nil
@@ -479,7 +486,8 @@ Optionally provide a PREDICATE to filter the candidates with."
                                :start-time (time-to-seconds)
                                :status "initialized"
                                :exit-code 0
-                               :number-of-input 0)
+                               :number-of-input 0
+                               :metadata (prin1-to-string (detached--generate-metadata)))
      ;; Monitor directory where .socket and .log resides
      (unless (file-exists-p process-directory)
        (make-directory process-directory t))
@@ -632,6 +640,9 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   "Return the working directory of PROCESS."
   (plist-get process :working-directory))
 
+(defun detached-process-metadata (process)
+  "Return metadatafor PROCESS."
+  (plist-get process :metadata))
 
 ;;;;; Setup
 
@@ -892,6 +903,10 @@ This function uses the `notifications' library."
     (detached--db-update-process-value :id id
                                        :key "number_of_input"
                                        :value (1+ (detached-process-number-of-input process)))))
+
+(defun detached-process-get-metadata-value (process key)
+  "Return metadata value for KEY off PROCESS."
+  (alist-get key (detached-process-metadata process) 0 0 #'string=))
 
 ;;;; Commands
 
@@ -1841,7 +1856,8 @@ Optionally provide the END-TIME to register in the database."
                                          status
                                          exit-code
                                          history
-                                         number-of-input)
+                                         number-of-input
+                                         metadata)
   "Add a process to the detached database.
 
 ID is the ID of the process.
@@ -1860,11 +1876,12 @@ END-TIME is the time the process ended.
 STATUS is the state of the process.
 EXIT-CODE is the exit code of the process.
 HISTORY is the history of the process.
-NUMBER-OF-INPUT is the number of inputs the process has received."
+NUMBER-OF-INPUT is the number of inputs the process has received.
+METADATA is additional information about the process."
   (let ((rows '("id" "origin" "command" "type" "log_type" "dtach_type"
                 "directory" "working_directory" "name" "annotation"
                 "attach" "start_time" "end_time" "status" "exit_code"
-                "history" "number_of_input")))
+                "history" "number_of_input" "metadata")))
     (sqlite-execute detached--db-connection
                     (format "INSERT INTO processes (%s) VALUES (%s);"
                             (string-join rows ", ")
@@ -1872,7 +1889,7 @@ NUMBER-OF-INPUT is the number of inputs the process has received."
                     `(,id ,origin ,command ,type ,log-type ,dtach-type
                           ,directory ,working-directory ,name ,annotation
                           ,attach ,start-time ,end-time ,status ,exit-code
-                          ,history ,number-of-input))))
+                          ,history ,number-of-input ,metadata))))
 
 (defun detached--db-delete-process (&key id)
   "Delete the process with ID."
@@ -1905,7 +1922,7 @@ NUMBER-OF-INPUT is the number of inputs the process has received."
   (pcase-let* ((`(,id ,origin ,command ,type ,log-type ,dtach-type
                       ,directory ,working-directory ,name
                       ,annotation ,attach ,start-time ,end-time
-                      ,status ,exit-code ,history ,number-of-input)
+                      ,status ,exit-code ,history ,number-of-input ,metadata)
                 process))
     `(:id ,id
           :origin ,origin
@@ -1923,7 +1940,8 @@ NUMBER-OF-INPUT is the number of inputs the process has received."
           :status ,status
           :exit-code ,exit-code
           :history ,history
-          :number-of-input ,number-of-input)))
+          :number-of-input ,number-of-input
+          :metadata ,(read metadata))))
 
 ;;;;; Dired
 
@@ -2231,6 +2249,14 @@ NUMBER-OF-INPUT is the number of inputs the process has received."
   (when detached-process-id
     (detached-mode)
     (detached--set-buffer-process)))
+
+(defun detached--generate-metadata ()
+  "Return an alist of process's metadata."
+  (seq-map (lambda (annotator)
+             (let ((name (car annotator))
+                   (func (cdr annotator)))
+               `(,name . ,(funcall func))))
+           detached-metadata-annotators))
 
 ;;;; Modes
 

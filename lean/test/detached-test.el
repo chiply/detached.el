@@ -40,7 +40,8 @@
         :status ,(or status "running")
         :exit-code ,(or exit-code 0)
         :history "~/.bash_history"
-        :number-of-input 0))
+        :number-of-input 0
+        :metadata nil))
 
 (defun detached-db-test--add-process (process)
   "Add PROCESS to the database."
@@ -60,7 +61,8 @@
                             :end-time (plist-get process :end-time)
                             :exit-code (plist-get process :exit-code)
                             :history (plist-get process :history)
-                            :number-of-input (plist-get process :number-of-input)))
+                            :number-of-input (plist-get process :number-of-input)
+                            :metadata (prin1-to-string (plist-get process :metadata))))
 
 ;;;; Tests
 
