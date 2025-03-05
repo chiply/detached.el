@@ -25,6 +25,7 @@
 
 (require 'detached)
 (require 'files)
+(require 'magit)
 (require 'vc-git)
 
 ;;;; Functions
@@ -33,7 +34,9 @@
   "Return the git commit."
   (let ((detached--process-config nil))
     (when-let* ((is-git-directory (vc-git-root default-directory)))
-      (vc-git-command nil 0 nil "rev-parse" "HEAD"))))
+      (with-temp-buffer
+        (vc-git-command (current-buffer) 0 nil "rev-parse" "HEAD")
+        (string-trim (buffer-string))))))
 
 (defun detached-git-diff ()
   "Return the git diff."
@@ -47,14 +50,11 @@
 
 ;;;; Commands
 
-(defun detached-git-view-diff (process)
-  "Open a buffer with the git diff of PROCESS."
-  (interactive (list (detached-select-process (lambda (candidate)
-                                                (when-let* ((process (cdr candidate))
-                                                            (metadata (plist-get process :metadata)))
-                                                  (alist-get "git-diff" metadata nil nil #'string=))))))
+(defun detached-git-view-unstaged-changes (process)
+  "Open a buffer with the unstaged changes of PROCESS."
+  (interactive (list (detached-select-process #'detached-git-metadata-p)))
   (when process
-    (let ((buffer (get-buffer-create (format "*detached-git-diff:%s*" (detached-process-id process))))
+    (let ((buffer (get-buffer-create (format "*detached-git-unstaged-changes:%s" (detached-process-id process))))
           (diff (alist-get "git-diff" (plist-get process :metadata) nil nil #'string=)))
       (with-current-buffer buffer
         (let ((inhibit-read-only t))
@@ -64,12 +64,23 @@
           (read-only-mode)
           (display-buffer (current-buffer) detached-display-buffer-action))))))
 
+(defun detached-git-view-commit (process)
+  "View the commit of PROCESS."
+  (interactive (list (detached-select-process #'detached-git-metadata-p)))
+  (when-let* ((commit (detached-process-get-metadata-value process "git-commit"))
+              (default-directory (detached-process-working-directory process)))
+    (magit-show-commit commit)))
+
+(defun detached-git-view-log (process)
+  "View the git log of PROCESS."
+  (interactive (list (detached-select-process #'detached-git-metadata-p)))
+  (when-let* ((commit (detached-process-get-metadata-value process "git-commit"))
+              (default-directory (detached-process-working-directory process)))
+    (magit-log-other `(,commit))))
+
 (defun detached-git-restore-state (process)
   "Restore the git state of PROCESS."
-  (interactive (list (detached-select-process (lambda (candidate)
-                                                (when-let* ((process (cdr candidate))
-                                                            (metadata (plist-get process :metadata)))
-                                                  (alist-get "git-diff" metadata nil nil #'string=))))))
+  (interactive (list (detached-select-process #'detached-git-metadata-p)))
   (when-let* ((default-directory (detached-process-working-directory process)))
     (if (detached-git-diff)
         (message "There are uncommitted changes, cannot restore git state.")
@@ -77,6 +88,14 @@
       (detached-git--apply-diff process))))
 
 ;;;; Support functions
+
+(defun detached-git-metadata-p (candidate)
+  "Return t if CANDIDATE has git metadata."
+  (when-let* ((process (cdr candidate))
+              (commit (detached-process-get-metadata-value process "git-commit"))
+              (diff (detached-process-get-metadata-value process "git-diff")))
+    (and (stringp commit)
+         (stringp diff))))
 
 (defun detached-git--apply-diff (process)
   "Apply a git patch from a detached PROCESS."
