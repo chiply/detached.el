@@ -75,8 +75,9 @@
   "View the git log of PROCESS."
   (interactive (list (detached-select-process #'detached-git-metadata-p)))
   (when-let* ((commit (detached-process-get-metadata-value process "git-commit"))
-              (default-directory (detached-process-working-directory process)))
-    (magit-log-other `(,commit))))
+              (default-directory (detached-process-working-directory process))
+              (args '("--graph" "-n10" "--decorate")))
+    (magit-log-other `(,commit) args nil)))
 
 (defun detached-git-restore-state (process)
   "Restore the git state of PROCESS."
