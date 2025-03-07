@@ -25,7 +25,7 @@
 
 (require 'detached)
 (require 'files)
-(require 'magit)
+(require 'vc)
 (require 'vc-git)
 
 ;;;; Functions
@@ -54,7 +54,8 @@
   "Open a buffer with the unstaged changes of PROCESS."
   (interactive (list (detached-select-process #'detached-git-metadata-p)))
   (when process
-    (let ((buffer (get-buffer-create (format "*detached-git-unstaged-changes:%s" (detached-process-id process))))
+    (let ((detached-process-id (detached-process-id process))
+          (buffer (get-buffer-create (format "*detached-git-unstaged-changes:%s" (detached-process-id process))))
           (diff (alist-get "git-diff" (plist-get process :metadata) nil nil #'string=)))
       (with-current-buffer buffer
         (let ((inhibit-read-only t))
@@ -62,22 +63,17 @@
           (insert diff)
           (diff-mode)
           (read-only-mode)
+          (detached--enable-in-buffer)
           (display-buffer (current-buffer) detached-display-buffer-action))))))
-
-(defun detached-git-view-commit (process)
-  "View the commit of PROCESS."
-  (interactive (list (detached-select-process #'detached-git-metadata-p)))
-  (when-let* ((commit (detached-process-get-metadata-value process "git-commit"))
-              (default-directory (detached-process-working-directory process)))
-    (magit-show-commit commit)))
 
 (defun detached-git-view-log (process)
   "View the git log of PROCESS."
   (interactive (list (detached-select-process #'detached-git-metadata-p)))
-  (when-let* ((commit (detached-process-get-metadata-value process "git-commit"))
-              (default-directory (detached-process-working-directory process))
-              (args '("--graph" "-n10" "--decorate")))
-    (magit-log-other `(,commit) args nil)))
+  (when-let* ((detached-process-id (detached-process-id process))
+              (commit (detached-process-get-metadata-value process "git-commit"))
+              (default-directory (detached-process-working-directory process)))
+    (vc-print-log-internal 'Git `(,default-directory) commit t)
+    (detached--enable-in-buffer)))
 
 (defun detached-git-restore-state (process)
   "Restore the git state of PROCESS."
@@ -87,6 +83,24 @@
         (message "There are uncommitted changes, cannot restore git state.")
       (detached-git--checkout-commit process)
       (detached-git--apply-diff process))))
+
+(defun detached-git-switch-to-log ()
+  "Switch to git log of process."
+  (interactive nil detached-mode)
+  (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
+            (process-id (plist-get detached-buffer-process :id))
+            (process (detached-get-process process-id)))
+      (detached-git-view-log process)
+    (message "No detached process in current context")))
+
+(defun detached-git-switch-to-unstaged ()
+  "Switch to unstaged changes of process."
+  (interactive nil detached-mode)
+  (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
+            (process-id (plist-get detached-buffer-process :id))
+            (process (detached-get-process process-id)))
+      (detached-git-view-unstaged-changes process)
+    (message "No detached process in current context")))
 
 ;;;; Support functions
 

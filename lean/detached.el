@@ -1374,7 +1374,7 @@ Update all processes which resides in DIRECTORY."
                 ('tail 'tail)
                 ('view 'view)
                 ('compile 'compile)
-                (_ 'view))))
+                (_ 'other))))
     (setq detached-buffer-process `(:id ,detached-process-id :mode ,mode))))
 
 (defun detached--get-process-directory (host)
