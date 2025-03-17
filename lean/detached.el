@@ -979,7 +979,8 @@ Optionally if COMPILE is t then mimic compilation mode."
 (defun detached-compile-process (process)
   "View the output of a detached PROCESS in compilation mode."
   (interactive (list (detached-select-process)))
-  (detached-view-process process 'compile))
+  (when process
+    (detached-view-process process 'compile)))
 
 (defun detached-terminate-process (process)
   "Terminate the detached PROCESS."
