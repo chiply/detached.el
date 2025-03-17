@@ -1020,6 +1020,16 @@ Optionally if COMPILE is t then mimic compilation mode."
         (make-comint-in-buffer (format "detached-terminate-%s" detached-process-id) buffer detached-process-shell nil "-i"))
     (message "No running process to terminate")))
 
+(defun detached-delete-process (process)
+  "Delete PROCESS.
+
+The command does not support deletion of running processes."
+  (interactive (list (detached-select-process)))
+  (when process
+    (if (detached-process-running-p process)
+        (message "Can't delete a running process")
+      (delete-file (detached-process-log process :relative-path nil)))))
+
 (defun detached-maybe-cleanup-socket (process)
   "Remove PROCESS's dtach socket if it is not possible to connect to."
   (cl-letf* ((detached-process-id (detached-process-id process))
