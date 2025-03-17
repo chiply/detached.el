@@ -1892,7 +1892,7 @@ METADATA is additional information about the process."
                           ,attach ,start-time ,end-time ,status ,exit-code
                           ,history ,number-of-input ,metadata))))
 
-(defun detached--db-delete-process (&key id)
+(cl-defun detached--db-delete-process (&key id)
   "Delete the process with ID."
   (sqlite-execute detached--db-connection
                   "DELETE FROM processes WHERE id = ?;"
