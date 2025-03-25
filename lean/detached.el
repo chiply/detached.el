@@ -332,8 +332,7 @@ Accepts the following ARGS:
          (cl-letf* (,@overrides)
            (with-detached-process ,@params
                                   :origin (quote ,origin)
-                                  :body (apply adviced-fn adviced-args))))
-       (advice-add #',fn :around #',advice-name))))
+                                  :body (apply adviced-fn adviced-args)))))))
 
 (defmacro define-detached-attach-function (fn &rest args)
   "Define a `detached' attach function for FN based on config in ARGS.
@@ -702,6 +701,8 @@ Make the path relative to the process host if RELATIVE-PATH is t."
                                                   (lambda (&rest _args)
                                                     ;; Avoid recording the command when attaching
                                                     (detached-process-command process))))))
+  ;; Advices
+  (advice-add 'async-shell-command :around #'detached-async-shell-command)
 
   ;; Hooks
   (add-hook 'shell-command-mode-hook #'detached--enable-in-buffer))
@@ -721,7 +722,11 @@ Make the path relative to the process host if RELATIVE-PATH is t."
                                      :overrides (((symbol-function #'compilation-read-command)
                                                   (lambda (_command)
                                                     ;; Avoid recording the command when attaching
-                                                    (detached-process-command process)))))))
+                                                    (detached-process-command process))))))
+
+  ;; Advices
+  (advice-add 'compile :around #'detached-compile)
+  (advice-add 'recompile :around #'detached-recompile))
 
 (defun detached-setup-python ()
   "Setup integration with `python'."
@@ -742,6 +747,9 @@ Make the path relative to the process host if RELATIVE-PATH is t."
                                                   (lambda (&rest _args)
                                                     ;; Avoid asking and recording the command when attaching
                                                     (detached-process-command process))))))
+
+  ;; Advices
+  (advice-add 'run-python :around #'detached-run-python)
 
   ;; Hooks
   (add-hook 'inferior-python-mode-hook #'detached--enable-in-buffer)
@@ -822,6 +830,8 @@ Make the path relative to the process host if RELATIVE-PATH is t."
                                              (org-babel-python-initiate-session python-shell-buffer-name))))
 
   ;; Advices
+  (advice-add 'org-babel-execute:shell :around #'detached-org-babel-execute:shell)
+  (advice-add 'org-babel-execute:python :around #'detached-org-babel-execute:python)
   (advice-add 'org-babel-sh-evaluate :around #'detached--org-id-uuid)
   (advice-add 'org-babel-python-async-evaluate-session :around #'detached--org-id-uuid))
 
