@@ -36,6 +36,7 @@
 (require 'ansi-color)
 (require 'filenotify)
 (require 'notifications)
+(require 'project)
 (require 'subr-x)
 (require 'sqlite)
 
@@ -643,6 +644,13 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 (defun detached-process-metadata (process)
   "Return metadatafor PROCESS."
   (plist-get process :metadata))
+
+(defun detached-process-project-root (process)
+  "Return project root of PROCESS."
+  (with-temp-buffer
+    (when-let* ((default-directory (detached-process-working-directory process))
+                (project (project-current)))
+      (project-root project))))
 
 ;;;;; Setup
 
