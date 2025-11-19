@@ -50,7 +50,6 @@ The only thing that has been added are the extra escapes.
 #+end_src
 
 * Ideas
-
 ** Database
 
 An improvement would be to utilize the builtin =sqlite= functionality which =Emacs 29+= has. This would make the package more stable, the current text file based database is fragile. It seems like =sqlite= would provide a lock when writing to the database which then could simplify the multiple Emacs watching the same detached socket files.
@@ -79,6 +78,57 @@ Would it be possible to come up with a solution which uses =advices= (most likel
 ** Simplify features
 
 Utilize the built-in features instead of re-inventing the wheel. When the user wants to rerun a detached command, use the same approach as previously used, e.g. =async-shell-command=. Then =detached= doesn't need to act as an interface to rerun commands which is nice, but a bit overkill.
+
+** Metadata support
+
+Add option to have additional table where custom metadata could be added and stored.
+
+#+begin_src emacs-lisp
+  (require 'sqlite)
+
+  (let ((db (sqlite-open "example-database.sqlite")))
+    ;; Create a table with id, name, and metadata
+    (sqlite-execute db "CREATE TABLE example (
+    id INTEGER PRIMARY KEY,
+    name TEXT,
+    metadata BLOB
+  );")
+
+    ;; Define an alist for metadata
+    (setq metadata-alist '((foo . "value1") (bar . 1)))
+
+    ;; Serialize the metadata alist
+    (setq serialized-metadata (prin1-to-string metadata-alist))
+
+    ;; Insert data into the table
+    (sqlite-execute db "INSERT INTO example (id, name, metadata) VALUES (?, ?, ?);"
+                    (list 1 "Alice" serialized-metadata))
+
+    ;; Retrieve and deserialize data from the table
+    (setq result (sqlite-execute db "SELECT metadata FROM example;"))
+
+    ;; Print the result
+    (message "Result: %S" (read (car result)))
+
+    ;; Close the database connection
+    (sqlite-close db)
+
+    (delete-file "example-database.sqlite"))
+#+end_src
+
+#+RESULTS:
+
+Add a new metadata field to existing database.
+
+#+begin_src emacs-lisp
+  (sqlite-execute detached--db-connection "ALTER TABLE processes ADD COLUMN metadata blob;")
+#+end_src
+
+Update all rows to a good default value.
+
+#+begin_src emacs-lisp
+  (sqlite-execute detached--db-connection "UPDATE processes SET metadata = 'nil'")
+#+end_src
 
 * Conclusions
 ** Sessions
