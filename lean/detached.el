@@ -216,8 +216,8 @@ If the value is nil use all of the context."
 (defvar-local detached--buffer-history-count 0
   "The history count in the current buffer.")
 
-(defvar detached--host-connection-status nil
-  "An alist of the connection status of different hosts.")
+(defvar detached--host-sync-timers nil
+  "Alist of (HOST . TIMER) for pending host synchronization timers.")
 
 ;;;;; Faces
 
@@ -807,7 +807,10 @@ This function uses the `notifications' library."
   ;; Update session
   (when-let* ((id (plist-get detached-buffer-process :id))
                (process (detached-get-process id))
-               (is-session (detached-process-session-p process)))
+               (is-session (detached-process-session-p process))
+               ;; TODO: Harmonize with other is-allowed
+               (is-allowed (member (detached-process-origin process)
+                             '(shell))))
 
     ;; Only update this if we are running `detached'
     (setq detached--buffer-history-count (1+ detached--buffer-history-count))
@@ -929,6 +932,9 @@ Optionally if COMPILE is t then mimic compilation mode."
                                          (call-interactively #'comint-interrupt-subjob))
                                        (run-with-timer termination-delay nil
                                          (lambda ()
+                                           ;; Possibly clean-up after termination
+                                           (detached-maybe-cleanup-socket process)
+
                                            ;; Kill shell buffer
                                            (with-current-buffer buffer
                                              (let ((kill-buffer-query-functions nil))
@@ -972,10 +978,13 @@ The command does not support deletion of running processes."
                                        (kill-buffer)))))))))
               (set-process-sentinel (get-buffer-process comint-buffer)
                 (lambda (_proc event)
-                  (message "The event is %s" event)
                   (when (string-match-p "^exited abnormally.*" event)
                     ;; Delete socket
-                    (delete-file (detached-process-socket process :relative-path t)))))))))
+                    (let ((socket (detached-process-socket process :relative-path nil)))
+                      (message "Deleting danging socket: %s" socket)
+                      (delete-file socket)
+                      ;; TODO: This manual deletion should not be needed, the monitor should capture deletion of the socket, but that is not done, why?
+                      (detached--db-delete-process :id (detached-process-id process))))))))))
 
 (defun detached--cleanup-sockets ()
   "Delete sockets which are not possible to connect to."
@@ -986,9 +995,8 @@ The command does not support deletion of running processes."
     (seq-group-by #'detached-process-directory)
     ;; Keep groups with connected process directories
     (seq-filter (lambda (process-group)
-                  (eq 'connected
-                    (alist-get (detached--get-directory-host (car process-group))
-                      detached--host-connection-status))))
+                  (member (car process-group)
+                    (thread-last detached--monitored-directories (seq-map #'car)))))
     ;; Remove group identifier
     (seq-mapcat #'cdr)
     ;; Cleanup sockets if necessary
@@ -1397,12 +1405,13 @@ Update all processes which resides in DIRECTORY."
   "Return command to attach to PROCESS.
 
   Optionally specify the RETURN-TYPE."
-  (let* ((socket (detached-process-socket process
-                   :relative-path t))
-          (command `(,detached-dtach-program "-a" ,socket)))
-    (if (eq 'list return-type)
-      command
-      (string-join command " "))))
+  (with-connection-local-variables
+    (let* ((socket (detached-process-socket process
+                     :relative-path t))
+            (command `(,detached-dtach-program "-a" ,socket)))
+      (if (eq 'list return-type)
+        command
+        (string-join command " ")))))
 
 (defun detached--process-tail-cmd (process)
   "Return tail command for tailing a PROCESS."
@@ -1652,26 +1661,22 @@ the `comint-input-ring' is used instead to the record the history."
   (or (string= "localhost" host)
     (file-remote-p host nil 'connected)))
 
-(defun detached--update-host-connection-status ()
-  "Update the connection statuses."
-  (let* ((hosts (seq-map #'detached--get-directory-host
-                  (detached-get-process-directories))))
-    (setq detached--host-connection-status
-      (mapcar (lambda (host)
-                (cons host
-                  (if (detached--is-connected-to-host-p host)
-                    'connected
-                    'disconnected)))
-        hosts))))
-
-(defun detached--tramp-post-process-creation (_proc vec)
+(defun detached--tramp-post-process-creation (proc vec)
   "Run after a TRAMP connection has been established use VEC."
-  ;; TODO: Look into making this correct for all use-cases
-  (let ((host (concat "/" (tramp-file-name-method vec) ":"
-                (when (tramp-file-name-user vec) (concat (tramp-file-name-user vec) "@"))
-                (tramp-file-name-host vec)
-                ":")))
-    (detached--sync-database-with-host host)))
+  (unless (string= "gio" (process-name proc))
+    ;; Only proceed if the process is not a monitor
+    (let ((host (concat "/" (tramp-file-name-method vec) ":"
+                  ;; TODO: Look into making this correct for all use-cases
+                  (when (tramp-file-name-user vec) (concat (tramp-file-name-user vec) "@"))
+                  (tramp-file-name-host vec)
+                  ":"))
+           (monitored-hosts (thread-last detached--monitored-directories
+                              (seq-map #'car)
+                              (seq-map #'detached--get-directory-host)
+                              (seq-uniq))))
+      (if (member host monitored-hosts)
+        (message "host %s already monitored" host)
+        (detached--sync-database-with-host host)))))
 
 (defun detached--initialize-remote-connections ()
   "Initialize connections to remote hosts."
@@ -1679,8 +1684,7 @@ the `comint-input-ring' is used instead to the record the history."
     (seq-map #'detached-process-directory)
     (seq-uniq)
     (seq-filter #'file-remote-p)
-    (seq-do #'detached--connect-to-host))
-  (detached--update-host-connection-status))
+    (seq-do #'detached--connect-to-host)))
 
 (defun detached--get-processes-in-process-directory (process-directory)
   "Return all the processes in PROCESS-DIRECTORY."
@@ -1706,10 +1710,12 @@ the `comint-input-ring' is used instead to the record the history."
     (seq-filter (lambda (it) (string= (detached--get-directory-host it)
                                host)))))
 
-(defun detached--sync-database-with-host (host)
-  "Synchronize the process directories on HOST with the database."
+(defun detached--do-host-sync (host)
+  "Perform the actual synchronization for HOST."
+  (message "Syncing database with host: %s" host)
   (thread-last (detached--get-host-process-directories host)
     (seq-do (lambda (process-directory)
+              (message "Syncing process directory: %s" process-directory)
               (if (file-exists-p process-directory)
                 ;; Directory exists
                 (progn (detached--monitor-directory process-directory)
@@ -1722,6 +1728,29 @@ the `comint-input-ring' is used instead to the record the history."
                   (seq-filter (lambda (it)
                                 (string= process-directory (detached-process-directory it))))
                   (seq-do (lambda (it) (detached--db-delete-process :id (plist-get it :id))))))))))
+
+(defun detached--sync-database-with-host (host)
+  "Synchronize the process directories on HOST with the database."
+  ;; TODO: We need to delay the synchronization for remote hosts because at this point TRAMP has not finalized the initialization.
+  ;; Look into if there is a more clean way to do this
+  (cond
+    ;; Localhost: sync immediately without delay
+    ((string= host "localhost")
+      (detached--do-host-sync host))
+    ;; Remote host: check if timer already scheduled
+    ((alist-get host detached--host-sync-timers nil nil #'string=)
+      (message "Skipping sync for host %s - timer already scheduled" host))
+    ;; Remote host: schedule delayed sync
+    (t
+      (let* ((tramp-initialization-delay 3)
+              (timer (run-at-time tramp-initialization-delay nil
+                       (lambda ()
+                         ;; Remove from pending list when sync completes
+                         (setq detached--host-sync-timers
+                           (assoc-delete-all host detached--host-sync-timers))
+                         (detached--do-host-sync host)))))
+        ;; Store the timer in the alist
+        (push (cons host timer) detached--host-sync-timers)))))
 
 (defun detached--process-sync-status (process)
   "Synchronize the status of PROCESS."
@@ -1822,13 +1851,7 @@ Optionally provide the END-TIME to register in the database."
   "The TRAMP connection to PROCESS-DIRECTORY has been closed."
   ;; Remove the watch since it has been invalidated
   (setq detached--monitored-directories
-    (assoc-delete-all process-directory detached--monitored-directories #'string=))
-
-  ;; Update connection status for the host
-  (let ((host (detached--get-directory-host process-directory)))
-    (setq detached--host-connection-status
-      (cons (cons host 'disconnected)
-        (assoc-delete-all host detached--host-connection-status)))))
+    (assoc-delete-all process-directory detached--monitored-directories #'string=)))
 
 (defun detached--monitor-handler (event)
   "Act on EVENT in a detached process directory."
