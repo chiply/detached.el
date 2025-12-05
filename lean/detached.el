@@ -1331,23 +1331,24 @@ Update all processes which resides in DIRECTORY."
   "Return command to create a `detached' PROCESS.
 
   Optionally specify the RETURN-TYPE."
-  (let* ((return-string (eq return-type 'string))
-          (command  (if (eq (detached-process-log-type process) 'terminal)
-                      `(,detached-dtach-program
-                         "-c" ,(detached-process-socket process :relative-path t)
-                         "-z" "-r" "none" ,detached-process-shell "-c"
-                         ,(if return-string
-                            (format "\"%s\"" (detached--process-script-cmd process return-string))
-                            (detached--process-script-cmd process return-string)))
-                      `(,detached-dtach-program
-                         "-c" ,(detached-process-socket process :relative-path t)
-                         "-z" "-r" "none" ,detached-process-shell "-c"
-                         ,(if return-string
-                            (format "\"%s\"" (detached--process-tee-cmd process return-string))
-                            (detached--process-tee-cmd process return-string))))))
-    (if return-string
-      (string-join command " ")
-      command)))
+  (with-connection-local-variables
+    (let* ((return-string (eq return-type 'string))
+            (command  (if (eq (detached-process-log-type process) 'terminal)
+                        `(,detached-dtach-program
+                           "-c" ,(detached-process-socket process :relative-path t)
+                           "-z" "-r" "none" ,detached-process-shell "-c"
+                           ,(if return-string
+                              (format "\"%s\"" (detached--process-script-cmd process return-string))
+                              (detached--process-script-cmd process return-string)))
+                        `(,detached-dtach-program
+                           "-c" ,(detached-process-socket process :relative-path t)
+                           "-z" "-r" "none" ,detached-process-shell "-c"
+                           ,(if return-string
+                              (format "\"%s\"" (detached--process-tee-cmd process return-string))
+                              (detached--process-tee-cmd process return-string))))))
+      (if return-string
+        (string-join command " ")
+        command))))
 
 (defun detached--process-script-cmd (process &optional quote)
   "Return script command for creating a PROCESS.
