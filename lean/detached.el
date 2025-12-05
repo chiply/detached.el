@@ -153,6 +153,9 @@
   :group 'detached
   :type 'sexp)
 
+(defcustom detached-shell-enabled nil
+  "If t enabled if nil disabled.")
+
 (defcustom detached-tail-context-limit nil
   "Number of lines to limit context to when tailing.
 If the value is nil use all of the context."
@@ -314,16 +317,25 @@ Accepts the following ARGS:
   :overrides - The overrides to use in the detached function.
   :body - The body to evaluate."
   (let ((advice-name (intern (concat "detached-" (symbol-name fn))))
+         (enabled-name (intern (concat "detached-" (symbol-name fn) "-enabled")))
          (params (seq-copy args))
          (overrides (or (plist-get args :overrides) (list (quote (_ignore t)))))
          (origin (or (plist-get :origin args) fn)))
     `(progn
        (defun ,advice-name (adviced-fn &rest adviced-args)
          "Advice for function ADVICED-FN."
-         (cl-letf* (,@overrides)
-           (with-detached-process ,@params
-             :origin (quote ,origin)
-             :body (apply adviced-fn adviced-args)))))))
+         (if ,enabled-name
+           (cl-letf* (,@overrides)
+             (with-detached-process ,@params
+               :origin (quote ,origin)
+               :body (apply adviced-fn adviced-args)))
+           (progn
+             (apply adviced-fn adviced-args))))
+
+       (defcustom ,enabled-name nil
+         "If t enabled if nil disabled.")
+
+       (advice-add (quote ,fn) :around (function ,advice-name)))))
 
 (defmacro define-detached-attach-function (fn &rest args)
   "Define a `detached' attach function for FN based on config in ARGS.
@@ -658,8 +670,9 @@ Make the path relative to the process host if RELATIVE-PATH is t."
     (seq-do #'detached--sync-database-with-host))
 
   ;; Keep an eye out when there is a new tramp connection
-  (advice-add 'tramp-post-process-creation :after #'detached--after-tramp-post-process-creation)
-  (detached--initialize-remote-connections)
+  (advice-add 'tramp-post-process-creation :after #'detached--tramp-post-process-creation)
+  ;; TODO: Add option for this to try to initialize remote connections
+  ;; (detached--initialize-remote-connections)
 
   ;; Cleanup lingering sockets
   (detached--cleanup-sockets))
@@ -700,8 +713,6 @@ Make the path relative to the process host if RELATIVE-PATH is t."
                     (lambda (&rest _args)
                       ;; Avoid recording the command when attaching
                       (detached-process-command process))))))
-  ;; Advices
-  (advice-add 'async-shell-command :around #'detached-async-shell-command)
 
   ;; Hooks
   (add-hook 'shell-command-mode-hook #'detached--enable-in-buffer))
@@ -720,11 +731,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
       :overrides (((symbol-function #'compilation-read-command)
                     (lambda (_command)
                       ;; Avoid recording the command when attaching
-                      (detached-process-command process))))))
-
-  ;; Advices
-  (advice-add 'compile :around #'detached-compile)
-  (advice-add 'recompile :around #'detached-recompile))
+                      (detached-process-command process)))))))
 
 (defun detached-setup-shell ()
   "Setup integration with `shell'."
@@ -746,15 +753,15 @@ Make the path relative to the process host if RELATIVE-PATH is t."
       :overrides (((getenv "HISTFILE") "")
                    (shell-history-file-name (detached-process-hist process :relative-path t)))))
 
-  ;; Hooks
-  (add-hook 'shell-mode-hook #'detached--enable-in-buffer)
-  (add-hook 'shell-mode-hook #'detached--comint-no-echo)
-  (add-hook 'shell-mode-hook #'detached--comint-redraw-prompt)
+  ;; Persistent hooks/advices (these have no effect if `detached' is not enabled in the buffer)
   (add-hook 'shell-mode-hook #'detached--comint-save-history-on-kill)
+  (add-hook 'shell-mode-hook #'detached--comint-redraw-prompt)
   (add-hook 'shell-mode-hook #'detached--comint-set-history)
-
-  ;; Advices
+  (add-hook 'shell-mode-hook #'detached--comint-no-echo)
   (advice-add 'shell-cd :around #'detached--shell-update-working-directory)
+  (add-hook 'shell-mode-hook #'detached--enable-in-buffer)
+
+  ;; Hooks
   (advice-add 'shell :around #'detached--shell-override-history))
 
 ;;;;; Other
@@ -1082,33 +1089,37 @@ Optionally privide MARKER-CHAR to unmark files instead."
 
 Optionally use provided BUFFER."
   (interactive)
-  (let* ((default-directory (if current-prefix-arg
-                              (read-directory-name
-		                        "Default directory: " default-directory default-directory
-		                        t nil)
-                              default-directory))
-          (buffer (or buffer (if current-prefix-arg
-                               (get-buffer-create (generate-new-buffer-name "*detached shell*"))
-                               (get-buffer-create "*detached shell*")))))
-    (with-current-buffer buffer
-      (if (eq major-mode 'shell-mode)
-        (select-window
-          (display-buffer buffer detached-display-buffer-action))
-        (with-detached-process
-          :origin 'shell
-          :process-type 'session
-          :dtach-type 'session
-          :name "detached shell"
-          :command-transformer #'detached-command-list-transformer
-          :body (shell buffer))))))
+  (if detached-shell-enabled
+    (let* ((default-directory (if current-prefix-arg
+                                (read-directory-name
+		                          "Default directory: " default-directory default-directory
+		                          t nil)
+                                default-directory))
+            (buffer (or buffer (if current-prefix-arg
+                                 (get-buffer-create (generate-new-buffer-name "*detached shell*"))
+                                 (get-buffer-create "*detached shell*")))))
+      (with-current-buffer buffer
+        (if (eq major-mode 'shell-mode)
+          (select-window
+            (display-buffer buffer detached-display-buffer-action))
+          (with-detached-process
+            :origin 'shell
+            :process-type 'session
+            :dtach-type 'session
+            :name "detached shell"
+            :command-transformer #'detached-command-list-transformer
+            :body (shell buffer)))))
+    (message "`detached-shell-enabled' is nil")))
 
 (defun detached-shell-command ()
   "Start a detached process in `shell'."
   (interactive nil shell-mode)
-  (with-detached-process
-    :origin 'shell
-    :body (let ((comint-input-sender #'detached--shell-input-sender))
-            (comint-send-input))))
+  (if detached-shell-enabled
+    (with-detached-process
+      :origin 'shell
+      :body (let ((comint-input-sender #'detached--shell-input-sender))
+              (comint-send-input)))
+    (message "`detached-shell-enabled' is nil")))
 
 (defun detached-shell-command-attach (process)
   "Attach to a detached PROCESS command in `shell'."
@@ -1605,7 +1616,12 @@ The default value is 0 if no exit code is found in the log."
 
 To avoid having the shell history being cluttered with dtach commands
 the `comint-input-ring' is used instead to the record the history."
-  (cl-letf (((getenv "HISTFILE") ""))
+  (if detached-shell-enabled
+    (cl-letf (((getenv "HISTFILE") ""))
+      (apply (if (called-interactively-p 'any)
+               #'funcall-interactively #'funcall)
+        orig-fun
+        args))
     (apply (if (called-interactively-p 'any)
              #'funcall-interactively #'funcall)
       orig-fun
