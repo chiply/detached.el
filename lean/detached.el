@@ -1638,11 +1638,12 @@ the `comint-input-ring' is used instead to the record the history."
                     'disconnected)))
         hosts))))
 
-(defun detached--after-tramp-post-process-creation (_proc vec)
+(defun detached--tramp-post-process-creation (_proc vec)
   "Run after a TRAMP connection has been established use VEC."
-  (let ((host (concat "/" (tramp-file-name-method vec)
-                (when (tramp-file-name-user vec) (concat ":" (tramp-file-name-user vec)))
-                (when (tramp-file-name-host vec) (concat "@" (tramp-file-name-host vec)))
+  ;; TODO: Look into making this correct for all use-cases
+  (let ((host (concat "/" (tramp-file-name-method vec) ":"
+                (when (tramp-file-name-user vec) (concat (tramp-file-name-user vec) "@"))
+                (tramp-file-name-host vec)
                 ":")))
     (detached--sync-database-with-host host)))
 
