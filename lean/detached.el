@@ -796,12 +796,14 @@ This function uses the `notifications' library."
 (defun detached-comint-send-input (fn &rest args)
   "Increase count after calling FN with ARGS."
   (apply fn args)
-  (setq detached--buffer-history-count (1+ detached--buffer-history-count))
 
   ;; Update session
   (when-let* ((id (plist-get detached-buffer-process :id))
                (process (detached-get-process id))
                (is-session (detached-process-session-p process)))
+
+    ;; Only update this if we are running `detached'
+    (setq detached--buffer-history-count (1+ detached--buffer-history-count))
 
     ;; Write history to file
     (let ((comint-input-ring-file-name (detached-process-hist process)))
