@@ -898,7 +898,7 @@ Optionally if COMPILE is t then mimic compilation mode."
              (default-directory (detached-process-working-directory process))
              (buffer (get-buffer-create (format "*detached-terminate:%s*" detached-process-id))))
     (cl-letf* (((getenv "HISTFILE") "")
-                (tramp-histfile-override nil)
+                (tramp-histfile-override t)
                 (comint-input-ring-file-name nil)
                 (termination-delay 1.0)
                 (comint-exec-hook
@@ -944,7 +944,7 @@ The command does not support deletion of running processes."
               (buffer (get-buffer-create (format "*detached-test-attach:%s" detached-process-id))))
     (with-detached-process :process-mode 'attach
       :body (cl-letf* (((getenv "HISTFILE") "")
-                        (tramp-histfile-override nil)
+                        (tramp-histfile-override t)
                         (comint-input-ring-file-name nil)
                         (termination-delay 1.0)
                         (comint-buffer (make-comint-in-buffer
@@ -1606,7 +1606,8 @@ the `comint-input-ring' is used instead to the record the history."
 
 (defun detached--connect-to-host (host)
   "Try to connect to HOST and return status."
-  (let ((status nil))
+  (let ((tramp-histfile-override t)
+         (status nil))
     (condition-case nil
       (progn
         ;; Attempt to establish TRAMP connection
