@@ -1560,7 +1560,13 @@ The default value is 0 if no exit code is found in the log."
 (defun detached--comint-set-history ()
   "Set process history if process is a session."
   (when-let* ((process (detached-get-process detached-process-id))
-               (is-session (detached-process-session-p process)))
+               (is-session (detached-process-session-p process))
+               ;; TODO: Create a customizable list of allowed origins
+               ;; The reason for this is that we want to avoid
+               ;; processes like ob-shell to write to the history even
+               ;; though that is a session
+               (is-allowed (member (detached-process-origin process)
+                             '(shell))))
     (sqlite-execute detached--db-connection
       "UPDATE processes SET history = CASE WHEN history IS NULL THEN ? ELSE history END WHERE ID = ?;"
       `(,comint-input-ring-file-name ,(detached-process-id process)))))
