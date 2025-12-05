@@ -1639,8 +1639,7 @@ the `comint-input-ring' is used instead to the record the history."
 (defun detached--update-host-connection-status ()
   "Update the connection statuses."
   (let* ((hosts (seq-map #'detached--get-directory-host
-                  (detached-get-process-directories)))
-          (previous-status detached--host-connection-status))
+                  (detached-get-process-directories))))
     (setq detached--host-connection-status
       (mapcar (lambda (host)
                 (cons host
