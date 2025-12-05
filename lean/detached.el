@@ -64,6 +64,10 @@
 (declare-function ring-ref "ring")
 (declare-function ring-length "ring")
 
+(declare-function tramp-file-name-host "tramp")
+(declare-function tramp-file-name-method "tramp")
+(declare-function tramp-file-name-user "tramp")
+
 (defvar comint-exec-hook)
 (defvar comint-input-ring)
 (defvar comint-input-ring-file-name)
@@ -154,7 +158,9 @@
   :type 'sexp)
 
 (defcustom detached-shell-enabled nil
-  "If t enabled if nil disabled.")
+  "If t enabled if nil disabled."
+  :type 'boolean
+  :group 'detached)
 
 (defcustom detached-tail-context-limit nil
   "Number of lines to limit context to when tailing.
@@ -333,7 +339,9 @@ Accepts the following ARGS:
              (apply adviced-fn adviced-args))))
 
        (defcustom ,enabled-name nil
-         "If t enabled if nil disabled.")
+         "If t enabled if nil disabled."
+         :type 'boolean
+         :group 'detached)
 
        (advice-add (quote ,fn) :around (function ,advice-name)))))
 
@@ -398,10 +406,9 @@ Accepts the following ARGS:
   (when (and detached--process-config
           (eq (detached--get-process-config :dispatcher) 'start-file-process))
     (pcase-let* ((`(,name ,buffer . ,program-and-args) args))
-      ;; TODO: When monitoring the process-directory using
+      ;; When monitoring the process-directory using
       ;; `file-notify-add-watch' it starts a new process, which
-      ;; unintentionally gets detached unless we guard here, is there
-      ;; a more robust solution?
+      ;; unintentionally gets detached unless we guard here
       (unless (string= name "gio")
         (cond ((eq 'attach (detached--get-process-config :process-mode))
                 (and detached-process-id
@@ -1662,7 +1669,7 @@ the `comint-input-ring' is used instead to the record the history."
     (file-remote-p host nil 'connected)))
 
 (defun detached--tramp-post-process-creation (proc vec)
-  "Run after a TRAMP connection has been established use VEC."
+  "Run after a TRAMP connection has been established to PROC use VEC."
   (unless (string= "gio" (process-name proc))
     ;; Only proceed if the process is not a monitor
     (let ((host (concat "/" (tramp-file-name-method vec) ":"
