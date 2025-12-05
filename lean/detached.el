@@ -1805,7 +1805,7 @@ Optionally provide the END-TIME to register in the database."
 
 (defun detached--monitor-handler (event)
   "Act on EVENT in a detached process directory."
-  (pcase-let* ((`(,descriptor ,action ,file) event))
+  (pcase-let* ((`(,_descriptor ,action ,file) event))
     ;; The watch is `stopped' which happens when the TRAMP connection dies
     (when (eq action 'stopped)
       (detached--tramp-connection-closed file))
