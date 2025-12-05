@@ -161,7 +161,8 @@ If the value is nil use all of the context."
 
 (defcustom detached-metadata-annotators nil
   "An alist of functions to use for annotating metadata."
-  :type 'list
+  :type '(alist :key-type (string :tag "Key (string)")
+           :value-type (function :tag "Function"))
   :group 'detached)
 
 ;;;;; Public
