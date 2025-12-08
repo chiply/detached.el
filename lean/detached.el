@@ -2247,6 +2247,83 @@ METADATA is additional information about the process."
     (detached--dired-remove-overlays)
     (dired-revert)))
 
+
+;; WIP: Async functionality
+
+(defun detached-path-exists-p (path callback)
+  "Check if PATH exists asynchronously and call CALLBACK with result.
+PATH should be a full path (local or remote).
+For remote paths (e.g., /ssh:host:/path), the remote connection info is extracted.
+For local paths, `default-directory' is used as-is.
+CALLBACK is called with t if the path exists, nil otherwise."
+  (let* ((parsed-path (file-remote-p path 'localname))
+          (default-directory (if parsed-path
+                               (file-remote-p path)  ; Extract /ssh:host: part
+                               default-directory))
+          (local-path (or parsed-path path))  ; Use local part for remote, full path for local
+          (process (start-file-process
+                     "detached-path-exists-check"
+                     "*test*"
+                     "test" "-e" (expand-file-name local-path))))
+    (set-process-sentinel
+      process
+      (lambda (proc event)
+        (when (memq (process-status proc) '(exit signal))
+          (let ((exit-code (process-exit-status proc)))
+            (funcall callback (zerop exit-code))))))
+    process))
+
+(defun detached-delete-file (file callback)
+  "Delete FILE asynchronously and call CALLBACK if successful.
+CALLBACK is called with no arguments only if the deletion succeeds (exit code 0).
+Works with local and TRAMP paths."
+  (let* ((expanded-file (expand-file-name file))
+          (default-directory (file-name-directory expanded-file))
+          (process (start-file-process
+                     "detached-delete-file"
+                     nil
+                     "rm"
+                     (file-local-name expanded-file))))
+    (set-process-sentinel
+      process
+      (lambda (proc event)
+        (when (memq (process-status proc) '(exit signal))
+          (let ((exit-code (process-exit-status proc)))
+            (when (zerop exit-code)
+              (funcall callback))))))
+    process))
+
+(defun detached-list-files (directory callback &optional predicate)
+  "List files in DIRECTORY asynchronously and call CALLBACK with results.
+CALLBACK is called with a list of filenames (strings) in the directory.
+PREDICATE is an optional function that takes a filename and returns non-nil
+to include it in the results. If nil, all files are included.
+Works with local and TRAMP paths."
+  (let* ((expanded-dir (expand-file-name directory))
+          (default-directory (file-name-directory expanded-dir))
+          (buffer (generate-new-buffer " *detached-list-files*"))
+          (process (start-file-process
+                     "detached-list-files"
+                     buffer
+                     "ls"
+                     "-1"  ; One file per line
+                     (file-local-name expanded-dir))))
+    (set-process-sentinel
+      process
+      (lambda (proc event)
+        (when (memq (process-status proc) '(exit signal))
+          (let ((exit-code (process-exit-status proc)))
+            (if (zerop exit-code)
+              (with-current-buffer (process-buffer proc)
+                (let* ((all-files (split-string (buffer-string) "\n" t))
+                        (filtered-files (if predicate
+                                          (seq-filter predicate all-files)
+                                          all-files)))
+                  (funcall callback filtered-files)))
+              (funcall callback nil)))
+          (kill-buffer (process-buffer proc)))))
+    process))
+
 (provide 'detached)
 
 ;;; detached.el ends here
