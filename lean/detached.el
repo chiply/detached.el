@@ -1871,34 +1871,45 @@ Optionally provide the END-TIME to register in the database."
 (defun detached--monitor-handler (event)
   "Act on EVENT in a detached process directory."
   (message "Monitor entered with: %s" event)
-  (pcase-let* ((`(,_descriptor ,action ,file) event))
-    ;; The watch is `stopped' which happens when the TRAMP connection dies
-    (when (eq action 'stopped)
-      (when detached-debug (message "Monitor stopped: %s" event))
-      (detached--tramp-connection-closed file))
-    
-    ;; Process is terminated
-    (when (and (eq action 'deleted)
-            ;; TODO: Deletion is not reliable for .sockets for some reasons on remote hosts
-            ;; Instead we deduce which process is terminated manually
-            (string= "socket" (file-name-extension file)))
-      (when detached-debug (message "Process terminated: %s" event))
-      (when-let ((process (detached-get-process (file-name-base file))))
-        (detached--terminated-process process)))
+  (pcase-let* ((`(,_descriptor ,action ,file) event)
+                (extension (file-name-extension file))
+                (base-name (file-name-base file)))
+    (pcase action
+      ;; The watch is `stopped' which happens when the TRAMP connection dies
+      ('stopped
+        (when detached-debug (message "Monitor stopped: %s" event))
+        (detached--tramp-connection-closed file))
 
-    ;; Process is running
-    (when (and (eq action 'created)
-            (string= "detached" (file-name-extension file)))
-      (when detached-debug (message "Process started: %s" event))
-      (detached--db-update-process-value :id (file-name-base file)
-        :key "status"
-        :value "running"))
+      ;; Process is terminated or deleted
+      ('deleted
+        (when detached-debug (message "Deletion event occured: %s" event))
+        (pcase extension
+          ;; Socket deleted - process is terminated
+          ("socket"
+            (when-let ((process (detached-get-process base-name)))
+              (when detached-debug (message "Process terminated: %s" event))
+              (detached--terminated-process process)))
 
-    ;; Process is deleted
-    (when (and (eq action 'deleted)
-            (string= "detached" (file-name-extension file)))
-      (when detached-debug (message "Process deleted: %s" event))
-      (detached--db-delete-process :id (file-name-base file)))))
+          ;; Detached file deleted - process is deleted
+          ("detached"
+            (when detached-debug (message "Process deleted: %s" event))
+            (detached--db-delete-process :id base-name))
+
+          ;; Unknown deletion - investigate further
+          (_
+            (when detached-debug
+              (message "Unknown file deleted: %s (extension: %s)" file extension))
+            ;; TODO: Add elaborate investigation for remote hosts here
+            ;; This handles cases where deletion events are unreliable
+            )))
+
+      ;; Process is running
+      ('created
+        (when (string= "detached" extension)
+          (when detached-debug (message "Process started: %s" event))
+          (detached--db-update-process-value :id base-name
+            :key "status"
+            :value "running"))))))
 
 ;;;;; Database
 
