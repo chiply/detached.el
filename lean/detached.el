@@ -991,7 +991,7 @@ The command does not support deletion of running processes."
                       (message "Deleting danging socket: %s" socket)
                       (delete-file socket)
                       ;; TODO: This manual deletion should not be needed, the monitor should capture deletion of the socket, but that is not done, why?
-                      (detached--db-delete-process :id (detached-process-id process))))))))))
+                      (detached--terminated-process process)))))))))
 
 (defun detached--cleanup-sockets ()
   "Delete sockets which are not possible to connect to."
