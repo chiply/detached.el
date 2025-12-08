@@ -501,7 +501,7 @@ Optionally provide a PREDICATE to filter the candidates with."
       ;; Monitor directory where .socket and .log resides
       (unless (file-exists-p process-directory)
         (make-directory process-directory t))
-      (detached--monitor-directory process-directory))
+      (detached--monitor-directory (abbreviate-file-name process-directory)))
     (let ((process (detached-get-process id)))
       (detached--create-process-validator process)
       process)))
