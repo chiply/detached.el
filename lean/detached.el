@@ -174,6 +174,12 @@ If the value is nil use all of the context."
            :value-type (function :tag "Function"))
   :group 'detached)
 
+(defcustom detached-debug nil
+  "Enable debug mode for detached.
+When non-nil, additional debug information will be logged."
+  :type 'boolean
+  :group 'detached)
+
 ;;;;; Public
 
 (defvar detached-process-id nil
@@ -1704,7 +1710,9 @@ the `comint-input-ring' is used instead to the record the history."
   (let ((is-monitored (alist-get directory
                         detached--monitored-directories
                         nil nil #'string=)))
-    (unless is-monitored
+    (if is-monitored
+      (when detached-debug (message "Directory already monitored: %s" directory))
+      (when detached-debug (message "Start monitor in directory: %s" directory))
       (push
         `(,directory . ,(file-notify-add-watch directory
                           '(change)
@@ -1862,20 +1870,26 @@ Optionally provide the END-TIME to register in the database."
 
 (defun detached--monitor-handler (event)
   "Act on EVENT in a detached process directory."
+  (message "Monitor entered with: %s" event)
   (pcase-let* ((`(,_descriptor ,action ,file) event))
     ;; The watch is `stopped' which happens when the TRAMP connection dies
     (when (eq action 'stopped)
+      (when detached-debug (message "Monitor stopped: %s" event))
       (detached--tramp-connection-closed file))
     
     ;; Process is terminated
     (when (and (eq action 'deleted)
+            ;; TODO: Deletion is not reliable for .sockets for some reasons on remote hosts
+            ;; Instead we deduce which process is terminated manually
             (string= "socket" (file-name-extension file)))
-      (let ((process (detached-get-process (file-name-base file))))
+      (when detached-debug (message "Process terminated: %s" event))
+      (when-let ((process (detached-get-process (file-name-base file))))
         (detached--terminated-process process)))
 
     ;; Process is running
     (when (and (eq action 'created)
             (string= "detached" (file-name-extension file)))
+      (when detached-debug (message "Process started: %s" event))
       (detached--db-update-process-value :id (file-name-base file)
         :key "status"
         :value "running"))
@@ -1883,6 +1897,7 @@ Optionally provide the END-TIME to register in the database."
     ;; Process is deleted
     (when (and (eq action 'deleted)
             (string= "detached" (file-name-extension file)))
+      (when detached-debug (message "Process deleted: %s" event))
       (detached--db-delete-process :id (file-name-base file)))))
 
 ;;;;; Database
