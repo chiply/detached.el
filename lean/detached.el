@@ -174,6 +174,17 @@ If the value is nil use all of the context."
            :value-type (function :tag "Function"))
   :group 'detached)
 
+(defcustom detached-process-ignored-names
+  '("\\`gio\\'"
+     "\\`detached-core")
+  "List of regular expressions matching process names to ignore.
+
+When the advices runs, process names matching
+any of these patterns will not be detached.  This is useful for internal
+processes that should not be intercepted by detached."
+  :type '(repeat regexp)
+  :group 'detached)
+
 (defcustom detached-debug nil
   "Enable debug mode for detached.
 When non-nil, additional debug information will be logged."
@@ -414,8 +425,11 @@ Accepts the following ARGS:
     (pcase-let* ((`(,name ,buffer . ,program-and-args) args))
       ;; When monitoring the process-directory using
       ;; `file-notify-add-watch' it starts a new process, which
-      ;; unintentionally gets detached unless we guard here
-      (unless (string= name "gio")
+      ;; unintentionally gets detached unless we guard here. There
+      ;; could be other async processes launched that we ignore
+      (unless (seq-some (lambda (pattern)
+                          (string-match-p pattern name))
+                detached-process-ignored-names)
         (cond ((eq 'attach (detached--get-process-config :process-mode))
                 (and detached-process-id
                   (let* ((process (detached-get-process detached-process-id))
@@ -486,7 +500,7 @@ Optionally provide a PREDICATE to filter the candidates with."
   "Create a detached process for COMMAND on HOST."
   (let* ((id (detached--create-process-id command))
           (working-directory (detached--get-process-working-directory host))
-          (process-directory (detached--get-process-directory host)))
+          (process-directory (file-name-as-directory (detached--get-process-directory host))))
     (with-connection-local-variables
       (detached--db-add-process :id id
         :origin (symbol-name (detached--get-process-config :origin))
@@ -494,8 +508,8 @@ Optionally provide a PREDICATE to filter the candidates with."
         :log-type (symbol-name (detached--get-process-config :log-type))
         :dtach-type (symbol-name (detached--get-process-config :dtach-type))
         :command command
-        :directory (abbreviate-file-name process-directory)
-        :working-directory (abbreviate-file-name working-directory)
+        :directory (expand-file-name process-directory)
+        :working-directory (expand-file-name working-directory)
         :name (detached--get-process-config :name)
         :annotation (detached--get-process-config :annotation)
         :attach (symbol-name (detached--get-process-config :attach))
@@ -504,13 +518,17 @@ Optionally provide a PREDICATE to filter the candidates with."
         :exit-code 0
         :number-of-input 0
         :metadata (prin1-to-string (detached--generate-metadata)))
-      ;; Monitor directory where .socket and .log resides
-      (unless (file-exists-p process-directory)
-        (make-directory process-directory t))
-      (detached--monitor-directory (abbreviate-file-name process-directory)))
-    (let ((process (detached-get-process id)))
-      (detached--create-process-validator process)
-      process)))
+      (let ((process (detached-get-process id)))
+
+        ;; Monitor directory where .socket and .log resides
+        (unless (file-exists-p process-directory)
+          (make-directory process-directory t))
+        (detached--monitor-directory (expand-file-name process-directory))
+
+        ;; Validate the process
+        (detached--create-process-validator process)
+
+        process))))
 
 (defun detached-process-origin (process)
   "Return the origin of the PROCESS."
@@ -674,19 +692,20 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   ;; 1) Database
   (detached-db-init)
 
-  ;; 2) Process monitoring
-  
-  ;; Synchronize accessible hosts
+  ;; 2) Process monitoring and database syncing
   (thread-last (detached-get-process-directories)
     (seq-map #'detached--get-directory-host)
     (seq-filter #'detached--is-connected-to-host-p)
+    (seq-do #'detached--monitor-host)
     (seq-do #'detached--sync-database-with-host))
 
   ;; Keep an eye out when there is a new tramp connection
-  (advice-add 'tramp-post-process-creation :after #'detached--tramp-post-process-creation)
+  ;; TODO: Re-enable
+  ;; (advice-add 'tramp-post-process-creation :after #'detached--tramp-post-process-creation)
   ;; TODO: Add option for this to try to initialize remote connections
   ;; (detached--initialize-remote-connections)
 
+  ;; TODO: Investigate why this is needed
   ;; Cleanup lingering sockets
   (detached--cleanup-sockets))
 
@@ -946,7 +965,8 @@ Optionally if COMPILE is t then mimic compilation mode."
                                        (run-with-timer termination-delay nil
                                          (lambda ()
                                            ;; Possibly clean-up after termination
-                                           (detached-maybe-cleanup-socket process)
+                                           ;; TODO: Re-enable Do we need this?
+                                           ;; (detached-maybe-cleanup-socket process)
 
                                            ;; Kill shell buffer
                                            (with-current-buffer buffer
@@ -997,7 +1017,7 @@ The command does not support deletion of running processes."
                       (message "Deleting danging socket: %s" socket)
                       (delete-file socket)
                       ;; TODO: This manual deletion should not be needed, the monitor should capture deletion of the socket, but that is not done, why?
-                      (detached--terminated-process process)))))))))
+                      (detached--terminate-process process)))))))))
 
 (defun detached--cleanup-sockets ()
   "Delete sockets which are not possible to connect to."
@@ -1215,30 +1235,6 @@ Optionally use provided BUFFER."
                                      (plist-get detached-buffer-process :id))))))
 
 ;;;;; Database
-
-(defun detached-db-sync-directory (directory)
-  "Sync database with DIRECTORY.
-
-Update all processes which resides in DIRECTORY."
-  (interactive (list
-                 (completing-read "Select directory: "
-                   (detached-get-process-directories))))
-  (let* ((processes (detached-get-processes))
-          (directory-processes
-            (seq-filter (lambda (it) (string= directory (plist-get it :directory)))
-              processes)))
-
-    ;; Verify running processes
-    (thread-last directory-processes
-      (seq-remove (lambda (it) (string= "terminated" (plist-get it :status))))
-      (seq-remove (lambda (it) (file-exists-p (detached-process-socket it))))
-      (seq-do (lambda (it) (detached--db-update-process-value :id (plist-get it :id) :key "status" :value "terminated"))))
-
-    ;; Delete missing processes
-    (thread-last directory-processes
-      (seq-filter (lambda (it) (string= "terminated" (plist-get it :status))))
-      (seq-remove (lambda (it) (file-exists-p (detached-process-log it))))
-      (seq-do (lambda (it) (detached--db-delete-process :id (plist-get it :id)))))))
 
 ;;;;; Context process
 
@@ -1477,21 +1473,44 @@ Make the path relative to the process host if RELATIVE-PATH is t."
     (setq filename (truncate-string-to-width filename detached-identifier-command-length))
     filename))
 
-(defun detached--parse-exit-code (process)
-  "Parse PROCESS log and return its exit code.
+(defun detached--set-process-end-time (process)
+  "Set the PROCESS end-time."
+  (detached--async-file-modification-time
+    (detached-process-log process)
+    (lambda (end-time)
+      (when detached-debug (message "`detached' [set] process end time: %s" process))
+      (detached--db-update-process-value
+        :id (detached-process-id process)
+        :key "end_time"
+        :value end-time))))
+
+(defun detached--set-process-exit-code (process)
+  "Parse PROCESS log and set its exit code.
 
 The default value is 0 if no exit code is found in the log."
-  (if (string= "text"(detached-process-log-type process))
-    0
-    (let ((regexp (rx "[COMMAND_EXIT_CODE=\"" (group (one-or-more digit)) "\"]")))
-      (with-temp-buffer
-        (insert-file-contents (detached-process-log process))
-        (goto-char (point-max))
-        (forward-line -1)
-        (beginning-of-line)
-        (if (search-forward-regexp regexp nil t)
-          (string-to-number (match-string 1))
-          0)))))
+  (when detached-debug (message "`detached' [set] exit code"))
+  (if (string= "text" (detached-process-log-type process))
+    (detached--db-update-process-value
+      :id (detached-process-id process)
+      :key "exit_code"
+      :value 0)
+    (detached--async-get-file-content
+      (detached-process-log process)
+      (lambda (content)
+        (let* ((regexp (rx "[COMMAND_EXIT_CODE=\"" (group (one-or-more digit)) "\"]"))
+                (exit-code
+                  (with-temp-buffer
+                    (insert content)
+                    (goto-char (point-max))
+                    (forward-line -1)
+                    (beginning-of-line)
+                    (if (search-forward-regexp regexp nil t)
+                      (string-to-number (match-string 1))
+                      0))))
+          (detached--db-update-process-value
+            :id (detached-process-id process)
+            :key "exit_code"
+            :value exit-code))))))
 
 (defun detached--output-hide-script-output (process)
   "Hide script output from PROCESS."
@@ -1549,6 +1568,7 @@ The default value is 0 if no exit code is found in the log."
 
 (defun detached--comint-write-history (process)
   "Write PROCESS history to file."
+  ;; TODO: Rewrite to use async functionality
   (when-let* ((is-session (detached-process-session-p process))
                (history-is-set (detached-process-history process))
                (hist-file-exists (file-exists-p (detached-process-hist process)))
@@ -1573,7 +1593,7 @@ The default value is 0 if no exit code is found in the log."
     (delete-file (detached-process-hist process))))
 
 (defun detached--comint-save-history ()
-  "Save history from current comint process."
+  "Save history from current `comint' process."
   (let* ((ring comint-input-ring)
           (index (ring-length ring))
           (count detached--buffer-history-count)
@@ -1651,6 +1671,212 @@ the `comint-input-ring' is used instead to the record the history."
 
 ;;;;; Monitoring
 
+(defun detached--sync-directory (directory)
+  "Sync all processes in DIRECTORY with the database."
+  (detached--async-path-exists-p directory
+    (lambda (exists)
+      (if exists
+        (detached--sync-existing-directory directory)
+        (detached--sync-missing-directory directory)))))
+
+(defun detached--sync-existing-directory (directory)
+  "Sync processes in existing DIRECTORY."
+  (when detached-debug
+    (message "`detached' [sync] all processes in directory: %s" directory))
+  (detached--async-list-files directory
+    (lambda (files)
+      (seq-do (lambda (process)
+                (detached--sync-single-process process files))
+        (detached--get-processes-in-process-directory directory)))))
+
+(defun detached--sync-missing-directory (directory)
+  "Sync missing DIRECTORY by deleting all its processes."
+  (when detached-debug (message "`detached' [sync] missing directory: %s" directory))
+  (seq-do (lambda (process)
+            (detached--db-delete-process :id (detached-process-id process)))
+    (detached--get-processes-in-process-directory directory)))
+
+(defun detached--determine-process-status (process files)
+  "Determine the status of PROCESS based on FILES in directory."
+  (cond ((member (concat (detached-process-id process) ".socket") files)
+          'running)
+    ((member (concat (detached-process-id process) ".detached") files)
+      'terminated)
+    (t 'deleted)))
+
+(defun detached--sync-single-process (process files)
+  "Sync PROCESS with database based on FILES."
+  (let ((status (detached--determine-process-status process files)))
+    (pcase status
+      ('deleted
+        (detached--db-delete-process :id (detached-process-id process)))
+      ('running
+        (detached--update-to-running process))
+      ('terminated
+        (detached--terminate-process process)))))
+
+(defun detached--update-to-running (process)
+  "Update PROCESS status to running if not already."
+  (unless (string= "running" (detached-process-status process))
+    (when detached-debug (message "`detached' [update] to running: %s" (detached-process-id process)))
+    (detached--db-update-process-value
+      :id (detached-process-id process)
+      :key "status"
+      :value "running")))
+
+(defun detached--async-path-exists-p (path callback)
+  "Check if PATH exists asynchronously and call CALLBACK with result.
+PATH should be a full path (local or remote).
+For remote paths (e.g., /ssh:host:/path), the remote connection info
+ is extracted.
+For local paths, `default-directory' is used as-is.
+CALLBACK is called with t if the path exists, nil otherwise."
+  (let* ((parsed-path (file-remote-p path 'localname 'never))
+          (default-directory (if parsed-path
+                               (file-remote-p path nil 'never)  ; Extract /ssh:host: part
+                               default-directory))
+          (local-path (or parsed-path path))  ; Use local part for remote, full path for local
+          (process (start-file-process
+                     "detached-core-path-exists-check"
+                     nil
+                     "test" "-e" local-path)))
+    (set-process-sentinel
+      process
+      (lambda (proc _event)
+        (when (memq (process-status proc) '(exit signal))
+          (let ((exit-code (process-exit-status proc)))
+            (funcall callback (zerop exit-code))))))
+    process))
+
+(defun detached--async-delete-file (file callback)
+  "Delete FILE asynchronously and call CALLBACK if successful.
+CALLBACK is called with no arguments only if the deletion
+succeeds (exit code 0).
+Works with local and TRAMP paths."
+  (let* ((default-directory (file-name-directory file))
+          (process (start-file-process
+                     "detached-core-delete-file"
+                     nil
+                     "rm"
+                     (file-remote-p file 'localname 'never))))
+    (set-process-sentinel
+      process
+      (lambda (proc _event)
+        (when (memq (process-status proc) '(exit signal))
+          (let ((exit-code (process-exit-status proc)))
+            (when (zerop exit-code)
+              (funcall callback))))))
+    process))
+
+(defun detached--async-get-file-content (file callback)
+  "Get content of FILE into asynchronously and call CALLBACK.
+CALLBACK is called with the content, or nil on error.
+Works with local and TRAMP paths."
+  (let* ((temp-buffer (generate-new-buffer " *detached-core-insert-file*"))
+          (process (start-file-process
+                     "detached-core-insert-file"
+                     temp-buffer
+                     "cat"
+                     (if (file-remote-p file)
+                       (file-remote-p file 'localname 'never)
+                       file))))
+    (set-process-sentinel
+      process
+      (lambda (proc _event)
+        (when (memq (process-status proc) '(exit signal))
+          (let ((exit-code (process-exit-status proc)))
+            (if (zerop exit-code)
+              (let ((content (with-current-buffer (process-buffer proc)
+                               (buffer-string))))
+                (funcall callback content))
+              (funcall callback nil)))
+          (kill-buffer (process-buffer proc)))))
+    process))
+
+(defun detached--async-append-to-file (content file callback)
+  "Append CONTENT to FILE asynchronously and call CALLBACK when done.
+CALLBACK is called with t on success, or nil on error.
+Works with local and TRAMP paths."
+  (let* ((temp-buffer (generate-new-buffer " *detached-core-append-file*"))
+          (default-directory (file-name-directory file))
+          (local-file (if (file-remote-p file)
+                        (file-remote-p file 'localname)
+                        file))
+          ;; Use shell-quote-argument to properly escape all special chars
+          (command (format "printf '%%s' %s >> %s"
+                     (shell-quote-argument content)
+                     (shell-quote-argument local-file)))
+          (process (start-file-process-shell-command
+                     "detached-core-append-file"
+                     temp-buffer
+                     command)))
+    (set-process-sentinel
+      process
+      (lambda (proc _event)
+        (when (memq (process-status proc) '(exit signal))
+          (let ((exit-code (process-exit-status proc)))
+            (funcall callback (zerop exit-code)))
+          (kill-buffer (process-buffer proc)))))
+    process))
+
+(defun detached--async-list-files (directory callback &optional predicate)
+  "List files in DIRECTORY asynchronously and call CALLBACK with results.
+CALLBACK is called with a list of filenames (strings) in the directory.
+PREDICATE is an optional function that takes a filename and returns non-nil
+to include it in the results. If nil, all files are included.
+Works with local and TRAMP paths."
+  (let* ((default-directory (file-name-directory directory))
+          (buffer (generate-new-buffer " *detached-core-list-files*"))
+          (process (start-file-process
+                     "detached-core-list-files"
+                     buffer
+                     "ls"
+                     "-1"  ; One file per line
+                     (file-remote-p directory 'localname 'never))))
+    (set-process-sentinel
+      process
+      (lambda (proc _event)
+        (when (memq (process-status proc) '(exit signal))
+          (let ((exit-code (process-exit-status proc)))
+            (if (zerop exit-code)
+              (with-current-buffer (process-buffer proc)
+                (let* ((all-files (split-string (buffer-string) "\n" t))
+                        (filtered-files (if predicate
+                                          (seq-filter predicate all-files)
+                                          all-files)))
+                  (funcall callback filtered-files)))
+              (funcall callback nil)))
+          (kill-buffer (process-buffer proc)))))
+    process))
+
+(defun detached--async-file-modification-time (filename callback)
+  "Get modification time of FILENAME asynchronously and call CALLBACK with result."
+  (let* ((default-directory (file-name-directory filename))
+          (buffer (generate-new-buffer " *detached-file-modification-time*"))
+          ;; ls -n is more portable
+          (process (start-file-process
+                     "detached-core-file-modification-time"
+                     buffer
+                     "perl" "-e"
+                     (format "print((stat('%s'))[9])"
+                       (or (file-remote-p filename 'localname 'never)
+                         filename)))))
+    (set-process-sentinel
+      process
+      (lambda (proc _event)
+        (when (memq (process-status proc) '(exit signal))
+          (unwind-protect
+            (if (zerop (process-exit-status proc))
+              (with-current-buffer (process-buffer proc)
+                (let ((timestamp-str (string-trim (buffer-string))))
+                  (if (string-match-p "^[0-9]+$" timestamp-str)
+                    (funcall callback (string-to-number timestamp-str))
+                    (funcall callback nil))))
+              (funcall callback nil))
+            (when (buffer-live-p (process-buffer proc))
+              (kill-buffer (process-buffer proc)))))))
+    process))
+
 (defun detached--connect-to-host (host)
   "Try to connect to HOST and return status."
   (let ((tramp-histfile-override t)
@@ -1676,23 +1902,71 @@ the `comint-input-ring' is used instead to the record the history."
 
 (defun detached--tramp-post-process-creation (proc vec)
   "Run after a TRAMP connection has been established to PROC use VEC."
-  (unless (string= "gio" (process-name proc))
-    ;; Only proceed if the process is not a monitor
-    (let ((host (concat "/" (tramp-file-name-method vec) ":"
-                  ;; TODO: Look into making this correct for all use-cases
-                  (when (tramp-file-name-user vec) (concat (tramp-file-name-user vec) "@"))
-                  (tramp-file-name-host vec)
-                  ":"))
-           (monitored-hosts (thread-last detached--monitored-directories
-                              (seq-map #'car)
-                              (seq-map #'detached--get-directory-host)
-                              (seq-uniq))))
-      (if (member host monitored-hosts)
-        (message "host %s already monitored" host)
-        (detached--sync-database-with-host host)))))
+  (when detached-debug
+    (message "`detached' [tramp] connection opened with args:%s, %s" proc vec))
+  (let ((name (process-name proc))
+         ;; TODO: Make this customizable
+         (detached-tramp-init-delay 3))
+    (unless (seq-some (lambda (pattern)
+                        (string-match-p pattern name))
+              detached-process-ignored-names)
+      (run-with-timer detached-tramp-init-delay nil
+        (lambda ()
+          (detached--wait-for-tramp-connection vec))))))
+
+(defun detached--wait-for-tramp-connection (vec)
+  "Wait for TRAMP connection VEC to be ready."
+  (let ((host (concat "/" (tramp-file-name-method vec) ":"
+                (when (tramp-file-name-user vec) 
+                  (concat (tramp-file-name-user vec) "@"))
+                (tramp-file-name-host vec)
+                ":")))
+    (if (member host (detached--monitored-hosts))
+      (when detached-debug
+        (message "`detached' [monitor] host is already monitored: %s" host))
+      (when detached-debug
+        (message "`detached' [monitor] unmonitored host detected: %s" host))
+      (detached--monitor-host host)
+      (detached--sync-database-with-host host))))
+
+;; (defun detached--tramp-post-process-creation (proc vec)
+;;   "Run after a TRAMP connection has been established to PROC use VEC."
+;;   (when detached-debug (message "`detached' TRAMP connection opened with args:%s, %s" proc vec))
+;;   (let ((name (process-name proc)))
+;;     (unless (seq-some (lambda (pattern)
+;;                         (string-match-p pattern name))
+;;               detached-process-ignored-names)
+;;       ;; Only proceed if the process shouldn't be ignored
+;;       (while (not (tramp-get-connection-property vec "connected" nil))
+;;         (message "Waiting for connection to be established")
+;;         (accept-process-output proc 0.1))
+;;       (message "Connection established")
+;;       (when detached-debug (message "`detached' TRAMP connection should be investigated"))
+;;       (let ((host (concat "/" (tramp-file-name-method vec) ":"
+;;                     ;; TODO: Look into making this correct for all use-cases
+;;                     (when (tramp-file-name-user vec) (concat (tramp-file-name-user vec) "@"))
+;;                     (tramp-file-name-host vec)
+;;                     ":"))
+;;              (detached-tramp-init-delay 3))
+;;         (if (member host (detached--monitored-hosts))
+;;           (when detached-debug (message "`detached' host is already monitored: %s" host))
+;;           (when detached-debug (message "`detached' TRAMP connection to unmonitored host opened: %s" host))
+;;           (run-with-timer detached-tramp-init-delay nil
+;;             (lambda ()
+;;               ;; TODO: Look into choice of delay here
+;;               (detached--monitor-host host)
+;;               (detached--sync-database-with-host host))))))))
+
+(defun detached--monitored-hosts ()
+  "Return all hosts that are monitored."
+  (thread-last detached--monitored-directories
+    (seq-map #'car)
+    (seq-map #'detached--get-directory-host)
+    (seq-uniq)))
 
 (defun detached--initialize-remote-connections ()
   "Initialize connections to remote hosts."
+  ;; TODO: Consider renaming or deleting this function
   (thread-last (detached-get-processes)
     (seq-map #'detached-process-directory)
     (seq-uniq)
@@ -1705,14 +1979,26 @@ the `comint-input-ring' is used instead to the record the history."
                 (string= process-directory (detached-process-directory it)))
     (detached-get-processes)))
 
+(defun detached--monitor-host (host)
+  "Monitor all known process directories on HOST."
+  (seq-do
+    (lambda (process-directory)
+      (detached--async-path-exists-p process-directory
+        (lambda (exists)
+          (when exists
+            (detached--monitor-directory process-directory)))))
+    (detached--get-host-process-directories host)))
+
 (defun detached--monitor-directory (directory)
   "Monitor the DIRECTORY where a detached processes socket is stored."
   (let ((is-monitored (alist-get directory
                         detached--monitored-directories
                         nil nil #'string=)))
     (if is-monitored
-      (when detached-debug (message "Directory already monitored: %s" directory))
-      (when detached-debug (message "Start monitor in directory: %s" directory))
+      (when detached-debug
+        (message "`detached' [monitor] directory already monitored: %s" directory))
+      (when detached-debug
+        (message "`detached' [monitor ]start monitor in directory: %s" directory))
       (push
         `(,directory . ,(file-notify-add-watch directory
                           '(change)
@@ -1725,33 +2011,14 @@ the `comint-input-ring' is used instead to the record the history."
     (seq-filter (lambda (it) (string= (detached--get-directory-host it)
                                host)))))
 
-(defun detached--do-host-sync (host)
-  "Perform the actual synchronization for HOST."
-  (message "Syncing database with host: %s" host)
-  (thread-last (detached--get-host-process-directories host)
-    (seq-do (lambda (process-directory)
-              (message "Syncing process directory: %s" process-directory)
-              (if (file-exists-p process-directory)
-                ;; Directory exists
-                (progn (detached--monitor-directory process-directory)
-                  (thread-last (detached--get-processes-in-process-directory process-directory)
-                    (seq-filter (lambda (it)
-                                  (string= process-directory (detached-process-directory it))))
-                    (seq-do #'detached--process-sync-status)))
-                ;; Directory is missing
-                (thread-last (detached--get-processes-in-process-directory process-directory)
-                  (seq-filter (lambda (it)
-                                (string= process-directory (detached-process-directory it))))
-                  (seq-do (lambda (it) (detached--db-delete-process :id (plist-get it :id))))))))))
-
 (defun detached--sync-database-with-host (host)
   "Synchronize the process directories on HOST with the database."
-  ;; TODO: We need to delay the synchronization for remote hosts because at this point TRAMP has not finalized the initialization.
-  ;; Look into if there is a more clean way to do this
+  ;; We need to delay the synchronization for remote hosts because at this point TRAMP has not finalized the initialization.
+  ;; TODO: Investigate if this is still necessary after improving the rest of the code
   (cond
     ;; Localhost: sync immediately without delay
     ((string= host "localhost")
-      (detached--do-host-sync host))
+      (seq-do #'detached--sync-directory (detached--get-host-process-directories host)))
     ;; Remote host: check if timer already scheduled
     ((alist-get host detached--host-sync-timers nil nil #'string=)
       (message "Skipping sync for host %s - timer already scheduled" host))
@@ -1763,40 +2030,9 @@ the `comint-input-ring' is used instead to the record the history."
                          ;; Remove from pending list when sync completes
                          (setq detached--host-sync-timers
                            (assoc-delete-all host detached--host-sync-timers))
-                         (detached--do-host-sync host)))))
+                         (seq-do #'detached--sync-directory (detached--get-host-process-directories host))))))
         ;; Store the timer in the alist
         (push (cons host timer) detached--host-sync-timers)))))
-
-(defun detached--process-sync-status (process)
-  "Synchronize the status of PROCESS."
-  ;; Deduce status
-  (let* ((status
-           (cond ((file-exists-p (detached-process-socket process)) 'running)
-             ((file-exists-p (detached-process-log process)) 'terminated)
-             (t 'deleted))))
-    ;; Take action
-    (cond ((eq 'deleted status) (detached--db-delete-process :id (detached-process-id process)))
-      ((eq 'running status) (unless (string= "running" (detached-process-status process))
-                              (detached--db-update-process-value :id (detached-process-id process)
-                                :key "status"
-                                :value "running")))
-      ((eq 'terminated status) (unless (string= "terminated" (detached-process-status process))
-                                 (let ((end-time
-                                         (time-to-seconds
-                                           (file-attribute-modification-time
-                                             (file-attributes
-                                               (detached-process-log process))))))
-                                   (detached--terminated-process process end-time)))))))
-
-(defun detached--directory-status (directory)
-  "Return the status of the DIRECTORY."
-  (condition-case nil
-    (cl-letf* (((symbol-function 'pop-to-buffer) #'ignore)
-                ((symbol-function 'message) #'ignore))
-      (if (file-exists-p directory)
-        'exists
-        'missing))
-    (file-error 'unreachable)))
 
 (defun detached--create-process-validator (process)
   "Create a function to validate PROCESS.
@@ -1808,43 +2044,71 @@ process is missing its deleted from the database."
   (run-with-timer detached-dtach-socket-creation-delay
     nil
     (lambda ()
-      (if-let* ((log-missing-p (not (file-exists-p (detached-process-log process)))))
-        (detached--db-delete-process :id (detached-process-id process))
-        (when-let ((has-socket (file-exists-p (detached-process-socket process)))
-                    (is-initialized (string= "initialized" (detached-process-status process))))
-          ;; HACK: We don't expect this to happen
-          ;; `file-notify-add-watch' should have caught
-          ;; the .socket creation but for some reason it
-          ;; doesn't sometimes, needs more
-          ;; investigation. This mitigates the issue
-          ;; somewhat.
-          (detached--db-update-process-value :id (detached-process-id process)
-            :key "status"
-            :value "running"))))))
+      (when detached-debug
+        (message "`detached' [validator] running for process: %s" (detached-process-id process)))
+      (detached--async-path-exists-p (detached-process-log process)
+        (lambda (log-exists)
+          (if-let* ((log-missing-p (not log-exists)))
+            (progn
+              (when detached-debug
+                (message "`detached' [validator] deleting process: %s" (detached-process-id process)))
+              (detached--db-delete-process :id (detached-process-id process)))
+            (detached--async-path-exists-p (detached-process-socket process)
+              (lambda (socket-exists)
+                (when detached-debug
+                  (message "`detached' [validator] checking if socket exist for process: %s" (detached-process-id process)))
+                (let ((has-socket socket-exists)
+                       (is-initialized (string= "initialized" (detached-process-status process))))
+                  (if (and has-socket is-initialized)
+                    (progn
+                      ;; HACK: We don't expect this to happen
+                      ;; `file-notify-add-watch' should have caught
+                      ;; the .socket creation but for some reason it
+                      ;; doesn't sometimes, needs more
+                      ;; investigation. This mitigates the issue
+                      ;; somewhat.
+                      (when detached-debug
+                        (message "`detached' [validator] updated the status of the process"))
+                      (detached--db-update-process-value :id (detached-process-id process)
+                        :key "status"
+                        :value "running"))
+                    (when detached-debug
+                      (message "`detached' [validator] didn't update the status of the process: %s"
+                        (detached-process-id process)))))))))))))
 
-(defun detached--terminated-process (process &optional end-time)
-  "PROCESS has been terminated.
+(defun detached--terminate-process (process)
+  "PROCESS has been terminated."
+  (if (string= "terminated"
+        (detached--db-get-process-value
+          :id (detached-process-id process)
+          :key "status"))
+    (when detached-debug
+      (message "`detached' [terminated] process already terminated: %s"
+        (detached-process-id process)))
 
-Optionally provide the END-TIME to register in the database."
+    ;; Update the process
+    (detached--db-update-process-value
+      :id (detached-process-id process)
+      :key "status"
+      :value "terminated")
+    (detached--set-process-exit-code process)
+    (detached--set-process-end-time process)
 
-  ;; Update database
-  (detached--db-terminate-process :id (detached-process-id process)
-    :exit-code (detached--parse-exit-code process)
-    :end-time (or end-time (time-to-seconds)))
-  (setq process (detached-get-process (detached-process-id process)))
+    ;; Update database
+    ;; TODO: Is this still needed?
+    (setq process (detached-get-process (detached-process-id process)))
 
-  ;; Write history
-  ;; TODO: Let's see if there is a need for a more generic solution
-  (detached--comint-write-history process)
+    ;; Write history
+    (detached--comint-write-history process)
 
-  ;; Shutdown tail processes
-  (detached--terminate-tail-process process)
+    ;; Shutdown tail processes
+    (detached--terminate-tail-process process)
 
-  ;; Disable in specific buffers
-  (detached--disable-in-buffer process)
+    ;; Disable in specific buffers
+    (detached--disable-in-buffer process)
 
-  ;; Notification
-  (funcall detached-notification-function process))
+    ;; Notification
+    (funcall detached-notification-function process)))
 
 (defun detached--disable-in-buffer (process)
   "Disable detached in PROCESS's attached buffer."
@@ -1864,52 +2128,61 @@ Optionally provide the END-TIME to register in the database."
 
 (defun detached--tramp-connection-closed (process-directory)
   "The TRAMP connection to PROCESS-DIRECTORY has been closed."
-  ;; Remove the watch since it has been invalidated
   (setq detached--monitored-directories
     (assoc-delete-all process-directory detached--monitored-directories #'string=)))
 
 (defun detached--monitor-handler (event)
   "Act on EVENT in a detached process directory."
-  (message "Monitor entered with: %s" event)
+  (when detached-debug (message "`detached' [monitor] entered with event: %s" event))
   (pcase-let* ((`(,_descriptor ,action ,file) event)
                 (extension (file-name-extension file))
-                (base-name (file-name-base file)))
+                (process-directory (file-name-directory file))
+                (process-id (file-name-base file)))
     (pcase action
       ;; The watch is `stopped' which happens when the TRAMP connection dies
       ('stopped
-        (when detached-debug (message "Monitor stopped: %s" event))
+        (when detached-debug
+          (message "`detached' [monitor] stopped event occured: %s" event))
         (detached--tramp-connection-closed file))
 
       ;; Process is terminated or deleted
       ('deleted
-        (when detached-debug (message "Deletion event occured: %s" event))
+        (when detached-debug
+          (message "`detached' [monitor] deletion event occured: %s" event))
         (pcase extension
           ;; Socket deleted - process is terminated
           ("socket"
-            (when-let ((process (detached-get-process base-name)))
-              (when detached-debug (message "Process terminated: %s" event))
-              (detached--terminated-process process)))
+            (when-let ((process (detached-get-process process-id)))
+              (when detached-debug
+                (message "`detached' [monitor] process terminated: %s" process-id))
+              (detached--terminate-process process)))
 
           ;; Detached file deleted - process is deleted
           ("detached"
-            (when detached-debug (message "Process deleted: %s" event))
-            (detached--db-delete-process :id base-name))
+            (when detached-debug (message "`detached' [monitor] process deleted: %s" process-id))
+            (detached--db-delete-process :id process-id))
 
-          ;; Unknown deletion - investigate further
+          ;; Unknown deletion - sync directory
           (_
             (when detached-debug
-              (message "Unknown file deleted: %s (extension: %s)" file extension))
-            ;; TODO: Add elaborate investigation for remote hosts here
-            ;; This handles cases where deletion events are unreliable
-            )))
+              (message "`detached' [monitor] unknown file deleted: %s (extension: %s)" file extension))
+            (detached--sync-existing-directory process-directory))))
 
-      ;; Process is running
       ('created
-        (when (string= "detached" extension)
-          (when detached-debug (message "Process started: %s" event))
-          (detached--db-update-process-value :id base-name
-            :key "status"
-            :value "running"))))))
+        (pcase extension
+          ;; Process is started
+          ("detached"
+            (when detached-debug
+              (message "`detached' [monitor] process running: %s" process-id))
+            (detached--db-update-process-value :id process-id
+              :key "status"
+              :value "running"))
+          ("socket"
+            (when detached-debug
+              (message "`detached' [monitor] process socket created: %s" process-id)))
+          (_
+            (when detached-debug
+              (message "`detached' [monitor] unknown file created: %s (extension %s)" file extension))))))))
 
 ;;;;; Database
 
@@ -1966,15 +2239,10 @@ METADATA is additional information about the process."
 
 (cl-defun detached--db-delete-process (&key id)
   "Delete the process with ID."
+  (when detached-debug (message "`detached' [db] delete process: %s" id))
   (sqlite-execute detached--db-connection
     "DELETE FROM processes WHERE id = ?;"
     `(,id)))
-
-(cl-defun detached--db-terminate-process (&key id exit-code end-time)
-  "Update the process with ID's EXIT-CODE and END-TIME."
-  (sqlite-execute detached--db-connection
-    "UPDATE processes SET status = 'terminated', exit_code = ?, end_time = ? WHERE id = ? AND status != 'terminated';"
-    `(,exit-code ,end-time ,id)))
 
 (cl-defun detached--db-update-process-value (&key id key value)
   "Update the value of KEY to VALUE for the process with ID."
@@ -1982,6 +2250,13 @@ METADATA is additional information about the process."
     (format "UPDATE processes SET %s = ? WHERE id = ?;"
       key)
     `(,value ,id)))
+
+(cl-defun detached--db-get-process-value (&key id key)
+  "Get the value of KEY for the process with ID."
+  (caar (sqlite-select detached--db-connection
+          (format "SELECT %s FROM processes WHERE id = ?;"
+            key)
+          `(,id))))
 
 (defun detached-get-process-directories ()
   "Return a list of all process directories."
@@ -2258,82 +2533,28 @@ METADATA is additional information about the process."
     (detached--dired-remove-overlays)
     (dired-revert)))
 
-
 ;; WIP: Async functionality
 
-(defun detached-path-exists-p (path callback)
-  "Check if PATH exists asynchronously and call CALLBACK with result.
-PATH should be a full path (local or remote).
-For remote paths (e.g., /ssh:host:/path), the remote connection info is extracted.
-For local paths, `default-directory' is used as-is.
-CALLBACK is called with t if the path exists, nil otherwise."
-  (let* ((parsed-path (file-remote-p path 'localname))
-          (default-directory (if parsed-path
-                               (file-remote-p path)  ; Extract /ssh:host: part
-                               default-directory))
-          (local-path (or parsed-path path))  ; Use local part for remote, full path for local
-          (process (start-file-process
-                     "detached-path-exists-check"
-                     "*test*"
-                     "test" "-e" (expand-file-name local-path))))
-    (set-process-sentinel
-      process
-      (lambda (proc event)
-        (when (memq (process-status proc) '(exit signal))
-          (let ((exit-code (process-exit-status proc)))
-            (funcall callback (zerop exit-code))))))
-    process))
-
-(defun detached-delete-file (file callback)
-  "Delete FILE asynchronously and call CALLBACK if successful.
-CALLBACK is called with no arguments only if the deletion succeeds (exit code 0).
-Works with local and TRAMP paths."
-  (let* ((expanded-file (expand-file-name file))
-          (default-directory (file-name-directory expanded-file))
-          (process (start-file-process
-                     "detached-delete-file"
-                     nil
-                     "rm"
-                     (file-local-name expanded-file))))
-    (set-process-sentinel
-      process
-      (lambda (proc event)
-        (when (memq (process-status proc) '(exit signal))
-          (let ((exit-code (process-exit-status proc)))
-            (when (zerop exit-code)
-              (funcall callback))))))
-    process))
-
-(defun detached-list-files (directory callback &optional predicate)
-  "List files in DIRECTORY asynchronously and call CALLBACK with results.
-CALLBACK is called with a list of filenames (strings) in the directory.
-PREDICATE is an optional function that takes a filename and returns non-nil
-to include it in the results. If nil, all files are included.
-Works with local and TRAMP paths."
-  (let* ((expanded-dir (expand-file-name directory))
-          (default-directory (file-name-directory expanded-dir))
-          (buffer (generate-new-buffer " *detached-list-files*"))
-          (process (start-file-process
-                     "detached-list-files"
-                     buffer
-                     "ls"
-                     "-1"  ; One file per line
-                     (file-local-name expanded-dir))))
-    (set-process-sentinel
-      process
-      (lambda (proc event)
-        (when (memq (process-status proc) '(exit signal))
-          (let ((exit-code (process-exit-status proc)))
-            (if (zerop exit-code)
-              (with-current-buffer (process-buffer proc)
-                (let* ((all-files (split-string (buffer-string) "\n" t))
-                        (filtered-files (if predicate
-                                          (seq-filter predicate all-files)
-                                          all-files)))
-                  (funcall callback filtered-files)))
-              (funcall callback nil)))
-          (kill-buffer (process-buffer proc)))))
-    process))
+(defun detached--with-tramp-retry (func &optional max-retries delay)
+  "Call FUNC asynchronously, retrying if TRAMP is busy.
+MAX-RETRIES (default 10) and DELAY (default 2 seconds) control retry behavior."
+  (let ((max-retries (or max-retries 10))
+         (delay (or delay 2)))
+    (letrec ((retry-count 0)
+              (attempt
+                (lambda ()
+                  (if (>= retry-count max-retries)
+                    (when detached-debug (message "`detached' max retries reached, giving up"))
+                    (condition-case err
+                      (funcall func)
+                      (remote-file-error
+                        (when (string-match-p "Forbidden reentrant call" 
+                                (error-message-string err))
+                          (message "`detached' TRAMP busy, retry %d/%d in %d seconds..." 
+                            (1+ retry-count) max-retries delay)
+                          (setq retry-count (1+ retry-count))
+                          (run-at-time delay nil attempt))))))))
+      (run-at-time 0 nil attempt))))
 
 (provide 'detached)
 
