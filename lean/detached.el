@@ -724,7 +724,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   ;; 3) Enable auto monitoring
   (detached-enable-auto-monitor)
 
-  ;; TODO: Investigate if this is needed
+  ;; TODO: Theory why this is needed is that sockets can remain if they are active when the computer is shutdown?
   ;;(detached--cleanup-sockets)
   )
 
