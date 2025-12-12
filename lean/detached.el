@@ -1701,7 +1701,8 @@ The default value is 0 if no exit code is found in the log."
                (is-session (detached-process-session-p process)))
     (detached--db-update-process-value :id process-id
       :key "working_directory"
-      :value (car args)))
+      :value (expand-file-name
+               (file-name-as-directory (car args)))))
   (apply fn args))
 
 (defun detached--shell-override-history (orig-fun &rest args)
