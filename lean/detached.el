@@ -1,6 +1,6 @@
 ;;; detached.el --- A package which implements support for detached processes -*- lexical-binding: t; -*-
 
-;; Copyright (C) 2020-2024  Free Software Foundation, Inc.
+;; Copyright (C) 2020-2025  Free Software Foundation, Inc.
 
 ;; Author: Niklas Eklund <niklas.eklund@posteo.net>
 ;; Maintainer: detached.el Development <~niklaseklund/detached.el@lists.sr.ht>
@@ -1620,29 +1620,26 @@ The default value is 0 if no exit code is found in the log."
 
 (defun detached--comint-write-history (process)
   "Write PROCESS history to file."
-  ;; TODO: Rewrite to use async functionality
   (when-let* ((is-session (detached-process-session-p process))
-               (history-is-set (detached-process-history process))
-               (hist-file-exists (file-exists-p (detached-process-hist process)))
-               (count (detached-process-number-of-input process))
-               (separator comint-input-ring-separator)
-               (has-input (> count 0))
-               (full-history
-                 ;; Extract full process history
-                 (with-temp-buffer
-                   (insert-file-contents-literally (detached-process-hist process))
-                   (split-string (buffer-string) separator t)))
-               ;; Extract partial process history
-               (partial-history (seq-reverse (seq-take (seq-reverse full-history) count))))
-
-    ;; Append to history file
-    (with-temp-buffer
-      (insert (string-join partial-history separator))
-      (insert "\n")
-      (append-to-file (point-min) (point-max) (detached-process-history process)))
-
-    ;; Remove session history
-    (delete-file (detached-process-hist process))))
+               (history-is-set (detached-process-history process)))
+    (detached--async-path-exists-p (detached-process-hist process)
+      (lambda (exists)
+        (when exists
+          (when detached-debug (message "`detached' [write-history] file exist"))
+          (when-let* ((count (detached-process-number-of-input process))
+                       (has-input (> count 0))
+                       (separator comint-input-ring-separator))
+            (detached--async-get-file-content (detached-process-hist process)
+              (lambda (content)
+                (when-let* ((full-history (split-string content separator t))
+                             (partial-history (seq-reverse (seq-take (seq-reverse full-history) count))))
+                  (when detached-debug (message "`detached' [write-history] partial history extracted"))
+                  (detached--async-append-to-file
+                    (format "%s\n" (string-join partial-history separator))
+                    (detached-process-history process)
+                    (lambda (success)
+                      (when detached-debug (message "`detached' [write-history] partial history history appended: %s" success))
+                      (delete-file (detached-process-hist process)))))))))))))
 
 (defun detached--comint-save-history ()
   "Save history from current `comint' process."
@@ -1674,7 +1671,7 @@ The default value is 0 if no exit code is found in the log."
                              '(shell))))
     (sqlite-execute detached--db-connection
       "UPDATE processes SET history = CASE WHEN history IS NULL THEN ? ELSE history END WHERE ID = ?;"
-      `(,comint-input-ring-file-name ,(detached-process-id process)))))
+      `(,(expand-file-name comint-input-ring-file-name) ,(detached-process-id process)))))
 
 ;;;;; Shell
 
@@ -2096,10 +2093,6 @@ process is missing its deleted from the database."
       :value "terminated")
     (detached--set-process-exit-code process)
     (detached--set-process-end-time process)
-
-    ;; Update database
-    ;; TODO: Is this still needed?
-    (setq process (detached-get-process (detached-process-id process)))
 
     ;; Write history
     (detached--comint-write-history process)
