@@ -197,6 +197,11 @@ This timer is used when `detached-toggle-auto-monitor' is enabled."
   :type 'number
   :group 'detached)
 
+(defcustom detached-note-mode 'text-mode
+  "Major mode to use for detached notes."
+  :type 'symbol
+  :group 'detached)
+
 ;;;;; Public
 
 (defvar detached-process-id nil
@@ -207,25 +212,31 @@ This timer is used when `detached-toggle-auto-monitor' is enabled."
 
 ;;;;; Private
 
-(defconst detached--db-schema '("id TEXT PRIMARY KEY"
-                                 "origin TEXT"
-                                 "command TEXT"
-                                 "type TEXT"
-                                 "log_type TEXT"
-                                 "dtach_type TEXT"
-                                 "directory TEXT"
-                                 "working_directory TEXT"
-                                 "name TEXT"
-                                 "annotation TEXT"
-                                 "attach TEXT"
-                                 "start_time REAL"
-                                 "end_time REAL"
-                                 "status TEXT"
-                                 "exit_code INTEGER"
-                                 "history TEXT"
-                                 "number_of_input INTEGER"
-                                 "metadata BLOB")
-  "The schema of the `detached' database.")
+(defconst detached--db-schema
+  '(("processes" . ("id TEXT PRIMARY KEY"
+                     "origin TEXT"
+                     "command TEXT"
+                     "type TEXT"
+                     "log_type TEXT"
+                     "dtach_type TEXT"
+                     "directory TEXT"
+                     "working_directory TEXT"
+                     "name TEXT"
+                     "annotation TEXT"
+                     "attach TEXT"
+                     "start_time REAL"
+                     "end_time REAL"
+                     "status TEXT"
+                     "exit_code INTEGER"
+                     "history TEXT"
+                     "number_of_input INTEGER"
+                     "metadata_id INTEGER"))
+     ("metadatas" . ("id INTEGER PRIMARY KEY"
+                      "content BLOB"))
+     ("notes" . ("id INTEGER PRIMARY KEY"
+                  "content TEXT"
+                  "mode TEXT")))
+  "The schema of the `detached' database as an alist.")
 
 (defvar detached--db-connection nil
   "The connection to the detached database.")
@@ -539,7 +550,8 @@ Optionally provide a PREDICATE to filter the candidates with."
         :status "initialized"
         :exit-code 0
         :number-of-input 0
-        :metadata (prin1-to-string (detached--generate-metadata)))
+        :metadata-id (detached--db-add-metadata
+                       (detached--generate-metadata)))
       (let ((process (detached-get-process id)))
 
         ;; Monitor directory where .socket and .log resides
@@ -697,8 +709,8 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   (plist-get process :working-directory))
 
 (defun detached-process-metadata (process)
-  "Return metadatafor PROCESS."
-  (plist-get process :metadata))
+  "Return metadata for PROCESS."
+  (detached--db-get-metadata (plist-get process :metadata-id)))
 
 (defun detached-process-project-root (process)
   "Return project root of PROCESS."
@@ -812,9 +824,12 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   (if (file-exists-p detached-db-file)
     (setq detached--db-connection (sqlite-open detached-db-file))
     (setq detached--db-connection (sqlite-open detached-db-file))
-    (sqlite-execute detached--db-connection
-      (format "CREATE TABLE processes (%s);"
-        (string-join detached--db-schema ", ")))))
+    (mapc (lambda (schema)
+            (sqlite-execute detached--db-connection
+              (format "CREATE TABLE %s (%s);"
+                (car schema)
+                (string-join (cdr schema) ", "))))
+      detached--db-schema)))
 
 (defun detached-process-terminated-notification (process)
   "Issue a notification when PROCESS is terminated.
@@ -2180,7 +2195,7 @@ process is missing its deleted from the database."
                                      exit-code
                                      history
                                      number-of-input
-                                     metadata)
+                                     metadata-id)
   "Add a process to the detached database.
 
 ID is the ID of the process.
@@ -2200,11 +2215,11 @@ STATUS is the state of the process.
 EXIT-CODE is the exit code of the process.
 HISTORY is the history of the process.
 NUMBER-OF-INPUT is the number of inputs the process has received.
-METADATA is additional information about the process."
+METADATA-ID is an ID to additional information about the process."
   (let ((rows '("id" "origin" "command" "type" "log_type" "dtach_type"
                  "directory" "working_directory" "name" "annotation"
                  "attach" "start_time" "end_time" "status" "exit_code"
-                 "history" "number_of_input" "metadata")))
+                 "history" "number_of_input" "metadata_id")))
     (sqlite-execute detached--db-connection
       (format "INSERT INTO processes (%s) VALUES (%s);"
         (string-join rows ", ")
@@ -2212,7 +2227,7 @@ METADATA is additional information about the process."
       `(,id ,origin ,command ,type ,log-type ,dtach-type
          ,directory ,working-directory ,name ,annotation
          ,attach ,start-time ,end-time ,status ,exit-code
-         ,history ,number-of-input ,metadata))))
+         ,history ,number-of-input ,metadata-id))))
 
 (cl-defun detached--db-delete-process (&key id)
   "Delete the process with ID."
@@ -2246,7 +2261,7 @@ METADATA is additional information about the process."
   (pcase-let* ((`(,id ,origin ,command ,type ,log-type ,dtach-type
                    ,directory ,working-directory ,name
                    ,annotation ,attach ,start-time ,end-time
-                   ,status ,exit-code ,history ,number-of-input ,metadata)
+                   ,status ,exit-code ,history ,number-of-input ,metadata-id)
                  process))
     `(:id ,id
        :origin ,origin
@@ -2265,7 +2280,54 @@ METADATA is additional information about the process."
        :exit-code ,exit-code
        :history ,history
        :number-of-input ,number-of-input
-       :metadata ,(read metadata))))
+       :metadata-id ,metadata-id)))
+
+(defun detached--db-add-note (content mode)
+  "Add a note with CONTENT and MODE to the detached database."
+  (let ((id (detached--db-new-id "notes")))
+    (sqlite-execute detached--db-connection
+      "INSERT INTO notes (id, content, mode) VALUES (?, ?, ?);"
+      (list id
+        content
+        (symbol-name mode)))
+    id))
+
+(defun detached--db-get-note (id)
+  "Retrieve a note from the database by ID."
+  (pcase-let* ((`((,id ,content ,mode))
+                 (sqlite-execute detached--db-connection
+                   "SELECT * FROM notes WHERE id = ?;"
+                   (list id))))
+    `(:id ,id :content ,content :mode ,(intern mode))))
+
+(defun detached--db-add-metadata (content)
+  "Add metadata CONTENT to the detached database."
+  (let* ((id (detached--db-new-id "metadatas")))
+    (sqlite-execute detached--db-connection
+      "INSERT INTO metadatas (id, content) VALUES (?, ?);"
+      (list id
+        (prin1-to-string content)))
+    id))
+
+(defun detached--db-get-metadata (id)
+  "Retrieve metadata from the database by ID."
+  (pcase-let* ((`((,id ,content))
+                 (sqlite-select detached--db-connection
+                   "SELECT * FROM metadatas WHERE id = ?;"
+                   (list id))))
+    `(:id ,id :content ,(read content))))
+
+(defun detached--db-new-id (table)
+  "Return a new unique id for TABLE based on existing ids in the database."
+  (if-let ((max-id
+             (caar
+               (sqlite-select
+                 detached--db-connection
+                 (string-join `("SELECT MAX(id)"
+                                 ,(concat "FROM " table))
+                   "\n")))))
+    (1+ max-id)
+    0))
 
 ;;;;; Dired
 
