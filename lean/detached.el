@@ -122,7 +122,7 @@
 
 (defcustom detached-annotation-format
   '((:width 3 :padding 2 :function detached--status-str :face detached-failure-face)
-     (:width 40 :padding 4 :function detached-process-annotation :face detached-annotation-face)
+     (:width 40 :padding 4 :function detached--note-title-str :face detached-note-face)
      (:width 40 :padding 4 :function detached-process-working-directory :face detached-working-dir-face)
      (:width 10 :padding 4 :function detached--duration-str :face detached-duration-face)
      (:width 12 :padding 4 :function detached--creation-str :face detached-creation-face))
@@ -222,7 +222,7 @@ This timer is used when `detached-toggle-auto-monitor' is enabled."
                      "directory TEXT"
                      "working_directory TEXT"
                      "name TEXT"
-                     "annotation TEXT"
+                     "note_id INTEGER"
                      "attach TEXT"
                      "start_time REAL"
                      "end_time REAL"
@@ -268,9 +268,9 @@ This timer is used when `detached-toggle-auto-monitor' is enabled."
   '((t :inherit error))
   "Face used to highlight failure in `detached'.")
 
-(defface detached-annotation-face
+(defface detached-note-face
   '((t :inherit font-lock-comment-face))
-  "Face used to highlight annotation in `detached'.")
+  "Face used to highlight note title in `detached'.")
 
 (defface detached-duration-face
   '((t :inherit font-lock-builtin-face))
@@ -300,7 +300,7 @@ Accepts the following ARGS:
   :process-type - The type of the process (command or session).
   :log-type - The type of the log (terminal or file).
   :dtach-type - The type of the dtach (command or session).
-  :annotation - The annotation of the process (string).
+  :note - The note about the process (string).
   :attach - The attach function of the process (symbol).
   :command-transformer - The command transformer function.
   :condition - The condition to evaluate the body (t or nil).
@@ -311,7 +311,7 @@ Accepts the following ARGS:
           (process-type (or (plist-get args :process-type) (quote 'command)))
           (log-type (or (plist-get args :log-type) (quote 'terminal)))
           (dtach-type (or (plist-get args :dtach-type) (quote 'command)))
-          (annotation (plist-get args :annotation))
+          (note (plist-get args :note))
           (attach (plist-get args :attach))
           (dispatcher (or (plist-get args :dispatcher) (quote (if (file-remote-p default-directory)
                                                                 'start-file-process
@@ -336,7 +336,7 @@ Accepts the following ARGS:
            (detached--set-process-config :process-type ,process-type)
            (detached--set-process-config :log-type ,log-type)
            (detached--set-process-config :dtach-type ,dtach-type)
-           (detached--set-process-config :annotation ,annotation)
+           (detached--set-process-config :note ,note)
            (detached--set-process-config :attach ,attach)
            (detached--set-process-config :command-transformer ,command-transformer)
            (progn
@@ -353,7 +353,7 @@ Accepts the following ARGS:
   :process-type - The type of the process (command or session).
   :log-type - The type of the log (terminal or file).
   :dtach-type - The type of the dtach (command or session).
-  :annotation - The annotation of the process (string).
+  :note - The note about the process (string).
   :attach - The attach function of the process (symbol).
   :command-transformer - The command transformer function.
   :condition - The condition to evaluate the body (t or nil).
@@ -544,7 +544,8 @@ Optionally provide a PREDICATE to filter the candidates with."
         :directory (expand-file-name process-directory)
         :working-directory (expand-file-name working-directory)
         :name (detached--get-process-config :name)
-        :annotation (detached--get-process-config :annotation)
+        :note-id (detached--db-add-note (or (detached--get-process-config :note) "")
+                   detached-note-mode)
         :attach (symbol-name (detached--get-process-config :attach))
         :start-time (time-to-seconds)
         :status "initialized"
@@ -686,9 +687,10 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   "Return name running in PROCESS."
   (plist-get process :name))
 
-(defun detached-process-annotation (process)
-  "Return annotation running in PROCESS."
-  (or (plist-get process :annotation) ""))
+(defun detached-process-note (process)
+  "Return note about PROCESS."
+  (when-let ((note-id (plist-get process :note-id)))
+    (detached--db-get-note note-id)))
 
 (defun detached-process-status (process)
   "Return the status of PROCESS."
@@ -882,7 +884,7 @@ This function uses the `notifications' library."
 
 (defun detached-process-get-metadata-value (process key)
   "Return metadata value for KEY off PROCESS."
-  (alist-get key (detached-process-metadata process) 0 0 #'string=))
+  (alist-get key (plist-get (detached-process-metadata process) :content) 0 0 #'string=))
 
 ;;;; Commands
 
@@ -1073,15 +1075,37 @@ If multiple exists in the database the user can select which one to open."
         (detached-dired-info-mode)))
     (message "No detached directories")))
 
-(defun detached-annotate-process (process)
-  "Annotate PROCESS."
+(defun detached-update-process-note (process)
+  "Simple interface to update PROCESS note."
   (interactive (list
                  (detached-select-process)))
-  (when-let* ((annotation (read-string "Annotation: " (detached-process-annotation process))))
-    ;; If empty string send nil to database
-    (detached--db-update-process-value :id (detached-process-id process)
-      :key "annotation"
-      :value (unless (string-empty-p annotation) annotation))))
+  (when-let* ((note (detached-process-note process))
+               (content (read-string "Note: " (plist-get note :content))))
+    (detached--db-update-note :id (plist-get note :id)
+      :content content)))
+
+(defun detached-edit-process-note (process)
+  "Open a dedicated buffer to update the PROCESS note."
+  (interactive (list
+                 (detached-select-process)))
+  (when-let* ((note (detached-process-note process))
+               (buffer (get-buffer-create "*Edit Process Note*"))
+               (detached--process-config `(:process-mode note))
+               (detached-process-id (detached-process-id process)))
+    (with-current-buffer buffer
+      (erase-buffer)
+      (insert (plist-get note :content))
+      (funcall (plist-get note :mode))
+      (detached--set-buffer-process))
+    (pop-to-buffer buffer)))
+
+(defun detached-save-process-note ()
+  "Save the edited process note."
+  (interactive)
+  (when-let* ((process-id (plist-get detached-buffer-process :id))
+               (process (detached-get-process process-id))
+               (content (buffer-string)))
+    (detached--db-update-note :id (plist-get process :note-id) :content content)))
 
 (defun detached-copy-process-output (process)
   "Copy PROCESS output to clipboard."
@@ -1262,14 +1286,14 @@ Optionally use provided BUFFER."
 
 ;;;;; Context process
 
-(defun detached-annotate-in-buffer ()
-  "Annotate process in buffer."
+(defun detached-add-note-in-buffer ()
+  "Add note to process in buffer."
   (interactive nil detached-mode)
   (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
              (process-id (plist-get detached-buffer-process :id))
              (process (detached-get-process process-id)))
-    (detached-annotate-process process)
-    (message "No detached process in current context")) )
+    (detached-update-process-note process)
+    (message "No detached process in current context")))
 
 (defun detached-copy-output-in-buffer ()
   "Copy process output in buffer."
@@ -1342,6 +1366,7 @@ Optionally use provided BUFFER."
                 ('tail 'tail)
                 ('view 'view)
                 ('compile 'compile)
+                ('note 'note)
                 (_ 'other))))
     (setq detached-buffer-process `(:id ,detached-process-id :mode ,mode))))
 
@@ -2187,7 +2212,7 @@ process is missing its deleted from the database."
                                      directory
                                      working-directory
                                      name
-                                     annotation
+                                     note-id
                                      attach
                                      start-time
                                      end-time
@@ -2207,7 +2232,7 @@ DTACH-TYPE is the type of dtach (session or command).
 DIRECTORY is where the process .socket and .log resides.
 WORKING-DIRECTORY is the directory where the process runs.
 NAME is the an alternative name of the process instead of its command.
-ANNOTATION is a user defined annotation of the process.
+NOTE-ID is an id to a user defined note about the process.
 ATTACH is the function to use when attaching to the process.
 START-TIME is the time the process started.
 END-TIME is the time the process ended.
@@ -2217,7 +2242,7 @@ HISTORY is the history of the process.
 NUMBER-OF-INPUT is the number of inputs the process has received.
 METADATA-ID is an ID to additional information about the process."
   (let ((rows '("id" "origin" "command" "type" "log_type" "dtach_type"
-                 "directory" "working_directory" "name" "annotation"
+                 "directory" "working_directory" "name" "note_id"
                  "attach" "start_time" "end_time" "status" "exit_code"
                  "history" "number_of_input" "metadata_id")))
     (sqlite-execute detached--db-connection
@@ -2225,7 +2250,7 @@ METADATA-ID is an ID to additional information about the process."
         (string-join rows ", ")
         (string-join (make-list (length rows) "?") ", "))
       `(,id ,origin ,command ,type ,log-type ,dtach-type
-         ,directory ,working-directory ,name ,annotation
+         ,directory ,working-directory ,name ,note-id
          ,attach ,start-time ,end-time ,status ,exit-code
          ,history ,number-of-input ,metadata-id))))
 
@@ -2260,7 +2285,7 @@ METADATA-ID is an ID to additional information about the process."
   "Parse a PROCESS list into a property list."
   (pcase-let* ((`(,id ,origin ,command ,type ,log-type ,dtach-type
                    ,directory ,working-directory ,name
-                   ,annotation ,attach ,start-time ,end-time
+                   ,note-id ,attach ,start-time ,end-time
                    ,status ,exit-code ,history ,number-of-input ,metadata-id)
                  process))
     `(:id ,id
@@ -2272,7 +2297,7 @@ METADATA-ID is an ID to additional information about the process."
        :directory ,directory
        :working-directory ,working-directory
        :name ,name
-       :annotation ,annotation
+       :note-id ,note-id
        :attach ,attach
        :start-time ,start-time
        :end-time ,end-time
@@ -2299,6 +2324,12 @@ METADATA-ID is an ID to additional information about the process."
                    "SELECT * FROM notes WHERE id = ?;"
                    (list id))))
     `(:id ,id :content ,content :mode ,(intern mode))))
+
+(cl-defun detached--db-update-note (&key id content)
+  "Update the CONTENT of note with ID."
+  (sqlite-execute detached--db-connection
+    "UPDATE notes SET content = ? WHERE id = ?;"
+    `(,content ,id)))
 
 (defun detached--db-add-metadata (content)
   "Add metadata CONTENT to the detached database."
@@ -2391,6 +2422,14 @@ METADATA-ID is an ID to additional information about the process."
     (apply fn args)))
 
 ;;;;; Completion/Annotation
+
+(defun detached--note-title-str (process)
+  "Return string for the PROCESS note title.
+Removes leading '*' or '#' characters followed by spaces."
+  (let* ((note (detached-process-note process))
+          (content (plist-get note :content)))
+    (when content
+      (string-trim (replace-regexp-in-string "^[*#]*\\s-*" "" (car (split-string content "\n")))))))
 
 (defun detached--status-str (process)
   "Return string if PROCESS has failed."

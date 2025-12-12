@@ -33,7 +33,7 @@
      :directory ,(or directory "/tmp/detached")
      :working-directory ,(or working-directory "~/")
      :name "test"
-     :annotation "this is a test"
+     :note-id 0
      :attach "compile"
      :start-time 0.0
      :end-time 1.1
@@ -41,7 +41,7 @@
      :exit-code ,(or exit-code 0)
      :history "~/.bash_history"
      :number-of-input 0
-     :metadata nil))
+     :metadata-id 0))
 
 (defun detached-db-test--add-process (process)
   "Add PROCESS to the database."
@@ -55,14 +55,14 @@
     :working-directory (plist-get process :working-directory)
     :status (plist-get process :status)
     :name (plist-get process :name)
-    :annotation (plist-get process :annotation)
+    :note-id (plist-get process :note-id)
     :attach (plist-get process :attach)
     :start-time (plist-get process :start-time)
     :end-time (plist-get process :end-time)
     :exit-code (plist-get process :exit-code)
     :history (plist-get process :history)
     :number-of-input (plist-get process :number-of-input)
-    :metadata (prin1-to-string (plist-get process :metadata))))
+    :metadata-id (plist-get process :metadata-id)))
 
 ;;;; Tests
 
