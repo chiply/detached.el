@@ -411,9 +411,9 @@ Accepts the following ARGS:
   ARGS."
   (when (and detached--process-config
           (eq (detached--get-process-config :dispatcher) 'make-process)
-          ;; TODO: Include the tramp prefix in `detached-process-ignored-names'
-          ;; Or is it event needed anymore?
           (not (or
+                 ;; TODO: Include the tramp prefix in `detached-process-ignored-names'
+                 ;; Or is it event needed anymore?
                  ;;(string-match "tramp" (plist-get args :name))
                  (seq-some (lambda (pattern)
                              (string-match-p pattern (plist-get args :name)))
@@ -986,10 +986,6 @@ Optionally if COMPILE is t then mimic compilation mode."
                                          (call-interactively #'comint-interrupt-subjob))
                                        (run-with-timer termination-delay nil
                                          (lambda ()
-                                           ;; Possibly clean-up after termination
-                                           ;; TODO: Re-enable Do we need this? I don't think we do
-                                           ;; (detached-maybe-cleanup-socket process)
-
                                            ;; Kill shell buffer
                                            (with-current-buffer buffer
                                              (let ((kill-buffer-query-functions nil))
@@ -2010,29 +2006,6 @@ Works with local and TRAMP paths."
   (thread-last (detached-get-process-directories)
     (seq-filter (lambda (it) (string= (detached--get-directory-host it)
                                host)))))
-
-(defun detached--sync-database-with-host (host)
-  "Synchronize the process directories on HOST with the database."
-  ;; We need to delay the synchronization for remote hosts because at this point TRAMP has not finalized the initialization.
-  ;; TODO: Investigate if this is still necessary after improving the rest of the code
-  (cond
-    ;; Localhost: sync immediately without delay
-    ((string= host "localhost")
-      (seq-do #'detached--sync-directory (detached--get-host-process-directories host)))
-    ;; Remote host: check if timer already scheduled
-    ((alist-get host detached--host-sync-timers nil nil #'string=)
-      (message "Skipping sync for host %s - timer already scheduled" host))
-    ;; Remote host: schedule delayed sync
-    (t
-      (let* ((tramp-initialization-delay 3)
-              (timer (run-at-time tramp-initialization-delay nil
-                       (lambda ()
-                         ;; Remove from pending list when sync completes
-                         (setq detached--host-sync-timers
-                           (assoc-delete-all host detached--host-sync-timers))
-                         (seq-do #'detached--sync-directory (detached--get-host-process-directories host))))))
-        ;; Store the timer in the alist
-        (push (cons host timer) detached--host-sync-timers)))))
 
 (defun detached--create-process-validator (process)
   "Create a function to validate PROCESS.
