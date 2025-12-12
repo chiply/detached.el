@@ -1037,14 +1037,18 @@ The command does not support deletion of running processes."
                     ;; Delete socket
                     (let ((socket (detached-process-socket process :relative-path nil)))
                       (message "Deleting danging socket: %s" socket)
-                      (delete-file socket)
-                      ;; TODO: Can this manual termination be removed now when the monitor has been improved?
-                      ;; (detached--terminate-process process)
-                      ))))))))
+                      (delete-file socket)))))))))
 
 (defun detached--cleanup-sockets ()
-  "Delete sockets which are not possible to connect to."
-  ;; TODO: Move
+  "Delete sockets which are not possible to connect to.
+
+The reason that this function is needed is that some `detached'
+processes can leave dangling sockets behind on system reboot, and
+therefore incorrectly is considered running unless we test if it is
+possible to attach to them or not."
+  ;; TODO: Move this to the correct place
+  ;; NOTE: Notice that we depend on detached--monitored-directories
+  ;; here so we require that to be set before this function is called
   (thread-last (detached-get-processes)
     (seq-filter #'detached-process-running-p)
     ;; Group processes by their process directory
@@ -1996,18 +2000,13 @@ Works with local and TRAMP paths."
         (message "`detached' [monitor] directory already monitored: %s" directory))
       (when detached-debug
         (message "`detached' [monitor ]start monitor in directory: %s" directory))
-      ;; TODO: Consider wrapping this in a ignore-errors
-      ;; TODO: Consider syncing and cleaning up sockets before monitoring
       (push
         `(,directory . ,(file-notify-add-watch directory
                           '(change)
                           #'detached--monitor-handler))
         detached--monitored-directories)
       (detached--sync-directory directory)
-      ;; TODO: Theory why this is needed is that sockets can remain if
-      ;; they are active when the computer is shutdown?
-      ;;(detached--cleanup-sockets)
-      )))
+      (detached--cleanup-sockets))))
 
 (defun detached--get-host-process-directories (host)
   "Return process directories on HOST."
