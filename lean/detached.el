@@ -1634,7 +1634,7 @@ The default value is 0 if no exit code is found in the log."
                     (format "%s\n" (string-join partial-history separator))
                     (detached-process-history process)
                     (lambda (success)
-                      (when detached-debug (message "`detached' [write-history] partial history history appended: %s" success))
+                      (when detached-debug (message "`detached' [write-history] partial history appended: %s" success))
                       (delete-file (detached-process-hist process)))))))))))))
 
 (defun detached--comint-save-history ()
@@ -1649,11 +1649,18 @@ The default value is 0 if no exit code is found in the log."
     ;; Write partial history to comint history file
     (when (and (or (not process) (not (detached-process-session-p process)))
             comint-input-ring-file-name)
-      (with-temp-buffer
-        (while (> count 0)
-          (setq count (1- count))
-          (insert (ring-ref ring (+ index count)) comint-input-ring-separator))
-        (append-to-file (point-min) (point-max) partial-history-file)))))
+      (let ((partial-history
+              (with-temp-buffer
+                (while (> count 0)
+                  (setq count (1- count))
+                  (insert (ring-ref ring (+ index count)) comint-input-ring-separator))
+                (buffer-string))))
+        (detached--async-append-to-file
+          partial-history
+          partial-history-file
+          (lambda (success)
+            (when detached-debug
+              (message "`detached' [save-history] partial history appended: %s" success))))))))
 
 (defun detached--comint-set-history ()
   "Set process history if process is a session."
