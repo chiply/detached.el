@@ -2646,7 +2646,7 @@ The timer will call `detached--try-monitor-directories' every
   "A function that tries to monitor the unmonitored directories."
   (let ((all-directories (detached-get-process-directories))
          (monitored-directories (seq-map #'car detached--monitored-directories)))
-    (if (= (length all-directories) (length monitored-directories))
+    (if (<= (length all-directories) (length monitored-directories))
       (when detached-debug (message "`detached' [monitor] all process directories monitored"))
       (let ((unmonitored-directories (seq-difference all-directories monitored-directories)))
         (when detached-debug
