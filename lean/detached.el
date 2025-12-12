@@ -1695,6 +1695,18 @@ The default value is 0 if no exit code is found in the log."
     (detached-mode)
     (comint-simple-send proc string)))
 
+(defun detached-shell-send-and-exit ()
+  "Send input and exit once it is complete."
+  (interactive)
+  (let ((comint-input-sender
+          (lambda (proc string)
+            ;; TODO: Understand why this string manipulation gets echoed in the shell
+            ;; when in `detached' shell mode.
+            (let ((new-string (concat string " && exit")))
+              (comint-simple-send proc new-string))))
+         (detached--process-config `(:process-mode exit)))
+    (comint-send-input)))
+
 (defun detached--shell-update-working-directory (fn &rest args)
   "Update working directory if in a detached session before calling FN with ARGS."
   (when-let* ((process-id (plist-get detached-buffer-process :id))
