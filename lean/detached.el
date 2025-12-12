@@ -2255,11 +2255,20 @@ METADATA-ID is an ID to additional information about the process."
          ,history ,number-of-input ,metadata-id))))
 
 (cl-defun detached--db-delete-process (&key id)
-  "Delete the process with ID."
+  "Delete the process with ID.
+
+Also delete its metadata and notes from the corresponding tables."
   (when detached-debug (message "`detached' [db] delete process: %s" id))
-  (sqlite-execute detached--db-connection
-    "DELETE FROM processes WHERE id = ?;"
-    `(,id)))
+  (let ((process (detached-get-process id)))
+    (sqlite-execute detached--db-connection
+      "DELETE FROM processes WHERE id = ?;"
+      `(,id))
+    (sqlite-execute detached--db-connection
+      "DELETE FROM notes WHERE id = ?;"
+      `(,(plist-get process :note-id)))
+    (sqlite-execute detached--db-connection
+      "DELETE FROM metadatas WHERE id = ?;"
+      `(,(plist-get process :metadata-id)))))
 
 (cl-defun detached--db-update-process-value (&key id key value)
   "Update the value of KEY to VALUE for the process with ID."
