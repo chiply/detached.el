@@ -736,11 +736,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   (detached-setup-shell)
 
   ;; 3) Enable auto monitoring
-  (detached-enable-auto-monitor)
-
-  ;; TODO: Theory why this is needed is that sockets can remain if they are active when the computer is shutdown?
-  ;;(detached--cleanup-sockets)
-  )
+  (detached-enable-auto-monitor))
 
 (defun detached-setup-core ()
   "Setup core integration of `detached'."
@@ -991,7 +987,7 @@ Optionally if COMPILE is t then mimic compilation mode."
                                        (run-with-timer termination-delay nil
                                          (lambda ()
                                            ;; Possibly clean-up after termination
-                                           ;; TODO: Re-enable Do we need this?
+                                           ;; TODO: Re-enable Do we need this? I don't think we do
                                            ;; (detached-maybe-cleanup-socket process)
 
                                            ;; Kill shell buffer
@@ -1042,8 +1038,9 @@ The command does not support deletion of running processes."
                     (let ((socket (detached-process-socket process :relative-path nil)))
                       (message "Deleting danging socket: %s" socket)
                       (delete-file socket)
-                      ;; TODO: This manual deletion should not be needed, the monitor should capture deletion of the socket, but that is not done, why?
-                      (detached--terminate-process process)))))))))
+                      ;; TODO: Can this manual termination be removed now when the monitor has been improved?
+                      ;; (detached--terminate-process process)
+                      ))))))))
 
 (defun detached--cleanup-sockets ()
   "Delete sockets which are not possible to connect to."
@@ -1966,26 +1963,11 @@ Works with local and TRAMP paths."
     (when detached-debug (message "`detached' [tramp] connection opened with args:%s, %s" proc vec))
     (let ((host (concat "/" (tramp-file-name-method vec) ":"
                   ;; TODO: Look into making this correct for all use-cases
-                  (when (tramp-file-name-user vec) (concat (tramp-file-name-user vec) "@"))
+                  (when (tramp-file-name-user vec)
+                    (concat (tramp-file-name-user vec) "@"))
                   (tramp-file-name-host vec)
                   ":")))
       (detached--monitor-host host))))
-
-(defun detached--monitored-hosts ()
-  "Return all hosts that are monitored."
-  (thread-last detached--monitored-directories
-    (seq-map #'car)
-    (seq-map #'detached--get-directory-host)
-    (seq-uniq)))
-
-(defun detached--initialize-remote-connections ()
-  "Initialize connections to remote hosts."
-  ;; TODO: Consider renaming or deleting this function
-  (thread-last (detached-get-processes)
-    (seq-map #'detached-process-directory)
-    (seq-uniq)
-    (seq-filter #'file-remote-p)
-    (seq-do #'detached--connect-to-host)))
 
 (defun detached--get-processes-in-process-directory (process-directory)
   "Return all the processes in PROCESS-DIRECTORY."
@@ -2015,13 +1997,17 @@ Works with local and TRAMP paths."
       (when detached-debug
         (message "`detached' [monitor ]start monitor in directory: %s" directory))
       ;; TODO: Consider wrapping this in a ignore-errors
+      ;; TODO: Consider syncing and cleaning up sockets before monitoring
       (push
         `(,directory . ,(file-notify-add-watch directory
                           '(change)
                           #'detached--monitor-handler))
         detached--monitored-directories)
-      ;; TODO: Debug this one
-      (detached--sync-directory directory))))
+      (detached--sync-directory directory)
+      ;; TODO: Theory why this is needed is that sockets can remain if
+      ;; they are active when the computer is shutdown?
+      ;;(detached--cleanup-sockets)
+      )))
 
 (defun detached--get-host-process-directories (host)
   "Return process directories on HOST."
