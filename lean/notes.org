@@ -3,51 +3,12 @@
 As I have used a more minimal Emacs config recently, I find myself not missing a lot of the features that =detached= provides. However to not be able to detached some commands is still a missing feature in my opinion. To me it would make sense to scale back some functionality of =detached= and instead focus on tighter integration in Emacs.
 
 * Architecture
-** DONE Shell
-** DONE Compile
-** DONE Async shell command
+* Choices
+** Asynchronous functions
 
-Advice the functions =async-shell-command= and =start-process-shell-command=.
+According to the manual there is a potential problem if asynchronous =timers, sentinels or filters= in turn trigger a synchronous TRAMP operation. There is a risk that Emacs is currently in a TRAMP synchronous operation, one example is file completion, then we get two synchronous processes at once. Such operation could for example be =delete-file=.
 
-#+begin_src emacs-lisp :results none
-  (defvar detached-process nil
-    "The value is t when a detached process should be created.")
-
-  (defun detached-start-process-shell-command (fn &rest args)
-    "Advice around `start-process-shell-command'.
-
-  Modify command in ARGS before calling FN."
-    (when detached-process
-      (pcase-let* ((`(,name ,buffer ,command) args)
-                   (dtach-command (concat command " --help")))
-        (setq args `(,name ,buffer ,dtach-command))
-      ;; TODO: Here is where the `detached' process should be added to
-      ;; the database and command should be replaced with
-      ))
-    (apply fn args))
-
-  (defun detached-async-shell-command (fn &rest args)
-    "Advice around `async-shell-command'.
-
-  Add additional advice before calling FN with ARGS."
-    (let ((detached-process t))
-      (apply fn args)))
-
-  (advice-add 'async-shell-command :around #'detached-async-shell-command)
-  (advice-add 'start-process-shell-command :around #'detached-start-process-shell-command)
-#+end_src
-
-This command can be launched directly from =async-shell-command= and it looks the same when it enters the =start-process-shell-command=.
-
-#+begin_src sh
-  dtach -c /tmp/guix.socket -z -r none bash -c "{ script --quiet --flush --return --command \"guix pull && guix pull --news --details\"; } 2>&1 | tee /tmp/guix.log"
-#+end_src
-
-The only thing that has been added are the extra escapes.
-
-#+begin_src text
-  "dtach -c /tmp/guix.socket -z -r none bash -c \"{ script --quiet --flush --return --command \\\"guix pull && guix pull --news --details\\\"; } 2>&1 | tee /tmp/guix.log\""
-#+end_src
+We are running event based monitors so we need to be careful about what we do when we enter them in case we are in a synchronous TRAMP operation. To mitigate that there is some functionality implemented under the =detached--async*= prefix which mimics built-in functionality but runs the operations as asynchronous processes.
 
 * Ideas
 ** Database
@@ -376,3 +337,294 @@ Which in =make-process= becomes the following.
 
 #+RESULTS:
 (:name compilation :buffer *compilation* :command (/bin/sh -c dtach -c dtach.socket bash -c "ls -la") :stderr nil :noquery nil :file-handler t)
+
+* Experiments
+
+#+begin_src bash :async t :session docker :detached t :dir /docker:mw_docker_emacs:
+  sleep 5 && ls
+#+end_src
+
+#+RESULTS:
+#+begin_example
+,*mail*
+Desktop
+Documents
+Downloads
+Music
+Pictures
+Public
+Templates
+Videos
+backup
+code
+command.sh
+denotes
+dev
+docker
+documentation
+drive_2025_10_24_20251028_133421.tar.gz
+fake_etc
+opensource
+playground
+report_base--hypothesis_speed_difference--0.html
+report_base--hypothesis_speed_difference--0_2.html
+report_base--positioning_deactivation--0.html
+runtime-
+snap
+src_temp
+ssh-agent
+tmp
+tmp91gp0om6.xauth
+tmpa0khavjj.xauth
+tmph78wsqsf.xauth
+xdg-runtime-dir
+#+end_example
+
+#+begin_src bash :async t :session docker :detached t :dir /docker:mw_docker_emacs:
+  test -f /.dockerenv && echo "inside docker" || echo "outside docker"
+#+end_src
+
+#+RESULTS:
+: inside docker
+
+#+begin_src bash :async t :session docker :detached t :dir /docker:mw_docker_emacs:
+  emacs_docker="yes"
+#+end_src
+
+#+RESULTS:
+
+#+begin_src bash :async t :session docker :detached t :dir /docker:mw_docker_emacs:
+  echo $emacs_docker
+#+end_src
+
+#+RESULTS:
+: yes
+
+** Database
+
+
+*** Helper functions
+
+Load dependencies.
+
+#+begin_src emacs-lisp
+  (load-file "detached-db.el")
+  (load-file "test/detached-db-test.el")
+#+end_src
+
+*** Process
+
+#+begin_src emacs-lisp
+  (detached-db-test-with-temp-database  
+      ;; Add processes
+      (should (equal 1 (detached-db-insert "processes" '(:origin "shell" :note-id 0))))
+      (should (equal 2 (detached-db-insert "processes" '(:origin "shell" :note-id 1))))
+      (should (equal 3 (detached-db-insert "processes" '(:origin "shell" :note-id 2))))
+
+      ;; Update a process
+      (detached-db-update "processes" 2 `(:origin "compile"))
+      
+      ;; Get processes
+      (detached-db-get "SELECT * FROM processes;"))
+#+end_src
+
+#+RESULTS:
+| :id | 1 | :origin | shell   | :output-id | nil | :note-id | 0 | :metadata-id | nil |
+| :id | 2 | :origin | compile | :output-id | nil | :note-id | 1 | :metadata-id | nil |
+| :id | 3 | :origin | shell   | :output-id | nil | :note-id | 2 | :metadata-id | nil |
+
+*** Metadata
+
+#+begin_src emacs-lisp
+  (let ((commit1 `(:name "git-commit" :value "3069770a561fb542fb4ab695611701a956624070"))
+         (commit2 `(:name "git-commit" :value "ac79149051adda203f030d0a4685ed1f1cbf5bdd"))
+         (fun `(:name "fun" :value (lambda () (message "Foo was here")))))
+    
+    (detached-db-test-with-temp-database
+      ;; Add a process
+      (detached-db-insert "processes" '(:origin "shell" :note-id 0))
+
+      ;; Add metadata
+      (detached-db-insert-process-metadata commit1 1)
+      (detached-db-insert-process-metadata commit1 1)
+      (detached-db-insert-process-metadata commit2 1)
+      (detached-db-insert-process-metadata fun 1)
+
+      ;; Retrieve all metadata for process (notice how it deduplicates commit1)
+      (detached-db-get-process-metadata 1)))
+#+end_src
+
+#+RESULTS:
+| :name | git-commit | :value | 3069770a561fb542fb4ab695611701a956624070 |
+| :name | git-commit | :value | ac79149051adda203f030d0a4685ed1f1cbf5bdd |
+| :name | fun        | :value | (lambda nil (message Foo was here))      |
+
+*** Output
+
+#+begin_src emacs-lisp
+  (detached-db-test-with-temp-database
+    ;; Add a process
+    (detached-db-insert "processes" '(:origin "shell"))
+
+    ;; Add output
+    (detached-db-insert "outputs" `(:content "foo bar baz"))
+    (detached-db-update "processes" 1 `(:output-id 1))
+
+    ;; Query
+    (detached-db-get
+      "SELECT 
+          processes.id AS process_id, 
+          processes.origin, 
+          processes.output_id, 
+          outputs.content AS output_content
+        FROM processes
+        LEFT JOIN outputs ON processes.output_id = outputs.id;"))
+#+end_src
+
+#+RESULTS:
+| :process-id | 1 | :origin | shell | :output-id | 1 | :output-content | foo bar baz |
+
+*** Note
+
+#+begin_src emacs-lisp
+    (detached-db-test-with-temp-database
+      ;; Add a process
+      (detached-db-insert "processes" '(:origin "shell"))
+
+      ;; Add output
+      (detached-db-insert "notes" `(:title "Test title"
+                                     :content "* Test title\nBody with interesting facts"
+                                     :mode "org-mode"))
+      (detached-db-update "processes" 1 `(:note-id 1))
+
+      ;; ;; Query
+      (detached-db-get
+       "SELECT 
+          processes.id AS process_id, 
+          processes.origin, 
+          processes.note_id AS note_id, 
+          notes.title AS note_title
+        FROM processes
+        LEFT JOIN notes ON processes.note_id = notes.id;"))
+#+end_src
+
+#+RESULTS:
+| :process-id | 1 | :origin | shell | :note-id | 1 | :note-title | Test title |
+
+*** Process deletion
+
+#+begin_src emacs-lisp
+  (detached-db-test-with-temp-database
+    (detached-db-execute "PRAGMA foreign_keys = ON;")
+    
+    ;; Insert Process
+    (detached-db-insert "processes" '(:origin "shell"))
+
+    ;; Insert Linked Outputs, Inputs, and Metadata
+    (detached-db-insert "outputs" '(:content "Process Output"))
+    (detached-db-update "processes" 1 '(:output_id 1))
+
+    (detached-db-insert "inputs" '(:start_time 1.23 :process_id 1 :working_directory "/tmp"))
+    (detached-db-insert "metadatas" '(:content "Metadata" :hash "abc123"))
+    (detached-db-insert "process_metadatas" '(:process_id 1 :metadata_id 1))
+
+    ;; Verify content
+    (detached-db-get "SELECT * FROM inputs;")
+    (detached-db-delete "processes" 1)
+    (detached-db-get "SELECT * FROM inputs;"))
+#+end_src
+
+#+RESULTS:
+
+*** Overview
+  :PROPERTIES:
+  :header-args: mermaid :puppeteer-config-file "~/.config/emacs/var/ob-mermaid/puppeteer-config.json" :scale 2
+  :END:
+
+#+begin_src mermaid :file /tmp/detached-db.png
+erDiagram
+    PROCESSES {
+        INTEGER id PK
+        TEXT origin
+        INTEGER note_id FK
+        INTEGER metadata_id FK
+    }
+    METADATAS {
+        INTEGER id PK
+        BLOB content
+        TEXT hash
+    }
+    NOTES {
+        INTEGER id PK
+        TEXT title
+        TEXT content
+        TEXT mode
+    }
+    PROCESS_METADATAS {
+        INTEGER process_id FK
+        INTEGER metadata_id FK
+        PRIMARY_KEY process_id-metadata_id
+    }
+
+    PROCESSES }o--|| NOTES : "note_id references id"
+    PROCESSES }o--|| METADATAS : "metadata_id references id"
+    PROCESS_METADATAS ||--|| PROCESSES : "process_id references id"
+    PROCESS_METADATAS ||--|| METADATAS : "metadata_id references id"
+#+end_src
+
+* Fixes
+** TODO Investigate why the results are not filtered properly
+
+Is it an error in =detached-x--org-babel-comint-async-filter=?
+
+** Test
+
+#+begin_src shell :async t :session test-exit :detached t :detached-context 10
+  sleep 10
+#+end_src
+
+#+begin_src shell :async t :session test-exit :detached t :detached-context 10
+  ls -lh ~/ && exit
+#+end_src
+
+#+RESULTS:
+#+begin_example
+detached-process:usrbinbash_noediting_20251212T164450_0:95db8836-cf6e-414e-8ce9-13b69a6bc8a5
+-rw-r--r--  1 root     root          0 Aug 22 08:44 ssh-agent
+drwxr-xr-x  2 s0000034 linuxusers 4.0K Jun 18 15:41 Templates
+-rw-r--r--  1 s0000034 linuxusers  24K Nov 21 19:13 tips.org
+drwxr-xr-x  2 s0000034 linuxusers 4.0K Nov 15 12:03 tmp
+-rw-r--r--  1 root     root          0 Aug 22 08:44 tmp91gp0om6.xauth
+-rw-r--r--  1 root     root          0 Oct 13 15:35 tmpa0khavjj.xauth
+-rw-r--r--  1 root     root          0 Sep  2 14:29 tmph78wsqsf.xauth
+drwxr-xr-x  3 s0000034 linuxusers 4.0K Oct  6 16:44 Videos
+drwxr-xr-x  2 s0000034 linuxusers 4.0K Aug 22 08:44 xdg-runtime-dir
+exit
+#+end_example
+
+** Test python
+
+#+begin_src python :async t :session test-exit :detached t :detached-context 10 :results output
+  # List all files in the home directory
+  import os
+
+  files = os.listdir(os.path.expanduser("~"))
+  for file in files:
+      print(file)
+#+end_src
+
+#+RESULTS:
+#+begin_example
+detached-process:homes0000034pyenvshi_20251213T100931_0:cdb31096-85cf-44d6-84b4-16e4b4049b78
+opensource
+.bashrc~
+command.sh
+.gitconfig
+tmpa0khavjj.xauth
+snap
+.profile_bak
+fake_etc
+report_base--hypothesis_speed_difference--0.html
+.bashrc
+#+end_example
+
