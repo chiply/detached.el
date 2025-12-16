@@ -121,16 +121,16 @@
   "Add METADATA to the database.
 
  Connect it to process with PROCESS-ID."
-  (let ((metadata-id (detached-db--insert-metadata metadata)))
-    (detached-db--insert-process-metadata-relation process-id metadata-id)
+  (let ((metadata-id (detached-db--add-metadata metadata)))
+    (detached-db--add-process-metadata-relation process-id metadata-id)
     metadata-id))
 
 (defun detached-db-add-input-metadata (metadata input-id)
   "Add METADATA to the database.
 
   Connect it to the input with INPUT-ID."
-  (let ((metadata-id (detached-db--insert-metadata metadata)))
-    (detached-db--insert-input-metadata-relation input-id metadata-id)
+  (let ((metadata-id (detached-db--add-metadata metadata)))
+    (detached-db--add-input-metadata-relation input-id metadata-id)
     metadata-id))
 
 ;;;;; Delete
@@ -335,8 +335,8 @@ Returns the number of rows updated."
 
 ;;;;; Add
 
-(defun detached-db--insert-metadata (metadata)
-  "Insert METADATA (Lisp data) as a BLOB into the `metadatas` table.
+(defun detached-db--add-metadata (metadata)
+  "Add METADATA (Lisp data) as a BLOB into the `metadatas` table.
   Ensures unique hash-based deduplication of content. Returns the ID of the row."
   (let* ((serialized-metadata (prin1-to-string metadata)) ; Serialize Lisp data
           (blob (string-to-unibyte serialized-metadata))   ; Convert to BLOB
@@ -347,8 +347,8 @@ Returns the number of rows updated."
       (detached-db-execute query-insert (list blob hash))
       (caar (detached-db-select query-select (list hash))))))
 
-(defun detached-db--insert-process-metadata-relation (process-id metadata-id)
-  "Insert a relation between PROCESS-ID and METADATA-ID into the `process_metadatas` table.
+(defun detached-db--add-process-metadata-relation (process-id metadata-id)
+  "Add a relation between PROCESS-ID and METADATA-ID into the `process_metadatas` table.
     Avoids duplicate relations."
   (let* ((query-insert "INSERT OR IGNORE INTO process_metadatas (process_id, metadata_id) VALUES (?, ?)")
           (query-check "SELECT EXISTS (SELECT 1 FROM process_metadatas WHERE process_id = ? AND metadata_id = ?)"))
@@ -360,8 +360,8 @@ Returns the number of rows updated."
       ;; Return t to signal success
       t)))
 
-(defun detached-db--insert-input-metadata-relation (input-id metadata-id)
-  "Insert a relation between INPUT-ID and METADATA-ID into the `input_metadatas` table.
+(defun detached-db--add-input-metadata-relation (input-id metadata-id)
+  "Add a relation between INPUT-ID and METADATA-ID into the `input_metadatas` table.
     Avoids duplicate relations."
   (let* ((query-insert "INSERT OR IGNORE INTO input_metadatas (input_id, metadata_id) VALUES (?, ?)")
           (query-check "SELECT EXISTS (SELECT 1 FROM input_metadatas WHERE input_id = ? AND metadata_id = ?)"))

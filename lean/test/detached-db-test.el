@@ -24,13 +24,15 @@
 
 ;;;; Tests
 
-;;;;; Database
+;;;;; Init
 
 (ert-deftest detached-db-test-init ()
   "Test `detached-db-init'."
   (detached-db-test-with-temp-database
     (should (sqlitep detached-db--connection))
     (should (= 1 (caar (detached-db-select "PRAGMA foreign_keys;"))))))
+
+;;;;; General
 
 (ert-deftest detached-db-test-insert ()
   "Test `detached-db-insert'."
@@ -46,20 +48,39 @@
         (equal `((:id 1 :origin "shell") (:id 2 :origin "shell"))
           (detached-db-get "SELECT id, origin FROM processes;"))))))
 
-(ert-deftest detached-db-test-process-update ()
-  "Test that updating a process is working."
+(ert-deftest detached-db-test-transaction ()
+  "Test database transaction with multiple operations."
   (detached-db-test-with-temp-database
-    (let ((process1-id (detached-db-add-process '(:origin "shell"))))
-      ;; Update
-      (detached-db-update-process `(:origin "compile") process1-id)
+    (let ((process1 '(:origin "shell"))
+           (process2 '(:origin "compile")))
+      
+      (detached-db-transaction
+        ;; Insert within a transaction
+        (detached-db-insert "processes" process1)
+        (detached-db-insert "processes" process2))
 
-      ;; Expect the updated content back
+      ;; Verify both processes have been inserted
       (should
-        (equal `(:id 1 :origin "compile")
-          (car (detached-db-get "SELECT id, origin FROM processes;")))))))
+        (equal `((:id 1 :origin "shell") (:id 2 :origin "compile"))
+          (detached-db-get "SELECT id, origin FROM processes;"))))))
 
-(ert-deftest detached-db-test-insert-process-metadata ()
-  "Test `detached-db-add-process-metadata.'"
+;;;;; Add
+
+(ert-deftest detached-db-test-add-note ()
+  "Test that adding a note works."
+  (detached-db-test-with-temp-database
+    (let* ((process1-id (detached-db-add-process '(:origin "shell")))
+            (note1 `(:title "Test 1" :content "Testing 1" :process-id ,process1-id))
+            (note2 `(:title "Test 2" :content "Testing 2" :process-id ,process1-id))
+            (expected-note `(:id 1 :process-id ,process1-id :title "Test 1" :content "Testing 1" :mode nil)))
+      (detached-db-add-note note1)
+      (should (equal (detached-db-get-process-note process1-id) expected-note))
+      ;; Test that adding a second note fails when referencing the same process
+      (should-error (detached-db-add-note note2)
+        :type 'sqlite-error))))
+
+(ert-deftest detached-db-test-add-process-metadata ()
+  "Test that adding process metadata works."
   (detached-db-test-with-temp-database
     (let* (;; Add processes
             (process1-id (detached-db-add-process '(:origin "shell")))
@@ -83,77 +104,7 @@
       ;; Should not get any metdata for process2
       (should (null (detached-db-get-process-metadata process2-id))))))
 
-(ert-deftest detached-db-test-get-input-metadata ()
-  "Test that getting input metadata works."
-  (detached-db-test-with-temp-database
-    (let* (;; Add process
-            (process1-id (detached-db-add-process '(:origin "shell")))
-            ;; Add inputs
-            (input1-id (detached-db-add-input `(:process-id ,process1-id :command "ls")))
-            (input2-id (detached-db-add-input `(:process-id ,process1-id :command "ls -lah")))
-
-            ;; Define metadata
-            (commit1 `(:name "git-commit" :value "3069770a561fb542fb4ab695611701a956624070"))
-            (commit2 `(:name "git-commit" :value "ac79149051adda203f030d0a4685ed1f1cbf5bdd"))
-            (fun `(:name "fun" :value (lambda () (message "`detached' test")))))
-
-      ;; Add metadata
-      (should (detached-db-add-input-metadata commit1 input1-id))
-      (should (detached-db-add-input-metadata commit1 input1-id))
-      (should (detached-db-add-input-metadata commit2 input1-id))
-      (should (detached-db-add-input-metadata fun input1-id))
-
-      ;; Retrieve all metadata for input
-      ;; (notice how it deduplicates commit1)
-      (should (equal `(,commit1 ,commit2 ,fun) (detached-db-get-input-metadata input1-id)))
-
-      ;; Should not get any metdata for input2
-      (should (null (detached-db-get-input-metadata input2-id))))))
-
-(ert-deftest detached-db-test-delete ()
-  "Test `detached-db-delete'."
-  (detached-db-test-with-temp-database
-    (let (
-           ;; Insert two processes
-           (process1-id (detached-db-add-process '(:origin "shell")))
-           (process2-id (detached-db-add-process '(:origin "compile"))))
-      
-      ;; Delete first process
-      (should (detached-db-delete-process process1-id))
-
-      ;; Expect only the second process to remain
-      (should
-        (equal `((:id ,process2-id :origin "compile"))
-          (detached-db-get "SELECT id, origin FROM processes;"))))))
-
-(ert-deftest detached-db-test-transaction ()
-  "Test database transaction with multiple operations."
-  (detached-db-test-with-temp-database
-    (let ((process1 '(:origin "shell"))
-           (process2 '(:origin "compile")))
-      
-      (detached-db-transaction
-        ;; Insert within a transaction
-        (detached-db-insert "processes" process1)
-        (detached-db-insert "processes" process2))
-
-      ;; Verify both processes have been inserted
-      (should
-        (equal `((:id 1 :origin "shell") (:id 2 :origin "compile"))
-          (detached-db-get "SELECT id, origin FROM processes;"))))))
-
-(ert-deftest detached-db-test-add-note ()
-  "Test that adding a note works."
-  (detached-db-test-with-temp-database
-    (let* ((process1-id (detached-db-add-process '(:origin "shell")))
-            (note1 `(:title "Test 1" :content "Testing 1" :process-id ,process1-id))
-            (note2 `(:title "Test 2" :content "Testing 2" :process-id ,process1-id))
-            (expected-note `(:id 1 :process-id ,process1-id :title "Test 1" :content "Testing 1" :mode nil)))
-      (detached-db-add-note note1)
-      (should (equal (detached-db-get-process-note process1-id) expected-note))
-      ;; Test that adding a second note fails when referencing the same process
-      (should-error (detached-db-add-note note2)
-        :type 'sqlite-error))))
+;;;;; Get
 
 (ert-deftest detached-db-test-get-process-output ()
   "Test that getting a process output works."
@@ -204,6 +155,43 @@
       (should (equal (detached-db-get-process-note process1-id) expected-note))
       (should (null (detached-db-get-process-note 2))))))
 
+(ert-deftest detached-db-test-get-process ()
+  "Test that getting a process with an id works."
+  (detached-db-test-with-temp-database
+    (let* ((process1-id (detached-db-add-process '(:origin "shell" :status "running")))
+            (process2-id 2))
+      (should (detached-db-get-process process1-id))
+      (should (not (detached-db-get-process process2-id))))))
+
+(ert-deftest detached-db-test-get-input-metadata ()
+  "Test that getting input metadata works."
+  (detached-db-test-with-temp-database
+    (let* (;; Add process
+            (process1-id (detached-db-add-process '(:origin "shell")))
+            ;; Add inputs
+            (input1-id (detached-db-add-input `(:process-id ,process1-id :command "ls")))
+            (input2-id (detached-db-add-input `(:process-id ,process1-id :command "ls -lah")))
+
+            ;; Define metadata
+            (commit1 `(:name "git-commit" :value "3069770a561fb542fb4ab695611701a956624070"))
+            (commit2 `(:name "git-commit" :value "ac79149051adda203f030d0a4685ed1f1cbf5bdd"))
+            (fun `(:name "fun" :value (lambda () (message "`detached' test")))))
+
+      ;; Add metadata
+      (should (detached-db-add-input-metadata commit1 input1-id))
+      (should (detached-db-add-input-metadata commit1 input1-id))
+      (should (detached-db-add-input-metadata commit2 input1-id))
+      (should (detached-db-add-input-metadata fun input1-id))
+
+      ;; Retrieve all metadata for input
+      ;; (notice how it deduplicates commit1)
+      (should (equal `(,commit1 ,commit2 ,fun) (detached-db-get-input-metadata input1-id)))
+
+      ;; Should not get any metdata for input2
+      (should (null (detached-db-get-input-metadata input2-id))))))
+
+;;;;; Delete
+
 (ert-deftest detached-db-test-delete-note ()
   "Test that deleting a note works."
   (detached-db-test-with-temp-database
@@ -215,6 +203,22 @@
       (detached-db-delete-process-note process1-id)
       (should (null (detached-db-get "SELECT * FROM notes WHERE id = (?);" `(,note-id1))))
       (should (not (null (detached-db-get "SELECT * FROM notes WHERE id = (?);" `(,note-id2))))))))
+
+(ert-deftest detached-db-test-delete ()
+  "Test `detached-db-delete'."
+  (detached-db-test-with-temp-database
+    (let (
+           ;; Insert two processes
+           (process1-id (detached-db-add-process '(:origin "shell")))
+           (process2-id (detached-db-add-process '(:origin "compile"))))
+      
+      ;; Delete first process
+      (should (detached-db-delete-process process1-id))
+
+      ;; Expect only the second process to remain
+      (should
+        (equal `((:id ,process2-id :origin "compile"))
+          (detached-db-get "SELECT id, origin FROM processes;"))))))
 
 (ert-deftest detached-db-test-delete-process ()
   "Test that deleting a process removes all data related to it."
@@ -300,15 +304,19 @@
       (should (not (null (detached-db-get "SELECT * FROM metadatas WHERE id = (?);" `(,input2-metadata2-id)))))
       (should (not (null (detached-db-get "SELECT * FROM metadatas WHERE id = (?);" `(,input2-metadata3-id))))))))
 
-(ert-deftest detached-db-test-get-process ()
-  "Test that getting a process with an id works."
-  (detached-db-test-with-temp-database
-    (let* ((process1-id (detached-db-add-process '(:origin "shell" :status "running")))
-            (process2-id 2))
-      (should (detached-db-get-process process1-id))
-      (should (not (detached-db-get-process process2-id))))))
-
 ;;;;; Update
+
+(ert-deftest detached-db-test-process-update ()
+  "Test that updating a process is working."
+  (detached-db-test-with-temp-database
+    (let ((process1-id (detached-db-add-process '(:origin "shell"))))
+      ;; Update
+      (detached-db-update-process `(:origin "compile") process1-id)
+
+      ;; Expect the updated content back
+      (should
+        (equal `(:id 1 :origin "compile")
+          (car (detached-db-get "SELECT id, origin FROM processes;")))))))
 
 (ert-deftest detached-db-test-update-note ()
   "Test that updating a note works."
