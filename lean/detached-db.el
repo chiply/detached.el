@@ -155,7 +155,6 @@
 
 (defun detached-db-update-process-note (properties process-id)
   "Update process with PROCESS-ID note with PROPERTIES."
-  ;; TODO: Test
   (let ((note-id
           (detached-db--get-process-note-id process-id)))
     (detached-db-update "notes" note-id properties)))

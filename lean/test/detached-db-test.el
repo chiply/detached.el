@@ -298,9 +298,7 @@
       (should (not (null (detached-db-get "SELECT * FROM metadatas WHERE id = (?);" `(,process2-metadata2-id)))))
       (should (not (null (detached-db-get "SELECT * FROM metadatas WHERE id = (?);" `(,process2-metadata3-id)))))
       (should (not (null (detached-db-get "SELECT * FROM metadatas WHERE id = (?);" `(,input2-metadata2-id)))))
-      (should (not (null (detached-db-get "SELECT * FROM metadatas WHERE id = (?);" `(,input2-metadata3-id))))))
-
-    ))
+      (should (not (null (detached-db-get "SELECT * FROM metadatas WHERE id = (?);" `(,input2-metadata3-id))))))))
 
 (ert-deftest detached-db-test-get-process ()
   "Test that getting a process with an id works."
@@ -310,7 +308,20 @@
       (should (detached-db-get-process process1-id))
       (should (not (detached-db-get-process process2-id))))))
 
-;;;;; Predicates
+;;;;; Update
+
+(ert-deftest detached-db-test-update-note ()
+  "Test that updating a note works."
+  (detached-db-test-with-temp-database
+    (let* ((process1-id (detached-db-add-process '(:origin "shell")))
+            (note-id1 (detached-db-add-note `(:title "Test 1" :content "Before" :process-id ,process1-id))))
+      (should (equal "Before"
+                (plist-get (detached-db-get-process-note process1-id) :content)))
+      (detached-db-update-process-note `(:content "After") process1-id)
+      (should (equal "After"
+                (plist-get (detached-db-get-process-note process1-id) :content))))))
+
+;;;;; Predicate
 
 (ert-deftest detached-db-test-process-terminated-p ()
   "Test that detecting a terminated process works."
