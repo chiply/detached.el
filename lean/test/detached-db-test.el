@@ -190,6 +190,72 @@
       ;; Should not get any metdata for input2
       (should (null (detached-db-get-input-metadata input2-id))))))
 
+(ert-deftest detached-db-test-get-processes ()
+  "Test that getting processes works as expected."
+  (detached-db-test-with-temp-database
+    (let* (
+            ;; Add processes
+            (process1-id
+              (detached-db-add-process
+                '(:origin "shell"
+                   :status "running"
+                   :name "process1"
+                   :command "ls"
+                   :start_time 1
+                   :end_time 3
+                   :duration 2
+                   :exit-code 0
+                   :working-directory "/tmp")))
+            (process2-id
+              (detached-db-add-process
+                '(:origin "compile"
+                   :status "terminated"
+                   :name "process2"
+                   :command "apt update"
+                   :start_time 5
+                   :end_time 6
+                   :duration 1
+                   :exit-code 128
+                   :working-directory "/home")))
+
+            ;; Add inputs
+            (input1-id
+              (detached-db-add-input
+                `(:command "cd /home" :process-id ,process1-id :working-directory "/tmp")))
+            (input2-id
+              (detached-db-add-input
+                `(:command "ls -la" :process-id ,process1-id :working-directory "/home")))
+
+            ;; Add notes
+            (note1-id
+              (detached-db-add-note `(:process-id ,process1-id :title "Checking out home")))
+            (note2-id
+              (detached-db-add-note `(:process-id ,process2-id :title "Compiling")))
+
+            ;; Add process metadatas
+            (process1-metadata1-id
+              (detached-db-add-process-metadata '(:git-commit "99a7f77f6f0292decea91782fd69778c75566219") process1-id t))
+            (process1-metadata2-id
+              (detached-db-add-process-metadata '(:git-clean-directory nil) process1-id t))
+            (process2-metadata3-id
+              (detached-db-add-process-metadata '(:git-commit "a4814b389dc465d3a05c83ec0fabe3fb3fb50718") process2-id t)))
+
+      ;; Test
+      (let* ((processes (detached-db-get-processes))
+              (process1 (seq-elt processes 0))
+              (process2 (seq-elt processes 1)))
+        (should (equal process1
+                  '(:id 1 :origin "shell" :command "ls" :working-directory "/tmp" :name
+                     "process1" :start-time 1.0 :end-time 3.0 :duration 2.0 :exit-code 0
+                     :input-count 2 :note-title "Checking out home" :metadata
+                     ((:git-commit "99a7f77f6f0292decea91782fd69778c75566219")
+                       (:git-clean-directory nil)))))
+        (should (equal process2
+                  '(:id 2 :origin "compile" :command "apt update" :working-directory
+                     "/home" :name "process2" :start-time 5.0 :end-time 6.0 :duration 1.0
+                     :exit-code 128 :input-count 0 :note-title "Compiling" :metadata
+                     ((:git-commit "a4814b389dc465d3a05c83ec0fabe3fb3fb50718")))))))))
+
 ;;;;; Delete
 
 (ert-deftest detached-db-test-delete-note ()

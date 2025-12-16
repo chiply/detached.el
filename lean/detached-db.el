@@ -30,7 +30,20 @@
 (defvar detached-db-schema
   '(("processes" . ("id INTEGER PRIMARY KEY"
                      "origin TEXT"
-                     "status TEXT"))
+                     "command TEXT"
+                     "type TEXT"
+                     "log_type TEXT"
+                     "dtach_type TEXT"
+                     "directory TEXT"
+                     "working_directory TEXT"
+                     "name TEXT"
+                     "attach_fn TEXT"
+                     "start_time REAL"
+                     "end_time REAL"
+                     "duration REAL"
+                     "status TEXT"
+                     "exit_code INTEGER"
+                     "history_file TEXT"))
      ("inputs" . ("id INTEGER PRIMARY KEY"
                    "command TEXT"
                    "start_time REAL"
@@ -40,7 +53,7 @@
      ("outputs" . ("id INTEGER PRIMARY KEY"
                     "content TEXT"))
      ("metadatas" . ("id INTEGER PRIMARY KEY"
-                      "printable BOOLEAN"
+                      "is_displayable BOOLEAN"
                       "content BLOB"
                       "hash TEXT UNIQUE"))
      ("notes" . ("id INTEGER PRIMARY KEY"
@@ -117,11 +130,11 @@
       `(:input-id ,input-id :output-id ,output-id))
     output-id))
 
-(defun detached-db-add-process-metadata (metadata process-id)
+(defun detached-db-add-process-metadata (metadata process-id &optional is-displayable)
   "Add METADATA to the database.
 
  Connect it to process with PROCESS-ID."
-  (let ((metadata-id (detached-db--add-metadata metadata)))
+  (let ((metadata-id (detached-db--add-metadata metadata is-displayable)))
     (detached-db--add-process-metadata-relation process-id metadata-id)
     metadata-id))
 
@@ -172,20 +185,32 @@
 
 (defun detached-db-get-processes ()
   "Return all processes along with associated counts, titles, and metadata."
-  (detached-db-get
-    "SELECT 
-         processes.*,
+  (let ((metadata-parser
+          (lambda (it)
+            (plist-put it :metadata
+              (seq-map #'read
+                (json-parse-string
+                  (plist-get it :metadata)))))))
+    (seq-map
+      metadata-parser
+      (detached-db-get
+        "SELECT 
+         processes.id, processes.origin, processes.command,
+         processes.working_directory, processes.name,
+         processes.start_time, processes.end_time, processes.duration,
+         processes.exit_code,
          (SELECT COUNT(*) 
           FROM inputs 
           WHERE inputs.process_id = processes.id) AS input_count,
          (SELECT notes.title 
           FROM notes 
           WHERE notes.process_id = processes.id) AS note_title,
-         (SELECT GROUP_CONCAT(metadatas.content, ', ')
+         (SELECT json_group_array(metadatas.content)
           FROM process_metadatas
           JOIN metadatas ON process_metadatas.metadata_id = metadatas.id
-          WHERE process_metadatas.process_id = processes.id) AS metadata_contents
-     FROM processes"))
+          WHERE process_metadatas.process_id = processes.id
+          AND metadatas.is_displayable = 1) AS metadata
+     FROM processes"))))
 
 (defun detached-db-get-process-note (process-id)
   "Return the process with PROCESS-ID note."
@@ -335,16 +360,16 @@ Returns the number of rows updated."
 
 ;;;;; Add
 
-(defun detached-db--add-metadata (metadata)
+(defun detached-db--add-metadata (metadata &optional is-displayable)
   "Add METADATA (Lisp data) as a BLOB into the `metadatas` table.
   Ensures unique hash-based deduplication of content. Returns the ID of the row."
   (let* ((serialized-metadata (prin1-to-string metadata)) ; Serialize Lisp data
           (blob (string-to-unibyte serialized-metadata))   ; Convert to BLOB
           (hash (secure-hash 'sha256 blob))               ; Compute SHA-256 hash
-          (query-insert "INSERT OR IGNORE INTO metadatas (content, hash) VALUES (?, ?)")
+          (query-insert "INSERT OR IGNORE INTO metadatas (content, hash, is_displayable) VALUES (?, ?, ?)")
           (query-select "SELECT id FROM metadatas WHERE hash = ?"))
     (detached-db-transaction
-      (detached-db-execute query-insert (list blob hash))
+      (detached-db-execute query-insert (list blob hash is-displayable))
       (caar (detached-db-select query-select (list hash))))))
 
 (defun detached-db--add-process-metadata-relation (process-id metadata-id)
