@@ -30,39 +30,45 @@
 (defvar detached-db-schema
   '(("processes" . ("id INTEGER PRIMARY KEY"
                      "origin TEXT"
-                     "output_id INTEGER"
-                     "note_id INTEGER"
-                     "metadata_id INTEGER"
-                     "FOREIGN KEY (output_id) REFERENCES outputs(id) ON DELETE CASCADE"
-                     "FOREIGN KEY (note_id) REFERENCES notes(id) ON DELETE CASCADE"
-                     "FOREIGN KEY (metadata_id) REFERENCES metadatas(id) ON DELETE CASCADE"))
+                     "status TEXT"))
      ("inputs" . ("id INTEGER PRIMARY KEY"
-                   "content TEXT"
+                   "command TEXT"
                    "start_time REAL"
                    "process_id INTEGER"
-                   "output_id INTEGER"
                    "working_directory TEXT"
-                   "FOREIGN KEY (process_id) REFERENCES processes(id) ON DELETE CASCADE"
-                   "FOREIGN KEY (output_id) REFERENCES outputs(id) ON DELETE CASCADE"))
+                   "FOREIGN KEY (process_id) REFERENCES processes(id) ON DELETE CASCADE"))
      ("outputs" . ("id INTEGER PRIMARY KEY"
                     "content TEXT"))
      ("metadatas" . ("id INTEGER PRIMARY KEY"
+                      "printable BOOLEAN"
                       "content BLOB"
                       "hash TEXT UNIQUE"))
      ("notes" . ("id INTEGER PRIMARY KEY"
+                  "process_id INTEGER UNIQUE"
                   "title TEXT"
                   "content TEXT"
-                  "mode TEXT"))
+                  "mode TEXT"
+                  "FOREIGN KEY (process_id) REFERENCES processes(id) ON DELETE CASCADE"))
+     ("process_outputs" . ("process_id INTEGER"
+                            "output_id INTEGER"
+                            "PRIMARY KEY (process_id, output_id)"
+                            "FOREIGN KEY (process_id) REFERENCES processes(id) ON DELETE CASCADE"
+                            "FOREIGN KEY (output_id) REFERENCES outputs(id)"))
+     ("input_outputs" . ("input_id INTEGER"
+                          "output_id INTEGER"
+                          "PRIMARY KEY (input_id, output_id)"
+                          "FOREIGN KEY (input_id) REFERENCES inputs(id) ON DELETE CASCADE"
+                          "FOREIGN KEY (output_id) REFERENCES outputs(id)"))
      ("process_metadatas" . ("process_id INTEGER"
                               "metadata_id INTEGER"
                               "PRIMARY KEY (process_id, metadata_id)"
                               "FOREIGN KEY (process_id) REFERENCES processes(id) ON DELETE CASCADE"
-                              "FOREIGN KEY (metadata_id) REFERENCES metadatas(id)"))
+                              "FOREIGN KEY (metadata_id) REFERENCES metadatas(id) ON DELETE RESTRICT"))
      ("input_metadatas" . ("input_id INTEGER"
                             "metadata_id INTEGER"
                             "PRIMARY KEY (input_id, metadata_id)"
                             "FOREIGN KEY (input_id) REFERENCES inputs(id) ON DELETE CASCADE"
-                            "FOREIGN KEY (metadata_id) REFERENCES metadatas(id)")))
+                            "FOREIGN KEY (metadata_id) REFERENCES metadatas(id) ON DELETE RESTRICT")))
   "The schema of the database.")
 
 ;;;;; Private
@@ -77,27 +83,172 @@
   `(with-sqlite-transaction detached-db--connection
      ,@body))
 
-;;;; Functions that will move to core
-
-(defun detached-db-delete-process (process-id)
-  "Delete the PROCESS and cleanup all relations."
-  (detached-db-transaction
-    (detached-db-execute "DELETE FROM processes WHERE id = (?);" `(,process-id))))
-
 ;;;; Functions
 
-(defun detached-db-init (database-file)
-  "Initialize the database with DATABASE-SCHEMA located at the DATABASE-FILE."
-  (if (file-exists-p database-file)
-    (setq detached-db--connection (sqlite-open database-file))
-    (setq detached-db--connection (sqlite-open database-file))
-    (mapc (lambda (schema)
-            (detached-db-execute
-              (format "CREATE TABLE %s (%s);"
-                (car schema)
-                (string-join (cdr schema) ", "))))
-      detached-db-schema))
-  (detached-db-execute "PRAGMA foreign_keys = ON;"))
+;;;;; Add
+
+(defun detached-db-add-process (process)
+  "Add PROCESS to the database and return its id."
+  (detached-db-insert "processes" process))
+
+(defun detached-db-add-input (input)
+  "Add INPUT to the database and return its id."
+  (detached-db-insert "inputs" input))
+
+(defun detached-db-add-note (note)
+  "Add NOTE to the database and return its id."
+  (detached-db-insert "notes" note))
+
+(defun detached-db-add-process-output (output process-id)
+  "Add OUTPUT to the database.
+
+ Connect it to process with PROCESS-ID."
+  (let ((output-id (detached-db-insert "outputs" output)))
+    (detached-db-insert "process_outputs"
+      `(:process-id ,process-id :output-id ,output-id))
+    output-id))
+
+(defun detached-db-add-input-output (output input-id)
+  "Add OUTPUT to the database.
+
+  Connect it to the input with INPUT-ID."
+  (let ((output-id (detached-db-insert "outputs" output)))
+    (detached-db-insert "input_outputs"
+      `(:input-id ,input-id :output-id ,output-id))
+    output-id))
+
+(defun detached-db-add-process-metadata (metadata process-id)
+  "Add METADATA to the database.
+
+ Connect it to process with PROCESS-ID."
+  (let ((metadata-id (detached-db--insert-metadata metadata)))
+    (detached-db--insert-process-metadata-relation process-id metadata-id)
+    metadata-id))
+
+(defun detached-db-add-input-metadata (metadata input-id)
+  "Add METADATA to the database.
+
+  Connect it to the input with INPUT-ID."
+  (let ((metadata-id (detached-db--insert-metadata metadata)))
+    (detached-db--insert-input-metadata-relation input-id metadata-id)
+    metadata-id))
+
+;;;;; Delete
+
+(defun detached-db-delete-process (process-id)
+  "Delete the process with PROCESS-ID and cleanup all relations."
+  (detached-db-delete "processes" process-id)
+  (detached-db--delete-unreferenced-metadata)
+  (detached-db--delete-unreferenced-output))
+
+(defun detached-db-delete-process-note (process-id)
+  "Delete the process with PROCESS-ID note."
+  (let ((note-id
+          (detached-db--get-process-note-id process-id)))
+    (detached-db-delete "notes" note-id)))
+
+;;;;; Update
+
+(defun detached-db-update-process (properties process-id)
+  "Update process with PROCESS-ID PROPERTIES."
+  (detached-db-update "processes" process-id properties))
+
+(defun detached-db-update-process-note (properties process-id)
+  "Update process with PROCESS-ID note with PROPERTIES."
+  ;; TODO: Test
+  (let ((note-id
+          (detached-db--get-process-note-id process-id)))
+    (detached-db-update "notes" note-id properties)))
+
+;;;;; Get
+
+(defun detached-db-get-process (process-id)
+  "Return process with PROCESS-ID."
+  (car
+    (detached-db-get
+      "SELECT *
+         FROM processes
+         WHERE id = ?"
+      `(,process-id))))
+
+(defun detached-db-get-processes ()
+  "Return all processes along with associated counts, titles, and metadata."
+  (detached-db-get
+    "SELECT 
+         processes.*,
+         (SELECT COUNT(*) 
+          FROM inputs 
+          WHERE inputs.process_id = processes.id) AS input_count,
+         (SELECT notes.title 
+          FROM notes 
+          WHERE notes.process_id = processes.id) AS note_title,
+         (SELECT GROUP_CONCAT(metadatas.content, ', ')
+          FROM process_metadatas
+          JOIN metadatas ON process_metadatas.metadata_id = metadatas.id
+          WHERE process_metadatas.process_id = processes.id) AS metadata_contents
+     FROM processes"))
+
+(defun detached-db-get-process-note (process-id)
+  "Return the process with PROCESS-ID note."
+  (car
+    (detached-db-get "SELECT * FROM notes WHERE process_id = ?"
+      `(,process-id))))
+
+(defun detached-db-get-process-metadata (process-id)
+  "Retrieve all metadata associated with PROCESS-ID and parse it as Lisp."
+  (let* ((query "SELECT m.content
+                   FROM process_metadatas AS pm
+                   INNER JOIN metadatas AS m ON pm.metadata_id = m.id
+                   WHERE pm.process_id = ?")
+          (results (detached-db-select query (list process-id))))
+    ;; Deserialize each BLOB content back into Lisp
+    (mapcar (lambda (row)
+              (read (car row)))
+      results)))
+
+(defun detached-db-get-process-output (process-id)
+  "Return the output for the process with PROCESS-ID."
+  (let ((results
+          (detached-db-execute "SELECT o.content
+                   FROM process_outputs AS po
+                   LEFT OUTER JOIN outputs AS o ON po.output_id = o.id
+                   WHERE po.process_id = ?"
+            `(,process-id))))
+    (when (listp results)
+      (caar results))))
+
+(defun detached-db-get-process-input (process-id)
+  "Return the inputs for the process with PROCESS-ID"
+  (detached-db-get "SELECT *
+                   FROM inputs
+                   WHERE process_id = ?
+                   ORDER BY start_time"
+    `(,process-id)))
+
+(defun detached-db-get-input-metadata (input-id)
+  "Return the metadata for the input with INPUT-ID."
+  (let* ((query "SELECT m.content
+                   FROM input_metadatas AS im
+                   INNER JOIN metadatas AS m ON im.metadata_id = m.id
+                   WHERE im.input_id = ?")
+          (results (detached-db-select query `(,input-id))))
+    ;; Deserialize each BLOB content back into Lisp
+    (mapcar (lambda (row)
+              (read (car row)))
+      results)))
+
+(defun detached-db-get-input-output (input-id)
+  "Return the output for the input with INPUT-ID."
+  (let ((results
+          (detached-db-execute "SELECT o.content
+                   FROM input_outputs AS io
+                   LEFT OUTER JOIN outputs AS o ON io.output_id = o.id
+                   WHERE io.input_id = ?"
+            `(,input-id))))
+    (when (listp results)
+      (caar results))))
+
+;;;;; General
 
 (defun detached-db-insert (table properties)
   "Insert a row into TABLE using a plist PROPERTIES.
@@ -130,23 +281,6 @@ Returns the number of rows updated."
       ;; Execute the UPDATE query
       (detached-db-execute update-query (append values (list id))))))
 
-(defun detached-db-insert-process-metadata (metadata process-id)
-  "Add METADATA to the metadata table and associate it with the process of PROCESS-ID."
-  (let ((metadata-id (detached-db--insert-metadata metadata)))
-    (detached-db--insert-process-metadata-relation process-id metadata-id)))
-
-(defun detached-db-get-process-metadata (process-id)
-  "Retrieve all metadata associated with PROCESS-ID and parse it as Lisp."
-  (let* ((query "SELECT m.content
-                   FROM process_metadatas AS om
-                   INNER JOIN metadatas AS m ON om.metadata_id = m.id
-                   WHERE om.process_id = ?")
-          (results (detached-db-select query (list process-id))))
-    ;; Deserialize each BLOB content back into Lisp
-    (mapcar (lambda (row)
-              (read (car row)))
-      results)))
-
 (defun detached-db-get (query &optional values)
   "Execute QUERY on the detached database and return the parsed results."
   (detached-db--parse-results
@@ -165,31 +299,42 @@ Returns the number of rows updated."
   (sqlite-execute detached-db--connection
     (format "DELETE FROM %s WHERE id = ?;" table) `(,id)))
 
+;;;;; Predicates
+
+(defun detached-db-process-terminated-p (process-id)
+  "Return t if process with PROCESS-ID is terminated."
+  (let ((query "SELECT CASE WHEN COUNT(1) > 0 THEN 1 ELSE 0 END
+                 FROM processes
+                 WHERE id = ? AND status = 'terminated';"))
+    (let ((result (detached-db-execute query `(,process-id))))
+      (eq (caar result) 1))))
+
+(defun detached-db-process-exist-p (process-id)
+  "Return t if a process with PROCESS-ID exists in the database."
+  (let ((query "SELECT CASE WHEN COUNT(1) > 0 THEN 1 ELSE 0 END
+                 FROM processes
+                 WHERE id = ?;"))
+    (let ((result (detached-db-execute query `(,process-id))))
+      (eq (caar result) 1))))
+
+;;;;; Other
+
+(defun detached-db-init (database-file)
+  "Initialize the database with DATABASE-SCHEMA located at the DATABASE-FILE."
+  (if (file-exists-p database-file)
+    (setq detached-db--connection (sqlite-open database-file))
+    (setq detached-db--connection (sqlite-open database-file))
+    (mapc (lambda (schema)
+            (detached-db-execute
+              (format "CREATE TABLE %s (%s);"
+                (car schema)
+                (string-join (cdr schema) ", "))))
+      detached-db-schema))
+  (detached-db-execute "PRAGMA foreign_keys = ON;"))
+
 ;;;; Support functions
 
-(defun detached-db--parse-properties (properties)
-  "Parse PROPERTIES plist to generate columns and values for an SQL query.
-Returns a cons cell (COLUMNS . VALUES): 
-- COLUMNS is a list of column names as strings.
-- VALUES is a list of corresponding values."
-  (let ((columns (mapcar (lambda (key)
-                           (replace-regexp-in-string "-" "_" 
-                             (substring (symbol-name key) 1)))
-                   (cl-loop for (key _) on properties by #'cddr collect key)))
-         (values (cl-loop for (_ value) on properties by #'cddr collect value)))
-    (cons columns values)))
-
-(defun detached-db--parse-results (results)
-  "Convert sqlite SELECT RESULTS into a list of plists.
-  The first row of RESULTS is assumed to contain column names.
-  Underscores in column names are converted to dashes."
-  (let ((columns (car results))
-         (rows (cdr results)))
-    (mapcar (lambda (row)
-              (cl-loop for col in columns
-                for val in row
-                append (list (intern (concat ":" (replace-regexp-in-string "_" "-" (downcase col)))) val)))
-      rows)))
+;;;;; Add
 
 (defun detached-db--insert-metadata (metadata)
   "Insert METADATA (Lisp data) as a BLOB into the `metadatas` table.
@@ -215,6 +360,74 @@ Returns a cons cell (COLUMNS . VALUES):
         (detached-db-execute query-insert (list process-id metadata-id)))
       ;; Return t to signal success
       t)))
+
+(defun detached-db--insert-input-metadata-relation (input-id metadata-id)
+  "Insert a relation between INPUT-ID and METADATA-ID into the `input_metadatas` table.
+    Avoids duplicate relations."
+  (let* ((query-insert "INSERT OR IGNORE INTO input_metadatas (input_id, metadata_id) VALUES (?, ?)")
+          (query-check "SELECT EXISTS (SELECT 1 FROM input_metadatas WHERE input_id = ? AND metadata_id = ?)"))
+    (detached-db-transaction
+      ;; Check if the relation already exists
+      (if (= 0 (caar (detached-db-select query-check (list input-id metadata-id))))
+        ;; Insert the relation if it doesn't exist
+        (detached-db-execute query-insert (list input-id metadata-id)))
+      ;; Return t to signal success
+      t)))
+
+;;;;; Delete
+
+(defun detached-db--delete-unreferenced-metadata ()
+  "Delete all metadata that are not referenced by any process or input."
+  (detached-db-execute
+    "DELETE FROM metadatas
+     WHERE id NOT IN (SELECT metadata_id FROM process_metadatas)
+       AND id NOT IN (SELECT metadata_id FROM input_metadatas);"))
+
+(defun detached-db--delete-unreferenced-output ()
+  "Delete all output that are not referenced by any process or input."
+  (detached-db-execute
+    "DELETE FROM outputs
+     WHERE id NOT IN (SELECT output_id FROM process_outputs)
+       AND id NOT IN (SELECT output_id FROM input_outputs);"))
+
+;;;;; Get
+
+(defun detached-db--get-process-note-id (process-id)
+  "Return the note-id for the process with PROCESS-ID.
+If the process doesn't have a note, return nil."
+  (let* ((query "SELECT id 
+                 FROM notes
+                 WHERE process_id = ?")
+          (result (detached-db-execute query `(,process-id))))
+    (if (and result (> (length result) 0))
+      (elt (elt result 0) 0)
+      nil)))
+
+;;;;; Other
+
+(defun detached-db--parse-properties (properties)
+  "Parse PROPERTIES plist to generate columns and values for an SQL query.
+Returns a cons cell (COLUMNS . VALUES): 
+- COLUMNS is a list of column names as strings.
+- VALUES is a list of corresponding values."
+  (let ((columns (mapcar (lambda (key)
+                           (replace-regexp-in-string "-" "_" 
+                             (substring (symbol-name key) 1)))
+                   (cl-loop for (key _) on properties by #'cddr collect key)))
+         (values (cl-loop for (_ value) on properties by #'cddr collect value)))
+    (cons columns values)))
+
+(defun detached-db--parse-results (results)
+  "Convert sqlite SELECT RESULTS into a list of plists.
+  The first row of RESULTS is assumed to contain column names.
+  Underscores in column names are converted to dashes."
+  (let ((columns (car results))
+         (rows (cdr results)))
+    (mapcar (lambda (row)
+              (cl-loop for col in columns
+                for val in row
+                append (list (intern (concat ":" (replace-regexp-in-string "_" "-" (downcase col)))) val)))
+      rows)))
 
 (provide 'detached-db)
 

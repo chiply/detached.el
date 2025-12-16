@@ -46,53 +46,84 @@
         (equal `((:id 1 :origin "shell") (:id 2 :origin "shell"))
           (detached-db-get "SELECT id, origin FROM processes;"))))))
 
-(ert-deftest detached-db-test-update ()
-  "Test `detached-db-insert'."
+(ert-deftest detached-db-test-process-update ()
+  "Test that updating a process is working."
   (detached-db-test-with-temp-database
-    (let ((process1 '(:origin "shell")))
-      ;; Insert and update
-      (detached-db-insert "processes" process1)
-      (detached-db-update "processes" 1 `(:origin "compile"))
+    (let ((process1-id (detached-db-add-process '(:origin "shell"))))
+      ;; Update
+      (detached-db-update-process `(:origin "compile") process1-id)
 
       ;; Expect the updated content back
       (should
-        (equal `((:id 1 :origin "compile"))
-          (detached-db-get "SELECT id, origin FROM processes;"))))))
+        (equal `(:id 1 :origin "compile")
+          (car (detached-db-get "SELECT id, origin FROM processes;")))))))
 
 (ert-deftest detached-db-test-insert-process-metadata ()
-  "Test `detached-db-insert-process-metadata.'"
-  (let ((commit1 `(:name "git-commit" :value "3069770a561fb542fb4ab695611701a956624070"))
-         (commit2 `(:name "git-commit" :value "ac79149051adda203f030d0a4685ed1f1cbf5bdd"))
-         (fun `(:name "fun" :value (lambda () (message "`detached' test")))))
-    
-    (detached-db-test-with-temp-database
-      ;; Add a process
-      (detached-db-insert "processes" '(:origin "shell"))
+  "Test `detached-db-add-process-metadata.'"
+  (detached-db-test-with-temp-database
+    (let* (;; Add processes
+            (process1-id (detached-db-add-process '(:origin "shell")))
+            (process2-id (detached-db-add-process '(:origin "compile")))
+
+            ;; Define metadata
+            (commit1 `(:name "git-commit" :value "3069770a561fb542fb4ab695611701a956624070"))
+            (commit2 `(:name "git-commit" :value "ac79149051adda203f030d0a4685ed1f1cbf5bdd"))
+            (fun `(:name "fun" :value (lambda () (message "`detached' test")))))
 
       ;; Add metadata
-      (should (detached-db-insert-process-metadata commit1 1))
-      (should (detached-db-insert-process-metadata commit1 1))
-      (should (detached-db-insert-process-metadata commit2 1))
-      (should (detached-db-insert-process-metadata fun 1))
+      (should (detached-db-add-process-metadata commit1 process1-id))
+      (should (detached-db-add-process-metadata commit1 process1-id))
+      (should (detached-db-add-process-metadata commit2 process1-id))
+      (should (detached-db-add-process-metadata fun process1-id))
 
-      ;; Retrieve all metadata for process (notice how it deduplicates commit1)
-      (should (equal `(,commit1 ,commit2 ,fun) (detached-db-get-process-metadata 1))))))
+      ;; Retrieve all metadata for process
+      ;; (notice how it deduplicates commit1)
+      (should (equal `(,commit1 ,commit2 ,fun) (detached-db-get-process-metadata process1-id)))
+
+      ;; Should not get any metdata for process2
+      (should (null (detached-db-get-process-metadata process2-id))))))
+
+(ert-deftest detached-db-test-get-input-metadata ()
+  "Test that getting input metadata works."
+  (detached-db-test-with-temp-database
+    (let* (;; Add process
+            (process1-id (detached-db-add-process '(:origin "shell")))
+            ;; Add inputs
+            (input1-id (detached-db-add-input `(:process-id ,process1-id :command "ls")))
+            (input2-id (detached-db-add-input `(:process-id ,process1-id :command "ls -lah")))
+
+            ;; Define metadata
+            (commit1 `(:name "git-commit" :value "3069770a561fb542fb4ab695611701a956624070"))
+            (commit2 `(:name "git-commit" :value "ac79149051adda203f030d0a4685ed1f1cbf5bdd"))
+            (fun `(:name "fun" :value (lambda () (message "`detached' test")))))
+
+      ;; Add metadata
+      (should (detached-db-add-input-metadata commit1 input1-id))
+      (should (detached-db-add-input-metadata commit1 input1-id))
+      (should (detached-db-add-input-metadata commit2 input1-id))
+      (should (detached-db-add-input-metadata fun input1-id))
+
+      ;; Retrieve all metadata for input
+      ;; (notice how it deduplicates commit1)
+      (should (equal `(,commit1 ,commit2 ,fun) (detached-db-get-input-metadata input1-id)))
+
+      ;; Should not get any metdata for input2
+      (should (null (detached-db-get-input-metadata input2-id))))))
 
 (ert-deftest detached-db-test-delete ()
   "Test `detached-db-delete'."
   (detached-db-test-with-temp-database
-    (let ((process1 '(:origin "shell"))
-           (process2 '(:origin "compile")))
-      ;; Insert two processes
-      (detached-db-insert "processes" process1)
-      (detached-db-insert "processes" process2)
-
+    (let (
+           ;; Insert two processes
+           (process1-id (detached-db-add-process '(:origin "shell")))
+           (process2-id (detached-db-add-process '(:origin "compile"))))
+      
       ;; Delete first process
-      (should (detached-db-delete "processes" 1))
+      (should (detached-db-delete-process process1-id))
 
       ;; Expect only the second process to remain
       (should
-        (equal `((:id 2 :origin "compile"))
+        (equal `((:id ,process2-id :origin "compile"))
           (detached-db-get "SELECT id, origin FROM processes;"))))))
 
 (ert-deftest detached-db-test-transaction ()
@@ -111,50 +142,191 @@
         (equal `((:id 1 :origin "shell") (:id 2 :origin "compile"))
           (detached-db-get "SELECT id, origin FROM processes;"))))))
 
-(ert-deftest detached-db-test-delete-process ()
-  "Test creating two processes and their dependencies, and cascading delete."
+(ert-deftest detached-db-test-add-note ()
+  "Test that adding a note works."
   (detached-db-test-with-temp-database
-    ;; Step 1: Insert base foreign key data
-    (let* ((output1 '(:content "Output for Process 1"))
-            (output2 '(:content "Output for Process 2"))
-            (note1 '(:title "Note 1" :content "Note for Process 1" :mode "manual"))
-            (note2 '(:title "Note 2" :content "Note for Process 2" :mode "manual"))
-            (metadata1 '(:content "Metadata 1" :hash "hash1"))
-            (metadata2 '(:content "Metadata 2" :hash "hash2"))
-            (input1 '(:content "Input 1" :process-id 1))
-            (input2 '(:content "Input 2" :process-id 2))
-            (output1-id (detached-db-insert "outputs" output1))
-            (output2-id (detached-db-insert "outputs" output2))
-            (note1-id (detached-db-insert "notes" note1))
-            (note2-id (detached-db-insert "notes" note2))
-            (metadata1-id (detached-db-insert "metadatas" metadata1))
-            (metadata2-id (detached-db-insert "metadatas" metadata2))
-            (process1 `(:origin "shell"
-                         :output-id ,output1-id
-                         :note-id ,note1-id
-                         :metadata-id ,metadata1-id))
-            (process2 `(:origin "compile"
-                         :output-id ,output2-id
-                         :note-id ,note2-id
-                         :metadata-id ,metadata2-id))
-            (process1-id (detached-db-insert "processes" process1))
-            (process2-id (detached-db-insert "processes" process2))
-            (input1-id (detached-db-insert "inputs" input1))
-            (input2-id (detached-db-insert "inputs" input2)))
-      
+    (let* ((process1-id (detached-db-add-process '(:origin "shell")))
+            (note1 `(:title "Test 1" :content "Testing 1" :process-id ,process1-id))
+            (note2 `(:title "Test 2" :content "Testing 2" :process-id ,process1-id))
+            (expected-note `(:id 1 :process-id ,process1-id :title "Test 1" :content "Testing 1" :mode nil)))
+      (detached-db-add-note note1)
+      (should (equal (detached-db-get-process-note process1-id) expected-note))
+      ;; Test that adding a second note fails when referencing the same process
+      (should-error (detached-db-add-note note2)
+        :type 'sqlite-error))))
+
+(ert-deftest detached-db-test-get-process-output ()
+  "Test that getting a process output works."
+  (detached-db-test-with-temp-database
+    (let* ((process1-id (detached-db-add-process '(:origin "shell")))
+            (process2-id (detached-db-add-process '(:origin "shell")))
+            (output1 `(:content "The output of the process")))
+      (detached-db-add-process-output output1 process1-id)
+      (should (equal (detached-db-get-process-output process1-id)
+                "The output of the process"))
+      (should (null (detached-db-get-process-output process2-id))))))
+
+(ert-deftest detached-db-test-get-input-output ()
+  "Test that getting a input output works."
+  (detached-db-test-with-temp-database
+    (let* ((process1-id (detached-db-add-process `(:origin "shell")))
+            (input1-id (detached-db-add-input `(:process-id ,process1-id :start-time 1)))
+            (input2-id (detached-db-add-input `(:process-id ,process1-id :start-time 2)))
+            (output1 `(:content "The output of the input1")))
+      (detached-db-add-input-output output1 input1-id)
+      (should (equal (detached-db-get-input-output input1-id)
+                "The output of the input1"))
+      (should (null (detached-db-get-input-output input2-id))))))
+
+(ert-deftest detached-db-test-get-process-input ()
+  "Test that getting all input for a process works."
+  (detached-db-test-with-temp-database
+    (let* ((process1-id (detached-db-add-process '(:origin "shell")))
+            (process2-id (detached-db-add-process '(:origin "compile")))
+            (input1-id (detached-db-add-input `(:process-id ,process1-id :start-time 2 :command "ls")))
+            (input2-id (detached-db-add-input `(:process-id ,process1-id :start-time 1 :command "ls -la")))
+            (input3-id (detached-db-add-input `(:process-id ,process2-id :start-time 0 :command "ls -lh"))))
+      ;; Verify that ids are order by the start time
+      (should (equal '(2 1)
+                (thread-last (detached-db-get-process-input process1-id)
+                  (seq-map (lambda (it) (plist-get it :id))))))
+      (should (equal '(3)
+                (thread-last (detached-db-get-process-input process2-id)
+                  (seq-map (lambda (it) (plist-get it :id)))))))))
+
+(ert-deftest detached-db-test-get-note ()
+  "Test that getting a note works."
+  (detached-db-test-with-temp-database
+    (let* ((process1-id (detached-db-add-process '(:origin "shell")))
+            (note1 `(:title "Test 1" :content "Testing 1" :process-id ,process1-id))
+            (note-id1 (detached-db-add-note note1))
+            (expected-note `(:id 1 :process-id ,process1-id :title "Test 1" :content "Testing 1" :mode nil)))
+      (should (equal (detached-db-get-process-note process1-id) expected-note))
+      (should (null (detached-db-get-process-note 2))))))
+
+(ert-deftest detached-db-test-delete-note ()
+  "Test that deleting a note works."
+  (detached-db-test-with-temp-database
+    (let* ((process1-id (detached-db-add-process '(:origin "shell")))
+            (process2-id (detached-db-add-process '(:origin "shell"))) 
+            (note-id1 (detached-db-add-note `(:title "Test 1" :content "Testing 1" :process-id ,process1-id)))
+            (note-id2 (detached-db-add-note `(:title "Test 2" :content "Testing 2" :process-id ,process2-id))))
+      (should (equal 2 (length (detached-db-get "SELECT * FROM notes"))))
+      (detached-db-delete-process-note process1-id)
+      (should (null (detached-db-get "SELECT * FROM notes WHERE id = (?);" `(,note-id1))))
+      (should (not (null (detached-db-get "SELECT * FROM notes WHERE id = (?);" `(,note-id2))))))))
+
+(ert-deftest detached-db-test-delete-process ()
+  "Test that deleting a process removes all data related to it."
+  (detached-db-test-with-temp-database
+    (let* (
+            ;; Step 1: Insert into database
+            ;; Add processes
+            (process1-id
+              (detached-db-add-process '(:origin "shell")))
+            (process2-id
+              (detached-db-add-process '(:origin "compile")))
+
+            ;; Add inputs
+            (input1-id
+              (detached-db-add-input
+                `(:command "Input 1" :process-id ,process1-id :working-directory "/tmp")))
+            (input2-id
+              (detached-db-add-input
+                `(:command "Input 2" :process-id ,process2-id :working-directory "/tmp")))
+            
+            ;; Add outputs
+            (output1-id
+              (detached-db-add-process-output '(:content "Output for Process 1") process1-id))
+            (output2-id
+              (detached-db-add-process-output '(:content "Output for Process 2") process2-id))
+            (output3-id
+              (detached-db-add-input-output '(:content "Output for Input 1") input1-id))
+            (output4-id
+              (detached-db-add-input-output '(:content "Output for Input 2") input2-id))
+            
+            ;; Add notes
+            (note1-id
+              (detached-db-add-note `(:process-id ,process1-id :title "Note 1")))
+            (note2-id
+              (detached-db-add-note `(:process-id ,process2-id :title "Note 2")))
+            
+            ;; Add process metadatas
+            ;; Metadata1 process1 exclusive
+            ;; Metadata2 shared between processes
+            ;; Metadata3 process2 exclusive
+            (process1-metadata1-id
+              (detached-db-add-process-metadata '(:content "Metadata 1" :hash "hash1") process1-id))
+            (process1-metadata2-id
+              (detached-db-add-process-metadata '(:content "Metadata 2" :hash "hash2") process1-id))
+            (process2-metadata2-id
+              (detached-db-add-process-metadata '(:content "Metadata 2" :hash "hash2") process2-id))
+            (process2-metadata3-id
+              (detached-db-add-process-metadata '(:content "Metadata 3" :hash "hash3") process2-id))
+
+            ;; Add input metadatas
+            ;; Metadata4 input1 exclusive
+            ;; Metadata5 shared between inputs
+            ;; Metadata6 input2 exclusive
+            (input1-metadata1-id
+              (detached-db-add-input-metadata '(:content "Metadata 1" :hash "hash1") input1-id))
+            (input1-metadata2-id
+              (detached-db-add-input-metadata '(:content "Metadata 2" :hash "hash2") input1-id))
+            (input2-metadata2-id
+              (detached-db-add-input-metadata '(:content "Metadata 2" :hash "hash2") input2-id))
+            (input2-metadata3-id
+              (detached-db-add-input-metadata '(:content "Metadata 3" :hash "hash3") input1-id)))
+
       ;; Step 2: Test cascading delete
       ;; Delete process1 and ensure its dependencies are also deleted, leaving process2 unaffected.
-      (detached-db-delete "processes" process1-id)
-      (should (null (detached-db-get "SELECT * FROM processes WHERE ID = (?);" `(,process1-id))))
-      (should (null (detached-db-get "SELECT * FROM inputs WHERE ID = (?);" `(,input1-id))))
-      (message "%s" (detached-db-execute "PRAGMA foreign_key_list(processes);"))
-      ;; (detached-db-get "SELECT sqlite_version();")
-      ;; (should (null (detached-db-get "SELECT * FROM notes WHERE ID = (?);" `(,note1-id))))
-      ;; (should (null (detached-db-get "SELECT * FROM outputs WHERE ID = (?);" `(,output1-id))))
-      ;; (should (null (detached-db-get "SELECT * FROM metadatas WHERE ID = (?);" `(,metadata1-id))))
+      (detached-db-delete-process process1-id)
+      (should (null (detached-db-get-process process1-id)))
+      (should (null (detached-db-get "SELECT * FROM inputs WHERE id = (?);" `(,input1-id))))
+      (should (null (detached-db-get "SELECT * FROM notes WHERE id = (?);" `(,note1-id))))
+      (should (null (detached-db-get "SELECT * FROM outputs WHERE id = (?);" `(,output1-id))))
+      (should (null (detached-db-get "SELECT * FROM outputs WHERE id = (?);" `(,output3-id))))
+      (should (null (detached-db-get "SELECT * FROM metadatas WHERE id = (?);" `(,process1-metadata1-id))))
+      (should (detached-db-get "SELECT * FROM metadatas WHERE id = (?);" `(,process1-metadata2-id)))
+      (should (null (detached-db-get "SELECT * FROM metadatas WHERE id = (?);" `(,input1-metadata1-id))))
+      (should (detached-db-get "SELECT * FROM metadatas WHERE id = (?);" `(,input1-metadata2-id)))
+      ;; Verify no effect on process2
+      (should (not (null (detached-db-get-process process2-id))))
+      (should (not (null (detached-db-get "SELECT * FROM inputs WHERE id = (?);" `(,input2-id)))))
+      (should (not (null (detached-db-get "SELECT * FROM notes WHERE id = (?);" `(,note2-id)))))
+      (should (not (null (detached-db-get "SELECT * FROM outputs WHERE id = (?);" `(,output2-id)))))
+      (should (not (null (detached-db-get "SELECT * FROM outputs WHERE id = (?);" `(,output4-id)))))
+      (should (not (null (detached-db-get "SELECT * FROM metadatas WHERE id = (?);" `(,process2-metadata2-id)))))
+      (should (not (null (detached-db-get "SELECT * FROM metadatas WHERE id = (?);" `(,process2-metadata3-id)))))
+      (should (not (null (detached-db-get "SELECT * FROM metadatas WHERE id = (?);" `(,input2-metadata2-id)))))
+      (should (not (null (detached-db-get "SELECT * FROM metadatas WHERE id = (?);" `(,input2-metadata3-id))))))
 
-      
-      )))
+    ))
+
+(ert-deftest detached-db-test-get-process ()
+  "Test that getting a process with an id works."
+  (detached-db-test-with-temp-database
+    (let* ((process1-id (detached-db-add-process '(:origin "shell" :status "running")))
+            (process2-id 2))
+      (should (detached-db-get-process process1-id))
+      (should (not (detached-db-get-process process2-id))))))
+
+;;;;; Predicates
+
+(ert-deftest detached-db-test-process-terminated-p ()
+  "Test that detecting a terminated process works."
+  (detached-db-test-with-temp-database
+    (let* ((process1-id (detached-db-add-process '(:origin "shell" :status "running")))
+            (process2-id (detached-db-add-process '(:origin "shell" :status "terminated"))))
+      (should (detached-db-process-terminated-p process2-id))
+      (should (not (detached-db-process-terminated-p process1-id))))))
+
+(ert-deftest detached-db-test-process-exist-p ()
+  "Test that checking if a process with an id exist works."
+  (detached-db-test-with-temp-database
+    (let* ((process1-id (detached-db-add-process '(:origin "shell" :status "running")))
+            (process2-id 2))
+      (should (detached-db-process-exist-p process1-id))
+      (should (not (detached-db-process-exist-p process2-id))))))
 
 (provide 'detached-db-test)
 
