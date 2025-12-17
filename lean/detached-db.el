@@ -197,7 +197,7 @@
       metadata-parser
       (detached-db-get
         "SELECT 
-         processes.id, processes.origin, processes.command,
+         processes.id, processes.origin, processes.command, processes.status,
          processes.working_directory, processes.name, processes.directory,
          processes.start_time, processes.end_time, processes.duration,
          processes.exit_code,
@@ -274,12 +274,22 @@
     (when (listp results)
       (caar results))))
 
+(defun detached-db-get-running-processes-in-directory (directory)
+  "Return all the running processes."
+  ;; TODO: Add test
+  (detached-db-get "SELECT *
+                   FROM processes
+                   WHERE status = 'running' AND directory = ?"
+    `(,directory)))
+
 (defun detached-db-get-running-process-directories ()
   "Return all the process directories with running processes."
-  (flatten-list
-    (detached-db-execute "SELECT DISTINCT directory
+  (let ((results
+          (detached-db-execute "SELECT DISTINCT directory
                    FROM processes
                    WHERE status = 'running'")))
+    (when (listp results)
+      (flatten-list results))))
 
 ;;;;; General
 
@@ -335,10 +345,18 @@ Returns the number of rows updated."
 ;;;;; Predicates
 
 (defun detached-db-process-terminated-p (process-id)
-  "Return t if process with PROCESS-ID is terminated."
+  "Return t if process with PROCESS-ID status is terminated."
   (let ((query "SELECT CASE WHEN COUNT(1) > 0 THEN 1 ELSE 0 END
                  FROM processes
                  WHERE id = ? AND status = 'terminated';"))
+    (let ((result (detached-db-execute query `(,process-id))))
+      (eq (caar result) 1))))
+
+(defun detached-db-process-initialized-p (process-id)
+  "Return t if process with PROCESS-ID status is initialized."
+  (let ((query "SELECT CASE WHEN COUNT(1) > 0 THEN 1 ELSE 0 END
+                 FROM processes
+                 WHERE id = ? AND status = 'initialized';"))
     (let ((result (detached-db-execute query `(,process-id))))
       (eq (caar result) 1))))
 

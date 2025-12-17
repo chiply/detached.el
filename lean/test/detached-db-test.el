@@ -248,13 +248,13 @@
               (process2 (seq-elt processes 1)))
         (setq test process1)
         (should (equal process1
-                  '(:id 1 :origin "shell" :command "ls" :working-directory "/tmp" :name
+                  '(:id 1 :origin "shell" :command "ls" :status "running" :working-directory "/tmp" :name
                      "process1" :directory "/tmp/detached" :start-time 1.0 :end-time 3.0 :duration 2.0 :exit-code 0
                      :input-count 2 :note-title "Checking out home" :metadata
                      ((:git-commit "99a7f77f6f0292decea91782fd69778c75566219")
                        (:git-clean-directory nil)))))
         (should (equal process2
-                  '(:id 2 :origin "compile" :command "apt update" :working-directory
+                  '(:id 2 :origin "compile" :command "apt update" :status "terminated" :working-directory
                      "/home" :name "process2" :directory "/tmp/detached" :start-time 5.0 :end-time 6.0 :duration 1.0
                      :exit-code 128 :input-count 0 :note-title "Compiling" :metadata
                      ((:git-commit "a4814b389dc465d3a05c83ec0fabe3fb3fb50718")))))))))
@@ -265,7 +265,10 @@
     (let* ((process1-id (detached-db-add-process '(:origin "shell" :directory "/tmp" :status "running")))
             (process2-id (detached-db-add-process '(:origin "shell" :directory "/home" :status "terminated")))
             (process3-id (detached-db-add-process '(:origin "shell" :directory "/usr" :status "running"))))
-      (should (equal '("/tmp" "/usr") (detached-db-get-running-process-directories))))))
+      (should (equal '("/tmp" "/usr") (detached-db-get-running-process-directories)))))
+
+  (detached-db-test-with-temp-database
+    (should (null (detached-db-get-running-process-directories)))))
 
 ;;;;; Delete
 
@@ -415,6 +418,14 @@
             (process2-id (detached-db-add-process '(:origin "shell" :status "terminated"))))
       (should (detached-db-process-terminated-p process2-id))
       (should (not (detached-db-process-terminated-p process1-id))))))
+
+(ert-deftest detached-db-test-process-initialized-p ()
+  "Test that detecting an initialized process works."
+  (detached-db-test-with-temp-database
+    (let* ((process1-id (detached-db-add-process '(:origin "shell" :status "running")))
+            (process2-id (detached-db-add-process '(:origin "shell" :status "initialized"))))
+      (should (detached-db-process-initialized-p process2-id))
+      (should (not (detached-db-process-initialized-p process1-id))))))
 
 (ert-deftest detached-db-test-process-exist-p ()
   "Test that checking if a process with an id exist works."

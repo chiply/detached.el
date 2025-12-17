@@ -605,7 +605,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   (seq-find (lambda (buffer)
               (with-current-buffer buffer
                 (and detached-buffer-process
-                  (and (string= (plist-get detached-buffer-process :id)
+                  (and (= (plist-get detached-buffer-process :id)
                          (detached-process-id process))
                     (if mode
                       (eq mode (plist-get detached-buffer-process :mode))
@@ -757,7 +757,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
                                   (string-match-p "^\\*detached shell.*" (buffer-name buffer))))
                     (seq-find (lambda (buffer)
                                 (with-current-buffer buffer
-                                  (string= (plist-get detached-buffer-process :id)
+                                  (= (plist-get detached-buffer-process :id)
                                     (detached-process-id process))))))
                 (get-buffer-create (generate-new-buffer-name "*detached shell*")))))
         (detached-shell buffer))
@@ -879,7 +879,9 @@ Optionally if COMPILE is t then mimic compilation mode."
     (with-current-buffer buffer
       (let ((buffer-read-only nil))
         (erase-buffer)
-        (insert-file-contents (detached-process-log process))
+        (if-let ((output (detached-db-get-process-output (detached-process-id process))))
+          (insert output)
+          (insert-file-contents (detached-process-log process)))
         (detached-output-mode)
         (detached--set-buffer-process)
         (detached--enable-in-buffer)
@@ -1000,10 +1002,6 @@ possible to attach to them or not."
     ;; Cleanup sockets if necessary
     (seq-do #'detached-maybe-cleanup-socket)))
 
-(defun detached--note-title-parser (content)
-  "Return the title of the content."
-  (string-trim (replace-regexp-in-string "^[*#]*\\s-*" "" (car (split-string content "\n")))))
-
 (defun detached-update-process-note (process)
   "Simple interface to update PROCESS note."
   (interactive (list
@@ -1044,13 +1042,15 @@ possible to attach to them or not."
   (when-let* ((process-id (plist-get detached-buffer-process :id))
                (content (buffer-string)))
     (if (detached-db-process-has-note-p process-id)
-      (detached-db-update-process-note `(:content ,content
-                                          :title ,(detached--note-title-parser content))
+      (detached-db-update-process-note
+        `(:content ,content
+           :title ,(detached--note-title-parser content))
         process-id)
-      (detached-db-add-note `(:content ,content
-                               :title ,(detached--note-title-parser content)
-                               :mode ,(symbol-name major-mode)
-                               :process-id ,process-id)))))
+      (detached-db-add-note
+        `(:content ,content
+           :title ,(detached--note-title-parser content)
+           :mode ,(symbol-name major-mode)
+           :process-id ,process-id)))))
 
 (defun detached-copy-process-output (process)
   "Copy PROCESS output to clipboard."
@@ -1420,6 +1420,21 @@ Make the path relative to the process host if RELATIVE-PATH is t."
     (setq filename (truncate-string-to-width filename detached-identifier-command-length))
     filename))
 
+(defun detached--set-process-output (process)
+  "Set the output of PROCESS."
+  (when detached-debug (message "`detached' [set] output"))
+  (detached--async-get-file-content
+    (detached-process-log process)
+    (lambda (content)
+      (detached-db-add-process-output `(:content ,content)
+        (detached-process-id process))
+      ;; When the output is in the database we can delete the log
+      (detached--async-delete-file
+        (detached-process-log process)
+        (lambda ()
+          (when detached-debug
+            (message "`detached' [delete] log was successful")))))))
+
 (defun detached--set-process-end-time (process)
   "Set the PROCESS end-time."
   (detached--async-file-modification-time
@@ -1659,9 +1674,9 @@ the `comint-input-ring' is used instead to the record the history."
 
 (defun detached--determine-process-status (process files)
   "Determine the status of PROCESS based on FILES in directory."
-  (cond ((member (concat (detached-process-id process) ".socket") files)
+  (cond ((member (format "%s.socket" (detached-process-id process)) files)
           'running)
-    ((member (concat (detached-process-id process) ".detached") files)
+    ((member (format "%s.detached" (detached-process-id process)) files)
       'terminated)
     (t 'deleted)))
 
@@ -1718,7 +1733,9 @@ Works with local and TRAMP paths."
                      "detached-core-delete-file"
                      nil
                      "rm"
-                     (file-remote-p file 'localname 'never))))
+                     (if (file-remote-p file)
+                       (file-remote-p file 'localname 'never)
+                       file))))
     (set-process-sentinel
       process
       (lambda (proc _event)
@@ -1880,9 +1897,7 @@ Works with local and TRAMP paths."
 
 (defun detached--get-processes-in-process-directory (process-directory)
   "Return all the processes in PROCESS-DIRECTORY."
-  (seq-filter (lambda (it)
-                (string= process-directory (detached-process-directory it)))
-    (detached-get-processes)))
+  (detached-db-get-running-processes-in-directory process-directory))
 
 (defun detached--monitor-host (host)
   "Monitor all known process directories on HOST."
@@ -1929,35 +1944,38 @@ process is missing its deleted from the database."
   (run-with-timer detached-dtach-socket-creation-delay
     nil
     (lambda ()
-      (when detached-debug
-        (message "`detached' [validator] running for process: %s" (detached-process-id process)))
-      (detached--async-path-exists-p (detached-process-log process)
-        (lambda (log-exists)
-          (if-let* ((log-missing-p (not log-exists)))
-            (progn
-              (when detached-debug
-                (message "`detached' [validator] deleting process: %s" (detached-process-id process)))
-              (detached-db-delete-process (detached-process-id process)))
-            (detached--async-path-exists-p (detached-process-socket process)
-              (lambda (socket-exists)
-                (when detached-debug
-                  (message "`detached' [validator] checking if socket exist for process: %s" (detached-process-id process)))
-                (let ((has-socket socket-exists)
-                       (is-initialized (string= "initialized" (detached-process-status process))))
-                  (if (and has-socket is-initialized)
-                    (progn
-                      ;; HACK: We don't expect this to happen
-                      ;; `file-notify-add-watch' should have caught
-                      ;; the .socket creation but for some reason it
-                      ;; doesn't sometimes, needs more
-                      ;; investigation. This mitigates the issue
-                      ;; somewhat.
-                      (when detached-debug
-                        (message "`detached' [validator] updated the status of the process"))
-                      (detached-db-update-process `(:status "running") (detached-process-id process)))
+      (let ((process-id (detached-process-id process)))
+        (when detached-debug
+          (message "`detached' [validator] running for process: %s" process-id))
+        (if (detached-db-process-terminated-p process-id)
+          (when detached-debug (message "`detached' [validator] process already terminated"))      
+          (detached--async-path-exists-p (detached-process-log process)
+            (lambda (log-exists)
+              (if-let* ((log-missing-p (not log-exists)))
+                (progn
+                  (when detached-debug
+                    (message "`detached' [validator] deleting process: %s" process-id))
+                  (detached-db-delete-process process-id))
+                (detached--async-path-exists-p (detached-process-socket process)
+                  (lambda (socket-exists)
                     (when detached-debug
-                      (message "`detached' [validator] didn't update the status of the process: %s"
-                        (detached-process-id process)))))))))))))
+                      (message "`detached' [validator] checking if socket exist for process: %s" process-id))
+                    (let ((has-socket socket-exists)
+                           (is-initialized (detached-db-process-initialized-p process-id)))
+                      (if (and has-socket is-initialized)
+                        (progn
+                          ;; HACK: We don't expect this to happen
+                          ;; `file-notify-add-watch' should have caught
+                          ;; the .socket creation but for some reason it
+                          ;; doesn't sometimes, needs more
+                          ;; investigation. This mitigates the issue
+                          ;; somewhat.
+                          (when detached-debug
+                            (message "`detached' [validator] updated the status of the process"))
+                          (detached-db-update-process `(:status "running") process-id))
+                        (when detached-debug
+                          (message "`detached' [validator] didn't update the status of the process: %s"
+                            process-id))))))))))))))
 
 (defun detached--terminate-process (process)
   "PROCESS has been terminated."
@@ -1970,6 +1988,7 @@ process is missing its deleted from the database."
     (detached-db-update-process `(:status "terminated") (detached-process-id process))
     (detached--set-process-exit-code process)
     (detached--set-process-end-time process)
+    (detached--set-process-output process)
 
     ;; Write history
     (detached--comint-write-history process)
@@ -2004,13 +2023,21 @@ process is missing its deleted from the database."
   (setq detached--monitored-directories
     (assoc-delete-all process-directory detached--monitored-directories #'string=)))
 
+(defun detached--file-process-id (filename)
+  "Return the process-id from the FILENAME if it matches the expected pattern."
+  (let* ((file (file-name-base filename))
+          (prefix "detached_process_")
+          (regex (concat "^" (regexp-quote prefix) "\\([0-9]+\\)$")))
+    (when (string-match regex file)
+      (string-to-number (match-string 1 file)))))
+
 (defun detached--monitor-handler (event)
   "Act on EVENT in a detached process directory."
   (when detached-debug (message "`detached' [monitor] entered with event: %s" event))
   (pcase-let* ((`(,_descriptor ,action ,file) event)
                 (extension (file-name-extension file))
                 (process-directory (file-name-directory file))
-                (process-id (file-name-base file)))
+                (process-id (detached--file-process-id file)))
     (pcase action
       ;; The watch is `stopped' which happens when the TRAMP connection dies
       ('stopped
@@ -2030,10 +2057,9 @@ process is missing its deleted from the database."
                 (message "`detached' [monitor] process terminated: %s" process-id))
               (detached--terminate-process process)))
 
-          ;; Detached file deleted - process is deleted
+          ;; Detached file deleted - (that is us don't act on it)
           ("detached"
-            (when detached-debug (message "`detached' [monitor] process deleted: %s" process-id))
-            (detached-db-delete-process process-id))
+            (when detached-debug (message "`detached' [monitor] process log deleted: %s" process-id)))
 
           ;; Unknown deletion - sync directory
           (_
@@ -2297,6 +2323,12 @@ The timer will call `detached--try-monitor-directories' every
                         (when detached-debug
                           (message "`detached' [monitor] no connection to directory: %s" directory)))))
             unmonitored-directories))))))
+
+(defun detached--note-title-parser (content)
+  "Return the title of the content."
+  (string-trim
+    (replace-regexp-in-string "^[*#]*\\s-*" ""
+      (car (split-string content "\n")))))
 
 (provide 'detached)
 
