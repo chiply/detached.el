@@ -201,6 +201,7 @@
                    :status "running"
                    :name "process1"
                    :command "ls"
+                   :directory "/tmp/detached"
                    :start_time 1
                    :end_time 3
                    :duration 2
@@ -212,6 +213,7 @@
                    :status "terminated"
                    :name "process2"
                    :command "apt update"
+                   :directory "/tmp/detached"
                    :start_time 5
                    :end_time 6
                    :duration 1
@@ -244,17 +246,26 @@
       (let* ((processes (detached-db-get-processes))
               (process1 (seq-elt processes 0))
               (process2 (seq-elt processes 1)))
+        (setq test process1)
         (should (equal process1
                   '(:id 1 :origin "shell" :command "ls" :working-directory "/tmp" :name
-                     "process1" :start-time 1.0 :end-time 3.0 :duration 2.0 :exit-code 0
+                     "process1" :directory "/tmp/detached" :start-time 1.0 :end-time 3.0 :duration 2.0 :exit-code 0
                      :input-count 2 :note-title "Checking out home" :metadata
                      ((:git-commit "99a7f77f6f0292decea91782fd69778c75566219")
                        (:git-clean-directory nil)))))
         (should (equal process2
                   '(:id 2 :origin "compile" :command "apt update" :working-directory
-                     "/home" :name "process2" :start-time 5.0 :end-time 6.0 :duration 1.0
+                     "/home" :name "process2" :directory "/tmp/detached" :start-time 5.0 :end-time 6.0 :duration 1.0
                      :exit-code 128 :input-count 0 :note-title "Compiling" :metadata
                      ((:git-commit "a4814b389dc465d3a05c83ec0fabe3fb3fb50718")))))))))
+
+(ert-deftest detached-db-test-get-running-process-directories ()
+  "Test that getting the running process directories works."
+  (detached-db-test-with-temp-database
+    (let* ((process1-id (detached-db-add-process '(:origin "shell" :directory "/tmp" :status "running")))
+            (process2-id (detached-db-add-process '(:origin "shell" :directory "/home" :status "terminated")))
+            (process3-id (detached-db-add-process '(:origin "shell" :directory "/usr" :status "running"))))
+      (should (equal '("/tmp" "/usr") (detached-db-get-running-process-directories))))))
 
 ;;;;; Delete
 

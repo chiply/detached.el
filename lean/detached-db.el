@@ -274,6 +274,13 @@
     (when (listp results)
       (caar results))))
 
+(defun detached-db-get-running-process-directories ()
+  "Return all the process directories with running processes."
+  (flatten-list
+    (detached-db-execute "SELECT DISTINCT directory
+                   FROM processes
+                   WHERE status = 'running'")))
+
 ;;;;; General
 
 (defun detached-db-insert (table properties)
@@ -343,6 +350,14 @@ Returns the number of rows updated."
     (let ((result (detached-db-execute query `(,process-id))))
       (eq (caar result) 1))))
 
+(defun detached-db-process-has-note-p (process-id)
+  "Return t if a process with PROCESS-ID has a note."
+  (let ((query "SELECT CASE WHEN COUNT(1) > 0 THEN 1 ELSE 0 END
+                 FROM notes
+                 WHERE process_id = ?;"))
+    (let ((result (detached-db-execute query `(,process-id))))
+      (eq (caar result) 1))))
+
 ;;;;; Other
 
 (defun detached-db-init (database-file)
@@ -375,7 +390,7 @@ Returns the number of rows updated."
       (caar (detached-db-select query-select (list hash))))))
 
 (defun detached-db--add-process-metadata-relation (process-id metadata-id)
-  "Add a relation between PROCESS-ID and METADATA-ID into the `process_metadatas` table.
+  "Add a relation between PROCESS-ID and METADATA-ID.
     Avoids duplicate relations."
   (let* ((query-insert "INSERT OR IGNORE INTO process_metadatas (process_id, metadata_id) VALUES (?, ?)")
           (query-check "SELECT EXISTS (SELECT 1 FROM process_metadatas WHERE process_id = ? AND metadata_id = ?)"))
@@ -388,7 +403,7 @@ Returns the number of rows updated."
       t)))
 
 (defun detached-db--add-input-metadata-relation (input-id metadata-id)
-  "Add a relation between INPUT-ID and METADATA-ID into the `input_metadatas` table.
+  "Add a relation between INPUT-ID and METADATA-ID.
     Avoids duplicate relations."
   (let* ((query-insert "INSERT OR IGNORE INTO input_metadatas (input_id, metadata_id) VALUES (?, ?)")
           (query-check "SELECT EXISTS (SELECT 1 FROM input_metadatas WHERE input_id = ? AND metadata_id = ?)"))

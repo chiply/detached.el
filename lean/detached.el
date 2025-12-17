@@ -643,8 +643,12 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 
 (defun detached-process-note (process)
   "Return note about PROCESS."
-  (detached-db-get-process-note
-    (detached-process-id process)))
+  (when-let ((note
+               (detached-db-get-process-note
+                 (detached-process-id process))))
+    (plist-put note
+      :mode
+      (intern (plist-get note :mode)))))
 
 (defun detached-process-status (process)
   "Return the status of PROCESS."
@@ -819,12 +823,6 @@ This function uses the `notifications' library."
     (detached-db-update-process
       `(:number-of-input ,(1+ (detached-process-number-of-input process)))
       (detached-process-id process))))
-
-(defun detached-process-get-metadata-value (process key)
-  "Return metadata value for KEY off PROCESS."
-  ;;; TODO: This needs to be fixed now
-  ;;(alist-get key (plist-get (detached-process-metadata process) :content) 0 0 #'string=)
-  nil)
 
 ;;;; Commands
 
@@ -1002,39 +1000,57 @@ possible to attach to them or not."
     ;; Cleanup sockets if necessary
     (seq-do #'detached-maybe-cleanup-socket)))
 
+(defun detached--note-title-parser (content)
+  "Return the title of the content."
+  (string-trim (replace-regexp-in-string "^[*#]*\\s-*" "" (car (split-string content "\n")))))
+
 (defun detached-update-process-note (process)
   "Simple interface to update PROCESS note."
   (interactive (list
                  (detached-select-process)))
-  (when-let* ((note (detached-db-get-process-note process))
-               (content (read-string "Note: " (plist-get note :content)))
-               (title (string-trim (replace-regexp-in-string "^[*#]*\\s-*" "" (car (split-string content "\n"))))))
-    (detached-db-update-process-note `(:content ,content :title ,title))))
+  (let ((process-id (detached-process-id process)))
+    ;; NOTE: Process not needed for the rest
+    (if-let* ((note (detached-db-get-process-note process-id))
+               (content (read-string "Note: " (plist-get note :content))))
+      (detached-db-update-process-note `(:content ,content
+                                          :title ,(detached--note-title-parser content))
+        process-id)
+      (when-let* ((content (read-string "Note: ")))
+        (detached-db-add-note `(:content ,content
+                                 :title ,(detached--note-title-parser content)
+                                 :mode ,(symbol-name detached-note-mode)
+                                 :process-id ,process-id))))))
 
 (defun detached-edit-process-note (process)
   "Open a dedicated buffer to update the PROCESS note."
   (interactive (list
                  (detached-select-process)))
-  (when-let* ((note (detached-process-note process))
-               (buffer (get-buffer-create "*Edit Process Note*"))
-               (detached--process-config `(:process-mode note))
-               (detached-process-id (detached-process-id process)))
-    (with-current-buffer buffer
-      (erase-buffer)
-      (insert (plist-get note :content))
-      (funcall (plist-get note :mode))
-      (detached--set-buffer-process))
-    (pop-to-buffer buffer)))
+  (let ((process-id (detached-process-id process)))
+    ;; NOTE: Process not needed for the rest
+    (when-let* ((buffer (get-buffer-create "*Edit Process Note*"))
+                 (detached--process-config `(:process-mode note))
+                 (detached-process-id process-id))
+      (let ((note (detached-process-note process)))
+        (with-current-buffer buffer
+          (erase-buffer)
+          (insert (or (plist-get note :content) ""))
+          (funcall (or (plist-get note :mode) detached-note-mode))
+          (detached--set-buffer-process))
+        (pop-to-buffer buffer)))))
 
 (defun detached-save-process-note ()
   "Save the edited process note."
   (interactive)
   (when-let* ((process-id (plist-get detached-buffer-process :id))
-               (process (detached-get-process process-id))
-               (content (buffer-string))
-               ;; TODO: Make this a function and re-use in other note function as well
-               (title (string-trim (replace-regexp-in-string "^[*#]*\\s-*" "" (car (split-string content "\n"))))))
-    (detached-db-update-process-note `(:content ,content :title ,title))))
+               (content (buffer-string)))
+    (if (detached-db-process-has-note-p process-id)
+      (detached-db-update-process-note `(:content ,content
+                                          :title ,(detached--note-title-parser content))
+        process-id)
+      (detached-db-add-note `(:content ,content
+                               :title ,(detached--note-title-parser content)
+                               :mode ,(symbol-name major-mode)
+                               :process-id ,process-id)))))
 
 (defun detached-copy-process-output (process)
   "Copy PROCESS output to clipboard."
@@ -1945,10 +1961,7 @@ process is missing its deleted from the database."
 
 (defun detached--terminate-process (process)
   "PROCESS has been terminated."
-  (if (string= "terminated"
-        (detached--db-get-process-value
-          :id (detached-process-id process)
-          :key "status"))
+  (if (detached-db-process-terminated-p (detached-process-id process))
     (when detached-debug
       (message "`detached' [terminated] process already terminated: %s"
         (detached-process-id process)))
@@ -2054,10 +2067,7 @@ process is missing its deleted from the database."
 
 (defun detached-get-process-directories ()
   "Return a list of all process directories."
-  ;; TODO: Implement in `detached-db'
-  (thread-last (sqlite-select detached-db--connection
-                 "SELECT DISTINCT directory FROM processes;")
-    (seq-map #'car)))
+  (detached-db-get-running-process-directories))
 
 ;;;;; Eshell
 
@@ -2081,12 +2091,7 @@ process is missing its deleted from the database."
 (defun detached--note-title-str (process)
   "Return string for the PROCESS note title.
 Removes leading '*' or '#' characters followed by spaces."
-  ;; TODO: Update
-  ;; (let* ((note (detached-process-note process))
-  ;;         (content (plist-get note :content)))
-  ;;   (when content
-  ;;     (string-trim (replace-regexp-in-string "^[*#]*\\s-*" "" (car (split-string content "\n"))))))
-  "")
+  (or (plist-get process :note-title) ""))
 
 (defun detached--status-str (process)
   "Return string if PROCESS has failed."
