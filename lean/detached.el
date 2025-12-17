@@ -628,7 +628,9 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   "Return the output of PROCESS."
   (let ((detached-process-id (detached-process-id process)))
     (with-temp-buffer
-      (insert-file-contents (detached-process-log process))
+      (if-let ((output (detached-db-get-process-output detached-process-id)))
+        (insert output)
+        (insert-file-contents (detached-process-log process)))
       (detached-output-mode)
       (buffer-string))))
 
