@@ -53,11 +53,6 @@
 
 (declare-function compilation-read-command "compile")
 
-(declare-function dired-get-filename "dired")
-(declare-function dired-mark-if "dired")
-(declare-function dired-revert "dired")
-(declare-function dired-do-kill-lines "dired-aux")
-
 (declare-function eshell-send-input "esh-mode")
 (declare-function eshell-kill-input "esh-mode")
 (declare-function eshell-add-to-history "em-hist")
@@ -76,9 +71,6 @@
 (defvar comint-input-sender)
 (defvar comint-prompt-regexp)
 (defvar comint-process-echoes)
-
-(defvar dired-re-dot)
-(defvar dired-marker-char)
 
 (defvar eshell-last-output-end)
 (defvar eshell-process-list)
@@ -1010,20 +1002,6 @@ possible to attach to them or not."
     ;; Cleanup sockets if necessary
     (seq-do #'detached-maybe-cleanup-socket)))
 
-(defun detached-open-process-directory ()
-  "Open the detached process directory.
-If multiple exists in the database the user can select which one to open."
-  (interactive)
-  (if-let ((directories (detached-get-process-directories)))
-    (if (= (length directories) 1)
-      (progn
-        (find-file (car directories))
-        (detached-dired-info-mode))
-      (when-let ((directory (completing-read "Select directory: " directories)))
-        (find-file directory)
-        (detached-dired-info-mode)))
-    (message "No detached directories")))
-
 (defun detached-update-process-note (process)
   "Simple interface to update PROCESS note."
   (interactive (list
@@ -1073,53 +1051,6 @@ If multiple exists in the database the user can select which one to open."
                  (detached-select-process)))
   (when process
     (kill-new (detached-process-command process))))
-
-;;;;; Dired
-
-(defun detached-dired-mark-files-command-regexp (regexp &optional marker-char)
-  "Mark files where process commands matches REGEXP.
-
-Optionally provide a prefix-argument MARKER-CHAR to unmark files instead."
-  (interactive
-    (list (read-regexp (concat (if current-prefix-arg "Unmark" "Mark")
-                         " commands (regexp): "))
-      (if current-prefix-arg ?\s))
-    detached-dired-info-mode)
-  (detached-dired-mark (lambda (process)
-                         (string-match regexp (detached-process-identifier process)))
-    marker-char))
-
-(defun detached-dired-mark-files-succeeded-process (&optional marker-char)
-  "Mark all files with succeeded processes.
-
-Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
-  (interactive
-    (list (if current-prefix-arg ?\s))
-    detached-dired-info-mode)
-  (detached-dired-mark #'detached-process-succeeded-p marker-char))
-
-(defun detached-dired-mark-files-failed-process (&optional marker-char)
-  "Mark all files with failed processes.
-
-Optionally provide a pregix-argument MARKER-CHAR to unmark files instead."
-  (interactive
-    (list (if current-prefix-arg ?\s))
-    detached-dired-info-mode)
-  (detached-dired-mark #'detached-process-failed-p marker-char))
-
-(defun detached-dired-mark (predicate &optional marker-char)
-  "Mark all files where PREDICATE is true.
-
-Optionally privide MARKER-CHAR to unmark files instead."
-  (let ((dired-marker-char (or marker-char dired-marker-char)))
-    (dired-mark-if
-      (and (not (looking-at-p dired-re-dot))
-	    (not (eolp))			; empty line
-	    (when-let* ((fn (dired-get-filename t t))
-                     (id (file-name-base fn))
-                     (process (detached-get-process id)))
-          (funcall predicate process)))
-      "matching file")))
 
 ;;;;; Shell
 
@@ -2128,50 +2059,6 @@ process is missing its deleted from the database."
                  "SELECT DISTINCT directory FROM processes;")
     (seq-map #'car)))
 
-;;;;; Dired
-
-(defun detached--dired-remove-overlays ()
-  "Remove detached overlays in `dired' buffer."
-  (remove-overlays (point-min)
-    (point-max)
-    'detached
-    t))
-
-(defun detached--dired-info ()
-  "Enable detached info in `dired' buffer using overlays."
-  ;; Remove any existing overlays
-  (detached--dired-remove-overlays)
-
-  ;; Hide everything except log files
-  (dired-mark-if
-    (if (looking-at-p dired-re-dot)
-      t
-      (and (not (eolp))			; empty line
-	    (let ((fn (dired-get-filename t t)))
-	      (and fn (not (string-match-p ".*\.detached" fn))))))
-    nil)
-  (dired-do-kill-lines nil "")
-
-  ;; Alter display of filenames
-  (let ((candidates (detached--process-candidates (detached-get-processes))))
-    (goto-char (point-min))
-    (let ((text-property nil))
-      (while (setq text-property (text-property-search-forward 'dired-filename))
-        (when-let* ((filename (dired-get-filename 'no-dir t))
-                     (extension (file-name-extension filename))
-                     (is-log (string-match "detached" extension)))
-          (let* ((beg (prop-match-beginning text-property))
-                  (end (prop-match-end text-property))
-                  (overlay (make-overlay beg end))
-                  (id (file-name-base filename))
-                  (name (thread-last candidates
-                          (seq-find (lambda (it)
-                                      (string-equal (detached-process-id (cdr it)) id)))
-                          (car))))
-            (overlay-put overlay 'detached t)
-            (overlay-put overlay 'detached-process-id id)
-            (overlay-put overlay 'display (concat name (detached--process-annotation-info name)))))))))
-
 ;;;;; Eshell
 
 (defun detached--eshell-parse-arguments (fn &rest args)
@@ -2364,21 +2251,6 @@ Removes leading '*' or '#' characters followed by spaces."
   :lighter " Detached"
   :keymap (let ((map (make-sparse-keymap)))
 			map))
-
-;;;###autoload
-(define-minor-mode detached-dired-info-mode
-  "Minor mode to alter the display and commands for `dired' mode."
-  :keymap (let ((map (make-sparse-keymap)))
-			map)
-  (if detached-dired-info-mode
-    (progn
-      (add-hook 'dired-before-readin-hook #'detached--dired-remove-overlays nil t)
-      (add-hook 'dired-after-readin-hook #'detached--dired-info nil t)
-      (detached--dired-info))
-    (remove-hook 'dired-before-readin-hook #'detached--dired-remove-overlays t)
-    (remove-hook 'dired-after-readin-hook #'detached--dired-info t)
-    (detached--dired-remove-overlays)
-    (dired-revert)))
 
 ;; WIP
 
