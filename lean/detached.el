@@ -33,6 +33,7 @@
 
 ;;;; Requirements
 
+(require 'detached-db)
 (require 'ansi-color)
 (require 'filenotify)
 (require 'notifications)
@@ -211,35 +212,6 @@ This timer is used when `detached-toggle-auto-monitor' is enabled."
   "If non-nil contains the id of the attached process.")
 
 ;;;;; Private
-
-(defconst detached--db-schema
-  '(("processes" . ("id TEXT PRIMARY KEY"
-                     "origin TEXT"
-                     "command TEXT"
-                     "type TEXT"
-                     "log_type TEXT"
-                     "dtach_type TEXT"
-                     "directory TEXT"
-                     "working_directory TEXT"
-                     "name TEXT"
-                     "note_id INTEGER"
-                     "attach TEXT"
-                     "start_time REAL"
-                     "end_time REAL"
-                     "status TEXT"
-                     "exit_code INTEGER"
-                     "history TEXT"
-                     "number_of_input INTEGER"
-                     "metadata_id INTEGER"))
-     ("metadatas" . ("id INTEGER PRIMARY KEY"
-                      "content BLOB"))
-     ("notes" . ("id INTEGER PRIMARY KEY"
-                  "content TEXT"
-                  "mode TEXT")))
-  "The schema of the `detached' database as an alist.")
-
-(defvar detached--db-connection nil
-  "The connection to the detached database.")
 
 (defvar detached--monitored-directories nil
   "The file notification handle for monitored detached process directories.")
@@ -513,47 +485,37 @@ Optionally provide a PREDICATE to filter the candidates with."
 
 (defun detached-get-processes ()
   "Get all the processes in the detached database."
-  (let ((processes (sqlite-execute detached--db-connection
-                     "SELECT * FROM processes;")))
-    (when (listp processes)
-      (thread-last processes
-        (seq-map #'detached--db-process-to-plist)))))
+  (detached-db-get-processes))
 
 (defun detached-get-process (id)
   "Get the process with ID."
-  (let ((processes (sqlite-execute detached--db-connection
-                     "SELECT * FROM processes WHERE id = ?;"
-                     `(,id))))
-    (when (listp processes)
-      (thread-last processes
-        (seq-map #'detached--db-process-to-plist)
-        (car)))))
+  (detached-db-get-process id))
 
 (defun detached-create-process (command &optional host)
   "Create a detached process for COMMAND on HOST."
-  (let* ((id (detached--create-process-id command))
-          (working-directory (detached--get-process-working-directory host))
+  (let* ((working-directory (detached--get-process-working-directory host))
           (process-directory (file-name-as-directory (detached--get-process-directory host))))
     (with-connection-local-variables
-      (detached--db-add-process :id id
-        :origin (symbol-name (detached--get-process-config :origin))
-        :type (symbol-name (detached--get-process-config :process-type))
-        :log-type (symbol-name (detached--get-process-config :log-type))
-        :dtach-type (symbol-name (detached--get-process-config :dtach-type))
-        :command command
-        :directory (expand-file-name process-directory)
-        :working-directory (expand-file-name working-directory)
-        :name (detached--get-process-config :name)
-        :note-id (detached--db-add-note (or (detached--get-process-config :note) "")
-                   detached-note-mode)
-        :attach (symbol-name (detached--get-process-config :attach))
-        :start-time (time-to-seconds)
-        :status "initialized"
-        :exit-code 0
-        :number-of-input 0
-        :metadata-id (detached--db-add-metadata
-                       (detached--generate-metadata)))
-      (let ((process (detached-get-process id)))
+      (let* ((process-id
+               (detached-db-add-process
+                 `(:origin ,(symbol-name (detached--get-process-config :origin))
+                    :type ,(symbol-name (detached--get-process-config :process-type))
+                    :log-type ,(symbol-name (detached--get-process-config :log-type))
+                    :dtach-type ,(symbol-name (detached--get-process-config :dtach-type))
+                    :command ,command
+                    :directory ,(expand-file-name process-directory)
+                    :working-directory ,(expand-file-name working-directory)
+                    :name ,(detached--get-process-config :name)
+                    :attach ,(symbol-name (detached--get-process-config :attach))
+                    :start-time ,(time-to-seconds)
+                    :status "initialized"
+                    :exit-code 0
+                    :number-of-input 0)))
+              (process (detached-db-get-process process-id)))
+
+        ;; TODO: Fix metadata annotation here.
+        ;; (detached--db-add-metadata
+        ;;   (detached--generate-metadata))
 
         ;; Monitor directory where .socket and .log resides
         (unless (file-exists-p process-directory)
@@ -689,8 +651,8 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 
 (defun detached-process-note (process)
   "Return note about PROCESS."
-  (when-let ((note-id (plist-get process :note-id)))
-    (detached--db-get-note note-id)))
+  (detached-db-get-process-note
+    (detached-process-id process)))
 
 (defun detached-process-status (process)
   "Return the status of PROCESS."
@@ -712,7 +674,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 
 (defun detached-process-metadata (process)
   "Return metadata for PROCESS."
-  (detached--db-get-metadata (plist-get process :metadata-id)))
+  (detached-db-get-process-metadata (detached-process-id process)))
 
 (defun detached-process-project-root (process)
   "Return project root of PROCESS."
@@ -726,7 +688,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 (defun detached-init ()
   "Initialize `detached'."
   ;; 1) Database
-  (detached-db-init)
+  (detached-db-init detached-db-file)
 
   ;; 2) Setup integration
   (detached-setup-core)
@@ -817,18 +779,6 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 
 ;;;;; Other
 
-(defun detached-db-init ()
-  "Initialize the detached database."
-  (if (file-exists-p detached-db-file)
-    (setq detached--db-connection (sqlite-open detached-db-file))
-    (setq detached--db-connection (sqlite-open detached-db-file))
-    (mapc (lambda (schema)
-            (sqlite-execute detached--db-connection
-              (format "CREATE TABLE %s (%s);"
-                (car schema)
-                (string-join (cdr schema) ", "))))
-      detached--db-schema)))
-
 (defun detached-process-terminated-notification (process)
   "Issue a notification when PROCESS is terminated.
 This function uses the `notifications' library."
@@ -874,13 +824,15 @@ This function uses the `notifications' library."
       (comint-write-input-ring))
 
     ;; Update process
-    (detached--db-update-process-value :id id
-      :key "number_of_input"
-      :value (1+ (detached-process-number-of-input process)))))
+    (detached-db-update-process
+      `(:number-of-input ,(1+ (detached-process-number-of-input process)))
+      (detached-process-id process))))
 
 (defun detached-process-get-metadata-value (process key)
   "Return metadata value for KEY off PROCESS."
-  (alist-get key (plist-get (detached-process-metadata process) :content) 0 0 #'string=))
+  ;;; TODO: This needs to be fixed now
+  ;;(alist-get key (plist-get (detached-process-metadata process) :content) 0 0 #'string=)
+  nil)
 
 ;;;; Commands
 
@@ -1076,10 +1028,10 @@ If multiple exists in the database the user can select which one to open."
   "Simple interface to update PROCESS note."
   (interactive (list
                  (detached-select-process)))
-  (when-let* ((note (detached-process-note process))
-               (content (read-string "Note: " (plist-get note :content))))
-    (detached--db-update-note :id (plist-get note :id)
-      :content content)))
+  (when-let* ((note (detached-db-get-process-note process))
+               (content (read-string "Note: " (plist-get note :content)))
+               (title (string-trim (replace-regexp-in-string "^[*#]*\\s-*" "" (car (split-string content "\n"))))))
+    (detached-db-update-process-note `(:content ,content :title ,title))))
 
 (defun detached-edit-process-note (process)
   "Open a dedicated buffer to update the PROCESS note."
@@ -1101,8 +1053,10 @@ If multiple exists in the database the user can select which one to open."
   (interactive)
   (when-let* ((process-id (plist-get detached-buffer-process :id))
                (process (detached-get-process process-id))
-               (content (buffer-string)))
-    (detached--db-update-note :id (plist-get process :note-id) :content content)))
+               (content (buffer-string))
+               ;; TODO: Make this a function and re-use in other note function as well
+               (title (string-trim (replace-regexp-in-string "^[*#]*\\s-*" "" (car (split-string content "\n"))))))
+    (detached-db-update-process-note `(:content ,content :title ,title))))
 
 (defun detached-copy-process-output (process)
   "Copy PROCESS output to clipboard."
@@ -1491,7 +1445,7 @@ Optionally use provided BUFFER."
   "Return path to file with EXTENSION for PROCESS.
 
 Make the path relative to the process host if RELATIVE-PATH is t."
-  (let* ((file (expand-file-name (concat (detached-process-id process) extension)
+  (let* ((file (expand-file-name (format "detached_process_%s%s" (detached-process-id process) extension)
                  (detached-process-directory process))))
     (if (and relative-path (detached-process-remote-p process))
       (string-remove-prefix (file-remote-p (detached-process-directory process)) file)
@@ -1527,10 +1481,8 @@ Make the path relative to the process host if RELATIVE-PATH is t."
       (when detached-debug
         (message "`detached' [set] process end time: %s"
           (detached-process-id process)))
-      (detached--db-update-process-value
-        :id (detached-process-id process)
-        :key "end_time"
-        :value end-time))))
+      (detached-db-update-process `(:end-time ,end-time)
+        (detached-process-id process)))))
 
 (defun detached--set-process-exit-code (process)
   "Parse PROCESS log and set its exit code.
@@ -1538,10 +1490,8 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 The default value is 0 if no exit code is found in the log."
   (when detached-debug (message "`detached' [set] exit code"))
   (if (string= "text" (detached-process-log-type process))
-    (detached--db-update-process-value
-      :id (detached-process-id process)
-      :key "exit_code"
-      :value 0)
+    (detached-db-update-process `(:exit-code 0)
+      (detached-process-id process))
     (detached--async-get-file-content
       (detached-process-log process)
       (lambda (content)
@@ -1555,10 +1505,8 @@ The default value is 0 if no exit code is found in the log."
                     (if (search-forward-regexp regexp nil t)
                       (string-to-number (match-string 1))
                       0))))
-          (detached--db-update-process-value
-            :id (detached-process-id process)
-            :key "exit_code"
-            :value exit-code))))))
+          (detached-db-update-process `(:exit-code ,exit-code)
+            (detached-process-id process)))))))
 
 (defun detached--output-hide-script-output (process)
   "Hide script output from PROCESS."
@@ -1672,7 +1620,7 @@ The default value is 0 if no exit code is found in the log."
                ;; though that is a session
                (is-allowed (member (detached-process-origin process)
                              '(shell))))
-    (sqlite-execute detached--db-connection
+    (detached-db-execute
       "UPDATE processes SET history = CASE WHEN history IS NULL THEN ? ELSE history END WHERE ID = ?;"
       `(,(expand-file-name comint-input-ring-file-name) ,(detached-process-id process)))))
 
@@ -1712,10 +1660,10 @@ The default value is 0 if no exit code is found in the log."
   (when-let* ((process-id (plist-get detached-buffer-process :id))
                (process (detached-get-process process-id))
                (is-session (detached-process-session-p process)))
-    (detached--db-update-process-value :id process-id
-      :key "working_directory"
-      :value (expand-file-name
-               (file-name-as-directory (car args)))))
+    (detached-db-update-process
+      `(:working-directory ,(expand-file-name
+                              (file-name-as-directory (car args))))
+      process-id))
   (apply fn args))
 
 (defun detached--shell-override-history (orig-fun &rest args)
@@ -1759,7 +1707,7 @@ the `comint-input-ring' is used instead to the record the history."
   "Sync missing DIRECTORY by deleting all its processes."
   (when detached-debug (message "`detached' [sync] missing directory: %s" directory))
   (seq-do (lambda (process)
-            (detached--db-delete-process :id (detached-process-id process)))
+            (detached-db-delete-process (detached-process-id process)))
     (detached--get-processes-in-process-directory directory)))
 
 (defun detached--determine-process-status (process files)
@@ -1775,7 +1723,7 @@ the `comint-input-ring' is used instead to the record the history."
   (let ((status (detached--determine-process-status process files)))
     (pcase status
       ('deleted
-        (detached--db-delete-process :id (detached-process-id process)))
+        (detached-db-delete-process (detached-process-id process)))
       ('running
         (detached--update-to-running process))
       ('terminated
@@ -1785,10 +1733,8 @@ the `comint-input-ring' is used instead to the record the history."
   "Update PROCESS status to running if not already."
   (unless (string= "running" (detached-process-status process))
     (when detached-debug (message "`detached' [update] to running: %s" (detached-process-id process)))
-    (detached--db-update-process-value
-      :id (detached-process-id process)
-      :key "status"
-      :value "running")))
+    (detached-db-update-process `(:status "running")
+      (detached-process-id process))))
 
 (defun detached--async-path-exists-p (path callback)
   "Check if PATH exists asynchronously and call CALLBACK with result.
@@ -2044,7 +1990,7 @@ process is missing its deleted from the database."
             (progn
               (when detached-debug
                 (message "`detached' [validator] deleting process: %s" (detached-process-id process)))
-              (detached--db-delete-process :id (detached-process-id process)))
+              (detached-db-delete-process (detached-process-id process)))
             (detached--async-path-exists-p (detached-process-socket process)
               (lambda (socket-exists)
                 (when detached-debug
@@ -2061,9 +2007,7 @@ process is missing its deleted from the database."
                       ;; somewhat.
                       (when detached-debug
                         (message "`detached' [validator] updated the status of the process"))
-                      (detached--db-update-process-value :id (detached-process-id process)
-                        :key "status"
-                        :value "running"))
+                      (detached-db-update-process `(:status "running") (detached-process-id process)))
                     (when detached-debug
                       (message "`detached' [validator] didn't update the status of the process: %s"
                         (detached-process-id process)))))))))))))
@@ -2079,10 +2023,7 @@ process is missing its deleted from the database."
         (detached-process-id process)))
 
     ;; Update the process
-    (detached--db-update-process-value
-      :id (detached-process-id process)
-      :key "status"
-      :value "terminated")
+    (detached-db-update-process `(:status "terminated") (detached-process-id process))
     (detached--set-process-exit-code process)
     (detached--set-process-end-time process)
 
@@ -2148,7 +2089,7 @@ process is missing its deleted from the database."
           ;; Detached file deleted - process is deleted
           ("detached"
             (when detached-debug (message "`detached' [monitor] process deleted: %s" process-id))
-            (detached--db-delete-process :id process-id))
+            (detached-db-delete-process process-id))
 
           ;; Unknown deletion - sync directory
           (_
@@ -2162,9 +2103,7 @@ process is missing its deleted from the database."
           ("detached"
             (when detached-debug
               (message "`detached' [monitor] process running: %s" process-id))
-            (detached--db-update-process-value :id process-id
-              :key "status"
-              :value "running"))
+            (detached-db-update-process `(:status "running") process-id))
           ("socket"
             (when detached-debug
               (message "`detached' [monitor] process socket created: %s" process-id)))
@@ -2174,171 +2113,20 @@ process is missing its deleted from the database."
 
 ;;;;; Database
 
-(cl-defun detached--db-add-process (&key id
-                                     origin
-                                     command
-                                     type
-                                     log-type
-                                     dtach-type
-                                     directory
-                                     working-directory
-                                     name
-                                     note-id
-                                     attach
-                                     start-time
-                                     end-time
-                                     status
-                                     exit-code
-                                     history
-                                     number-of-input
-                                     metadata-id)
-  "Add a process to the detached database.
-
-ID is the ID of the process.
-ORIGIN is the identifier of the process origin.
-COMMAND is the command of the process.
-TYPE is the type of the process.
-LOG-TYPE is the type of the log.
-DTACH-TYPE is the type of dtach (session or command).
-DIRECTORY is where the process .socket and .log resides.
-WORKING-DIRECTORY is the directory where the process runs.
-NAME is the an alternative name of the process instead of its command.
-NOTE-ID is an id to a user defined note about the process.
-ATTACH is the function to use when attaching to the process.
-START-TIME is the time the process started.
-END-TIME is the time the process ended.
-STATUS is the state of the process.
-EXIT-CODE is the exit code of the process.
-HISTORY is the history of the process.
-NUMBER-OF-INPUT is the number of inputs the process has received.
-METADATA-ID is an ID to additional information about the process."
-  (let ((rows '("id" "origin" "command" "type" "log_type" "dtach_type"
-                 "directory" "working_directory" "name" "note_id"
-                 "attach" "start_time" "end_time" "status" "exit_code"
-                 "history" "number_of_input" "metadata_id")))
-    (sqlite-execute detached--db-connection
-      (format "INSERT INTO processes (%s) VALUES (%s);"
-        (string-join rows ", ")
-        (string-join (make-list (length rows) "?") ", "))
-      `(,id ,origin ,command ,type ,log-type ,dtach-type
-         ,directory ,working-directory ,name ,note-id
-         ,attach ,start-time ,end-time ,status ,exit-code
-         ,history ,number-of-input ,metadata-id))))
-
-(cl-defun detached--db-delete-process (&key id)
-  "Delete the process with ID.
-
-Also delete its metadata and notes from the corresponding tables."
-  (when detached-debug (message "`detached' [db] delete process: %s" id))
-  (let ((process (detached-get-process id)))
-    (sqlite-execute detached--db-connection
-      "DELETE FROM processes WHERE id = ?;"
-      `(,id))
-    (sqlite-execute detached--db-connection
-      "DELETE FROM notes WHERE id = ?;"
-      `(,(plist-get process :note-id)))
-    (sqlite-execute detached--db-connection
-      "DELETE FROM metadatas WHERE id = ?;"
-      `(,(plist-get process :metadata-id)))))
-
-(cl-defun detached--db-update-process-value (&key id key value)
-  "Update the value of KEY to VALUE for the process with ID."
-  (sqlite-execute detached--db-connection
-    (format "UPDATE processes SET %s = ? WHERE id = ?;"
-      key)
-    `(,value ,id)))
-
 (cl-defun detached--db-get-process-value (&key id key)
   "Get the value of KEY for the process with ID."
-  (caar (sqlite-select detached--db-connection
+  ;; TODO: Implement this functionality or similar
+  (caar (sqlite-select detached-db--connection
           (format "SELECT %s FROM processes WHERE id = ?;"
             key)
           `(,id))))
 
 (defun detached-get-process-directories ()
   "Return a list of all process directories."
-  (thread-last (sqlite-select detached--db-connection
+  ;; TODO: Implement in `detached-db'
+  (thread-last (sqlite-select detached-db--connection
                  "SELECT DISTINCT directory FROM processes;")
     (seq-map #'car)))
-
-(defun detached--db-process-to-plist (process)
-  "Parse a PROCESS list into a property list."
-  (pcase-let* ((`(,id ,origin ,command ,type ,log-type ,dtach-type
-                   ,directory ,working-directory ,name
-                   ,note-id ,attach ,start-time ,end-time
-                   ,status ,exit-code ,history ,number-of-input ,metadata-id)
-                 process))
-    `(:id ,id
-       :origin ,origin
-       :command ,command
-       :type ,type
-       :log-type ,log-type
-       :dtach-type ,dtach-type
-       :directory ,directory
-       :working-directory ,working-directory
-       :name ,name
-       :note-id ,note-id
-       :attach ,attach
-       :start-time ,start-time
-       :end-time ,end-time
-       :status ,status
-       :exit-code ,exit-code
-       :history ,history
-       :number-of-input ,number-of-input
-       :metadata-id ,metadata-id)))
-
-(defun detached--db-add-note (content mode)
-  "Add a note with CONTENT and MODE to the detached database."
-  (let ((id (detached--db-new-id "notes")))
-    (sqlite-execute detached--db-connection
-      "INSERT INTO notes (id, content, mode) VALUES (?, ?, ?);"
-      (list id
-        content
-        (symbol-name mode)))
-    id))
-
-(defun detached--db-get-note (id)
-  "Retrieve a note from the database by ID."
-  (pcase-let* ((`((,id ,content ,mode))
-                 (sqlite-execute detached--db-connection
-                   "SELECT * FROM notes WHERE id = ?;"
-                   (list id))))
-    `(:id ,id :content ,content :mode ,(intern mode))))
-
-(cl-defun detached--db-update-note (&key id content)
-  "Update the CONTENT of note with ID."
-  (sqlite-execute detached--db-connection
-    "UPDATE notes SET content = ? WHERE id = ?;"
-    `(,content ,id)))
-
-(defun detached--db-add-metadata (content)
-  "Add metadata CONTENT to the detached database."
-  (let* ((id (detached--db-new-id "metadatas")))
-    (sqlite-execute detached--db-connection
-      "INSERT INTO metadatas (id, content) VALUES (?, ?);"
-      (list id
-        (prin1-to-string content)))
-    id))
-
-(defun detached--db-get-metadata (id)
-  "Retrieve metadata from the database by ID."
-  (pcase-let* ((`((,id ,content))
-                 (sqlite-select detached--db-connection
-                   "SELECT * FROM metadatas WHERE id = ?;"
-                   (list id))))
-    `(:id ,id :content ,(read content))))
-
-(defun detached--db-new-id (table)
-  "Return a new unique id for TABLE based on existing ids in the database."
-  (if-let ((max-id
-             (caar
-               (sqlite-select
-                 detached--db-connection
-                 (string-join `("SELECT MAX(id)"
-                                 ,(concat "FROM " table))
-                   "\n")))))
-    (1+ max-id)
-    0))
 
 ;;;;; Dired
 
@@ -2406,10 +2194,12 @@ Also delete its metadata and notes from the corresponding tables."
 (defun detached--note-title-str (process)
   "Return string for the PROCESS note title.
 Removes leading '*' or '#' characters followed by spaces."
-  (let* ((note (detached-process-note process))
-          (content (plist-get note :content)))
-    (when content
-      (string-trim (replace-regexp-in-string "^[*#]*\\s-*" "" (car (split-string content "\n")))))))
+  ;; TODO: Update
+  ;; (let* ((note (detached-process-note process))
+  ;;         (content (plist-get note :content)))
+  ;;   (when content
+  ;;     (string-trim (replace-regexp-in-string "^[*#]*\\s-*" "" (car (split-string content "\n"))))))
+  "")
 
 (defun detached--status-str (process)
   "Return string if PROCESS has failed."

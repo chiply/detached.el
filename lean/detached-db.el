@@ -37,13 +37,15 @@
                      "directory TEXT"
                      "working_directory TEXT"
                      "name TEXT"
-                     "attach_fn TEXT"
+                     "attach TEXT" ;; TODO: Rename
                      "start_time REAL"
                      "end_time REAL"
                      "duration REAL"
                      "status TEXT"
                      "exit_code INTEGER"
-                     "history_file TEXT"))
+                     "number_of_input INTEGER" ;; TODO: Remove
+                     "history TEXT" ;; TODO: Rename
+                     ))
      ("inputs" . ("id INTEGER PRIMARY KEY"
                    "command TEXT"
                    "start_time REAL"
@@ -196,7 +198,7 @@
       (detached-db-get
         "SELECT 
          processes.id, processes.origin, processes.command,
-         processes.working_directory, processes.name,
+         processes.working_directory, processes.name, processes.directory,
          processes.start_time, processes.end_time, processes.duration,
          processes.exit_code,
          (SELECT COUNT(*) 
