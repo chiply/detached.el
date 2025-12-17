@@ -220,9 +220,6 @@ This timer is used when `detached-toggle-auto-monitor' is enabled."
 (defvar-local detached--buffer-history-count 0
   "The history count in the current buffer.")
 
-(defvar detached--host-sync-timers nil
-  "Alist of (HOST . TIMER) for pending host synchronization timers.")
-
 (defvar detached--auto-monitor-timer nil
   "The idle timer for automatically establishing directory monitors.")
 
@@ -1182,8 +1179,6 @@ Optionally use provided BUFFER."
       (detached--disable-in-buffer (detached-get-process
                                      (plist-get detached-buffer-process :id))))))
 
-;;;;; Database
-
 ;;;;; Context process
 
 (defun detached-add-note-in-buffer ()
@@ -2084,14 +2079,6 @@ process is missing its deleted from the database."
               (message "`detached' [monitor] unknown file created: %s (extension %s)" file extension))))))))
 
 ;;;;; Database
-
-(cl-defun detached--db-get-process-value (&key id key)
-  "Get the value of KEY for the process with ID."
-  ;; TODO: Implement this functionality or similar
-  (caar (sqlite-select detached-db--connection
-          (format "SELECT %s FROM processes WHERE id = ?;"
-            key)
-          `(,id))))
 
 (defun detached-get-process-directories ()
   "Return a list of all process directories."
