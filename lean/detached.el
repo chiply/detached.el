@@ -139,11 +139,6 @@
   :type 'function
   :group 'detached)
 
-(defcustom detached-identifier-command-length 20
-  "The length of the command to use as identifier."
-  :type 'integer
-  :group 'detached)
-
 (defcustom detached-display-buffer-action
   '(display-buffer-pop-up-window)
   "The action used to display a detached session."
@@ -477,21 +472,25 @@ Optionally provide a PREDICATE to filter the candidates with."
   (let* ((working-directory (detached--get-process-working-directory host))
           (process-directory (file-name-as-directory (detached--get-process-directory host))))
     (with-connection-local-variables
-      (let* ((process-id
-               (detached-db-add-process
-                 `(:origin ,(symbol-name (detached--get-process-config :origin))
-                    :type ,(symbol-name (detached--get-process-config :process-type))
-                    :log-type ,(symbol-name (detached--get-process-config :log-type))
-                    :dtach-type ,(symbol-name (detached--get-process-config :dtach-type))
-                    :command ,command
-                    :directory ,(expand-file-name process-directory)
-                    :working-directory ,(expand-file-name working-directory)
-                    :name ,(detached--get-process-config :name)
-                    :attach ,(symbol-name (detached--get-process-config :attach))
-                    :start-time ,(time-to-seconds)
-                    :status "initialized"
-                    :exit-code 0
-                    :number-of-input 0)))
+      (let* ((attach-fn
+               (if-let ((attach (detached--get-process-config :attach)))
+                 (symbol-name attach)
+                 (format "detached-%s-attach" (detached--get-process-config :origin))))
+              (process-id
+                (detached-db-add-process
+                  `(:origin ,(symbol-name (detached--get-process-config :origin))
+                     :type ,(symbol-name (detached--get-process-config :process-type))
+                     :log-type ,(symbol-name (detached--get-process-config :log-type))
+                     :dtach-type ,(symbol-name (detached--get-process-config :dtach-type))
+                     :command ,command
+                     :directory ,(expand-file-name process-directory)
+                     :working-directory ,(expand-file-name working-directory)
+                     :name ,(detached--get-process-config :name)
+                     :attach ,attach-fn
+                     :start-time ,(time-to-seconds)
+                     :status "initialized"
+                     :exit-code 0
+                     :number-of-input 0)))
               (process (detached-db-get-process process-id)))
 
         ;; TODO: Fix metadata annotation here.
@@ -588,6 +587,10 @@ Optionally provide a PREDICATE to filter the candidates with."
 (defun detached-process-working-directory (process-or-id)
   "Return the working directory of PROCESS-OR-ID."
   (detached--get-process-data process-or-id :working-directory))
+
+(defun detached-process-attach-fn (process-or-id)
+  "Return the attach function for PROCESS-OR-ID."
+  (intern (detached--get-process-data process-or-id :attach)))
 
 (defun detached-process-duration (process-or-id)
   "Return duration of PROCESS-OR-ID."
@@ -871,9 +874,7 @@ This function uses the `notifications' library."
       (display-buffer buffer detached-display-buffer-action))
     (if-let* ((detached-process-id (detached-process-id process))
                (default-directory (detached-process-working-directory process))
-               (attach-fun (or (intern (plist-get process :attach))
-                             ;; TODO: Move this into the creation of the process instead of having it here
-                             (intern (format "detached-%s-attach" (intern (plist-get process :origin)))))))
+               (attach-fun (detached-process-attach-fn process)))
       (if (functionp attach-fun)
         (funcall attach-fun process)
         (message "Attach function `%s' doesn't exist" attach-fun))
@@ -1432,28 +1433,6 @@ Make the path relative to the process host if RELATIVE-PATH is t."
     (if (and relative-path (detached-process-remote-p process))
       (string-remove-prefix (file-remote-p (detached-process-directory process)) file)
       file)))
-
-(defun detached--create-process-id (command)
-  "Return a unique id as a filename generated from COMMAND."
-  (let* ((id-prefix (detached--command-to-filename command))
-          (current-time (format-time-string "%Y%m%dT%H%M%S" (current-time)))
-          (revision 0)
-          (id (concat id-prefix "_"
-                current-time "_"
-                (number-to-string revision))))
-    (while (detached-get-process id)
-      (setq revision (1+ revision))
-      (setq id (concat id-prefix "_" (number-to-string revision))))
-    id))
-
-(defun detached--command-to-filename (command)
-  "Convert COMMAND to a string which can be used as filename."
-  (let ((filename (downcase command)))
-    (setq filename (string-trim filename))
-    (setq filename (replace-regexp-in-string " " "_" filename))
-    (setq filename (replace-regexp-in-string "[^a-z0-9_]" "" filename))
-    (setq filename (truncate-string-to-width filename detached-identifier-command-length))
-    filename))
 
 (defun detached--set-process-output (process)
   "Set the output of PROCESS."
