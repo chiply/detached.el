@@ -285,6 +285,26 @@
     (when (listp results)
       (caar results))))
 
+(defun detached-db-get-input-number (input-id)
+  "Return the number the input INPUT-ID has for the process-id."
+  (let ((results
+          (detached-db-execute
+            "SELECT COUNT(*) AS input_number
+           FROM inputs AS i1
+           WHERE i1.process_id = (
+               SELECT process_id
+               FROM inputs
+               WHERE id = ?
+           )
+           AND i1.start_time <= (
+               SELECT start_time
+               FROM inputs
+               WHERE id = ?
+           );"
+            `(,input-id ,input-id))))
+    (when (listp results)
+      (caar results))))
+
 (defun detached-db-get-running-processes-in-directory (directory)
   "Return all the running processes."
   ;; TODO: Add test

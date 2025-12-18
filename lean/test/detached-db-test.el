@@ -129,6 +129,19 @@
                 "The output of the input1"))
       (should (null (detached-db-get-input-output input2-id))))))
 
+(ert-deftest detached-db-test-get-input-number ()
+  "Test that getting a input number works."
+  (detached-db-test-with-temp-database
+    (let* ((process1-id (detached-db-add-process `(:origin "shell")))
+            (process2-id (detached-db-add-process `(:origin "compile")))
+            (input1-id (detached-db-add-input `(:process-id ,process1-id :start-time 1)))
+            (input2-id (detached-db-add-input `(:process-id ,process2-id :start-time 2)))
+            (input3-id (detached-db-add-input `(:process-id ,process2-id :start-time 3)))
+            (input4-id (detached-db-add-input `(:process-id ,process1-id :start-time 4))))
+      (should (= 1 (detached-db-get-input-number input2-id)))
+      (should (= 2 (detached-db-get-input-number input4-id)))
+      (should (= 4 input4-id)))))
+
 (ert-deftest detached-db-test-get-process-input ()
   "Test that getting all input for a process works."
   (detached-db-test-with-temp-database
