@@ -138,9 +138,18 @@
             (input2-id (detached-db-add-input `(:process-id ,process2-id :start-time 2)))
             (input3-id (detached-db-add-input `(:process-id ,process2-id :start-time 3)))
             (input4-id (detached-db-add-input `(:process-id ,process1-id :start-time 4))))
+
+      ;; Test that getting the number works
       (should (= 1 (detached-db-get-input-number input2-id)))
       (should (= 2 (detached-db-get-input-number input4-id)))
-      (should (= 4 input4-id)))))
+      (should (= 1 (detached-db-get-input-number input1-id)))
+      (should (= 2 (detached-db-get-input-number input3-id)))
+
+      ;; Test that going back to input-id works
+      (should (= 1 (detached-db-get-input-id process1-id 1)))
+      (should (= 2 (detached-db-get-input-id process2-id 1)))
+      (should (= 3 (detached-db-get-input-id process2-id 2)))
+      (should (= 4 (detached-db-get-input-id process1-id 2))))))
 
 (ert-deftest detached-db-test-get-process-input ()
   "Test that getting all input for a process works."
