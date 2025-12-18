@@ -378,20 +378,20 @@ Accepts the following ARGS:
             (and detached-process-id
               (let* ((process (detached-get-process detached-process-id))
                       (dtach-command (detached--process-attach-cmd process)))
-                (when detached-debug (message "`dtached' [make-process] attach process with args: %s" args))
+                (when detached-debug (message "`detached' [make-process] attach process with args: %s" args))
                 (setq args (plist-put args :command dtach-command)))))
       ((eq 'create (detached--get-process-config :process-mode))
         (let* ((command (funcall (detached--get-process-config :command-transformer) (plist-get args :command)))
                 (process (detached-create-process command 'local))
                 (dtach-command (detached--process-create-cmd process)))
           (setq detached-process-id (detached-process-id process))
-          (when detached-debug (message "`dtached' [make-process] create process with args: %s" args))
+          (when detached-debug (message "`detached' [make-process] create process with args: %s" args))
           (setq args (plist-put args :command dtach-command))))
       ((eq 'tail (detached--get-process-config :process-mode))
         (and detached-process-id
           (let* ((process (detached-get-process detached-process-id))
                   (tail-command (detached--process-tail-cmd process)))
-            (when detached-debug (message "`dtached' [make-process] tail process with args: %s" args))
+            (when detached-debug (message "`detached' [make-process] tail process with args: %s" args))
             (setq args (plist-put args :command tail-command)))))
       (t (error "Invalid process mode")))
     (when-let* ((buffer-arg (plist-get args :buffer))
@@ -420,20 +420,20 @@ Accepts the following ARGS:
                 (and detached-process-id
                   (let* ((process (detached-get-process detached-process-id))
                           (dtach-command (detached--process-attach-cmd process)))
-                    (when detached-debug (message "`dtached' [start-file-process] attach process with args: %s" args))
+                    (when detached-debug (message "`detached' [start-file-process] attach process with args: %s" args))
                     (setq args `(,name ,buffer ,@dtach-command)))))
           ((eq 'create (detached--get-process-config :process-mode))
             (let* ((command (funcall (detached--get-process-config :command-transformer) program-and-args))
                     (process (detached-create-process command 'remote))
                     (dtach-command (detached--process-create-cmd process)))
               (setq detached-process-id (detached-process-id process))
-              (when detached-debug (message "`dtached' [start-file-process] create process with args: %s" args))
+              (when detached-debug (message "`detached' [start-file-process] create process with args: %s" args))
               (setq args `(,name ,buffer ,@dtach-command))))
           ((eq 'tail (detached--get-process-config :process-mode))
             (and detached-process-id
               (let* ((process (detached-get-process detached-process-id))
                       (tail-command (detached--process-tail-cmd process)))
-                (when detached-debug (message "`dtached' [start-file-process] tail process with args: %s" args))
+                (when detached-debug (message "`detached' [start-file-process] tail process with args: %s" args))
                 (setq args `(,name ,buffer ,@tail-command)))))
           (t (error "Invalid process mode")))
         (with-current-buffer buffer
@@ -2079,10 +2079,16 @@ process is missing its deleted from the database."
         (pcase extension
           ;; Socket deleted - process is terminated
           ("socket"
-            (when-let ((process (detached-get-process process-id)))
+            (when detached-debug
+              (message "`detached' [monitor] socket deleted for process: %s" process-id))
+            (if-let ((process (detached-get-process process-id)))
+              (progn
+                (when detached-debug
+                  (message "`detached' [monitor] process terminated: %s" process-id))
+                (detached--terminate-process process))
               (when detached-debug
-                (message "`detached' [monitor] process terminated: %s" process-id))
-              (detached--terminate-process process)))
+                (message "`detached' [monitor] process existence in database: %s"
+                  (detached-db-process-exist-p process-id)))))
 
           ;; Detached file deleted - (that is us don't act on it)
           ("detached"
