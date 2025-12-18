@@ -940,9 +940,9 @@ Optionally if COMPILE is t then mimic compilation mode."
   (interactive (list
                  (detached-select-process (lambda (candidate)
                                             (detached-process-running-p (cdr candidate))))))
-  (if-let* ((detached-process-id (detached-process-id process))
-             (default-directory (detached-process-working-directory process))
-             (buffer (get-buffer-create (format "*detached-terminate:%s*" detached-process-id))))
+  (if-let* ((id (detached-process-id process))
+             (default-directory (detached-process-working-directory id))
+             (buffer (get-buffer-create (format "*detached-terminate:%s*" id))))
     (cl-letf* (((getenv "HISTFILE") "")
                 (tramp-histfile-override t)
                 (comint-input-ring-file-name nil)
@@ -952,25 +952,33 @@ Optionally if COMPILE is t then mimic compilation mode."
                        (run-with-timer termination-delay nil
                          (lambda ()
                            ;; Attach process to shell
+                           (when detached-debug
+                             (message "`detached' [terminate] running for process: %s" id))
                            (with-current-buffer buffer
-                             (cl-letf* ((dtach-command (detached--process-attach-cmd process :return-type 'string)))
+                             (cl-letf* ((dtach-command
+                                          (detached--process-attach-cmd
+                                            id :return-type 'string)))
                                (comint-simple-send (get-buffer-process (current-buffer)) dtach-command)
+                               (when detached-debug (message "`detached' [terminate] attach to process: %s" id))
                                (run-with-timer termination-delay nil
                                  (lambda ()
                                    ;; Send interuption
                                    (with-current-buffer buffer
                                      (let ((kill-buffer-query-functions nil))
-                                       (if (detached-process-session-p process)
+                                       (if (detached-process-session-p id)
                                          (call-interactively #'comint-send-eof)
                                          (call-interactively #'comint-interrupt-subjob))
+                                       (when detached-debug (message "`detached' [terminate] send eof to process: %s" id))
                                        (run-with-timer termination-delay nil
                                          (lambda ()
                                            ;; Kill shell buffer
+                                           (when detached-debug (message "`detached' [terminate] kill buffer process: %s" id))
+                                           (detached-maybe-cleanup-socket id)
                                            (with-current-buffer buffer
                                              (let ((kill-buffer-query-functions nil))
                                                (kill-buffer)))))))))))))))))
       ;; Start an interactive shell
-      (make-comint-in-buffer (format "detached-terminate-%s" detached-process-id) buffer detached-process-shell nil "-i"))
+      (make-comint-in-buffer (format "detached-terminate-%s" id) buffer detached-process-shell nil "-i"))
     (message "No running process to terminate")))
 
 (defun detached-delete-process (process)
@@ -981,12 +989,13 @@ The command does not support deletion of running processes."
   (when process
     (if (detached-process-running-p process)
       (message "Can't delete a running process")
-      (delete-file (detached-process-log process :relative-path nil)))))
+      ;; TODO: Should trigger deletion of related buffers
+      (detached-db-delete-process (detached-process-id process)))))
 
-(defun detached-maybe-cleanup-socket (process)
+(defun detached-maybe-cleanup-socket (process-or-id)
   "Remove PROCESS's dtach socket if it is not possible to connect to."
-  (cl-letf* ((detached-process-id (detached-process-id process))
-              (default-directory (detached-process-directory process))
+  (cl-letf* ((detached-process-id (detached-process-id process-or-id))
+              (default-directory (detached-process-directory detached-process-id))
               (buffer (get-buffer-create (format "*detached-test-attach:%s" detached-process-id))))
     (with-detached-process :process-mode 'attach
       :body (cl-letf* (((getenv "HISTFILE") "")
@@ -999,6 +1008,8 @@ The command does not support deletion of running processes."
                                          "detached"))
                         (comint-exec-hook
                           `(,(lambda ()
+                               (when detached-debug
+                                 (message "`detached' [cleanup] dispatching buffer kill for process: %s" detached-process-id))
                                (run-with-timer termination-delay nil
                                  (lambda ()
                                    ;; Kill buffer
@@ -1010,7 +1021,7 @@ The command does not support deletion of running processes."
                 (lambda (_proc event)
                   (when (string-match-p "^exited abnormally.*" event)
                     ;; Delete socket
-                    (let ((socket (detached-process-socket process :relative-path nil)))
+                    (let ((socket (detached-process-socket detached-process-id :relative-path nil)))
                       (message "Deleting danging socket: %s" socket)
                       (delete-file socket)))))))))
 
@@ -1390,12 +1401,12 @@ Optionally use provided BUFFER."
       (detached-process-command process))
     (detached-process-log process :relative-path t)))
 
-(cl-defun detached--process-attach-cmd (process &key (return-type 'list))
-  "Return command to attach to PROCESS.
+(cl-defun detached--process-attach-cmd (process-or-id &key (return-type 'list))
+  "Return command to attach to PROCESS-OR-ID.
 
   Optionally specify the RETURN-TYPE."
   (with-connection-local-variables
-    (let* ((socket (detached-process-socket process
+    (let* ((socket (detached-process-socket process-or-id
                      :relative-path t))
             (command `(,detached-dtach-program "-a" ,socket)))
       (if (eq 'list return-type)
@@ -1699,6 +1710,8 @@ the `comint-input-ring' is used instead to the record the history."
   (let ((status (detached--determine-process-status process files)))
     (pcase status
       ('deleted
+        (when detached-debug
+          (message "`detached' [sync] no files for process: %s" (detached-process-id process)))
         (detached-db-delete-process (detached-process-id process)))
       ('running
         (detached--update-to-running process))
