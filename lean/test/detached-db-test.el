@@ -246,17 +246,16 @@
       (let* ((processes (detached-db-get-processes))
               (process1 (seq-elt processes 0))
               (process2 (seq-elt processes 1)))
-        (setq test process1)
         (should (equal process1
                   '(:id 1 :origin "shell" :command "ls" :status "running" :working-directory "/tmp" :name
                      "process1" :directory "/tmp/detached" :start-time 1.0 :end-time 3.0 :duration 2.0 :exit-code 0
-                     :input-count 2 :note-title "Checking out home" :metadata
+                     :attach nil :input-count 2 :note-title "Checking out home" :metadata
                      ((:git-commit "99a7f77f6f0292decea91782fd69778c75566219")
                        (:git-clean-directory nil)))))
         (should (equal process2
                   '(:id 2 :origin "compile" :command "apt update" :status "terminated" :working-directory
                      "/home" :name "process2" :directory "/tmp/detached" :start-time 5.0 :end-time 6.0 :duration 1.0
-                     :exit-code 128 :input-count 0 :note-title "Compiling" :metadata
+                     :exit-code 128 :attach nil :input-count 0 :note-title "Compiling" :metadata
                      ((:git-commit "a4814b389dc465d3a05c83ec0fabe3fb3fb50718")))))))))
 
 (ert-deftest detached-db-test-get-running-process-directories ()
