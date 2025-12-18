@@ -256,7 +256,6 @@ Accepts the following ARGS:
   :process-type - The type of the process (command or session).
   :log-type - The type of the log (terminal or file).
   :dtach-type - The type of the dtach (command or session).
-  :note - The note about the process (string).
   :attach - The attach function of the process (symbol).
   :command-transformer - The command transformer function.
   :condition - The condition to evaluate the body (t or nil).
@@ -267,7 +266,6 @@ Accepts the following ARGS:
           (process-type (or (plist-get args :process-type) (quote 'command)))
           (log-type (or (plist-get args :log-type) (quote 'terminal)))
           (dtach-type (or (plist-get args :dtach-type) (quote 'command)))
-          (note (plist-get args :note))
           (attach (plist-get args :attach))
           (dispatcher (or (plist-get args :dispatcher) (quote (if (file-remote-p default-directory)
                                                                 'start-file-process
@@ -292,7 +290,6 @@ Accepts the following ARGS:
            (detached--set-process-config :process-type ,process-type)
            (detached--set-process-config :log-type ,log-type)
            (detached--set-process-config :dtach-type ,dtach-type)
-           (detached--set-process-config :note ,note)
            (detached--set-process-config :attach ,attach)
            (detached--set-process-config :command-transformer ,command-transformer)
            (progn
@@ -309,7 +306,6 @@ Accepts the following ARGS:
   :process-type - The type of the process (command or session).
   :log-type - The type of the log (terminal or file).
   :dtach-type - The type of the dtach (command or session).
-  :note - The note about the process (string).
   :attach - The attach function of the process (symbol).
   :command-transformer - The command transformer function.
   :condition - The condition to evaluate the body (t or nil).
@@ -684,11 +680,8 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
 
 (defun detached-process-note (process-or-id)
   "Return note about PROCESS-OR-ID."
-  (when-let ((note
-               (detached-db-get-process-note
-                 (detached-process-id process-or-id))))
-    ;; Need to post-process the note mode to symbol instead of string
-    (plist-put note :mode (intern (plist-get note :mode)))))
+  (detached-db-get-process-note
+    (detached-process-id process-or-id)))
 
 (defun detached-process-metadata (process-or-id)
   "Return metadata for PROCESS-OR-ID."
@@ -710,6 +703,18 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
 (defun detached-buffer-process-mode ()
   "Return the detached process mode in the current buffer."
   (plist-get detached-buffer-process :mode))
+
+(defun detached-note-mode (note)
+  "Return mode of NOTE."
+  (intern (plist-get note :mode)))
+
+(defun detached-note-title (note)
+  "Return title of NOTE."
+  (plist-get note :title))
+
+(defun detached-note-content (note)
+  "Return content of NOTE."
+  (plist-get note :content))
 
 (defun detached--get-process-data (process-or-id key)
   "Retrieve the value for KEY from PROCESS-OR-ID."
@@ -1055,7 +1060,7 @@ possible to attach to them or not."
   (let ((process-id (detached-process-id process)))
     ;; NOTE: Process not needed for the rest
     (if-let* ((note (detached-db-get-process-note process-id))
-               (content (read-string "Note: " (plist-get note :content))))
+               (content (read-string "Note: " (detached-note-content note))))
       (detached-db-update-process-note `(:content ,content
                                           :title ,(detached--note-title-parser content))
         process-id)
@@ -1071,14 +1076,15 @@ possible to attach to them or not."
                  (detached-select-process)))
   (let ((process-id (detached-process-id process)))
     ;; NOTE: Process not needed for the rest
+    ;; TODO: Update name of the buffer
     (when-let* ((buffer (get-buffer-create "*Edit Process Note*"))
                  (detached--process-config `(:process-mode note))
                  (detached-process-id process-id))
       (let ((note (detached-process-note process)))
         (with-current-buffer buffer
           (erase-buffer)
-          (insert (or (plist-get note :content) ""))
-          (funcall (or (plist-get note :mode) detached-note-mode))
+          (insert (or (detached-note-content note) ""))
+          (funcall (or (detached-note-mode note) detached-note-mode))
           (detached--set-buffer-process))
         (pop-to-buffer buffer)))))
 
