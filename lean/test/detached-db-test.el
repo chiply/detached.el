@@ -163,6 +163,14 @@
       (should (detached-db-get-process process1-id))
       (should (not (detached-db-get-process process2-id))))))
 
+(ert-deftest detached-db-test-get-process-by-uuid ()
+  "Test that getting a process with an uuid works."
+  (detached-db-test-with-temp-database
+    (let* ((process1-id (detached-db-insert "processes" '(:origin "shell" :status "running" :uuid "123"))))
+      (detached-db-execute "SELECT * FROM processes")
+      (should (detached-db-get-process-by-uuid "123"))
+      (should (not (detached-db-get-process "456"))))))
+
 (ert-deftest detached-db-test-get-input-metadata ()
   "Test that getting input metadata works."
   (detached-db-test-with-temp-database

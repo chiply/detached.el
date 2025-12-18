@@ -187,6 +187,15 @@
          WHERE id = ?"
       `(,process-id))))
 
+(defun detached-db-get-process-by-uuid (uuid)
+  "Return process with UUID."
+  (car
+    (detached-db-get
+      "SELECT *
+         FROM processes
+         WHERE uuid = ?"
+      `(,uuid))))
+
 (defun detached-db-get-processes ()
   "Return all processes along with associated counts, titles, and metadata."
   (let ((metadata-parser

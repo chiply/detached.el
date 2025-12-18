@@ -529,6 +529,10 @@ Optionally provide a PREDICATE to filter the candidates with."
     process-or-id
     (detached--get-process-data process-or-id :id)))
 
+(defun detached-process-uuid (process-or-id)
+  "Return the uuid for PROCESS-OR-ID."
+  (detached--get-process-data process-or-id :uuid))
+
 (defun detached-process-exit-code (process-or-id)
   "Return the exit code for PROCESS-OR-ID."
   (detached--get-process-data process-or-id :exit-code))
