@@ -64,6 +64,15 @@
         (equal `((:id 1 :origin "shell") (:id 2 :origin "compile"))
           (detached-db-get "SELECT id, origin FROM processes;"))))))
 
+(ert-deftest detached-db-test-process-auto-increment ()
+  "Test that auto increment is enabled for processes."
+  (detached-db-test-with-temp-database
+    (let ((process1-id (detached-db-add-process '(:origin "shell")))
+           (process2-id (detached-db-add-process '(:origin "compile"))))
+      (should (= 2 process2-id))
+      (detached-db-delete-process process2-id)
+      (should (= 3 (detached-db-add-process '(:origin "compile")))))))
+
 ;;;;; Add
 
 (ert-deftest detached-db-test-add-note ()

@@ -28,7 +28,7 @@
 ;;;; Variables
 
 (defvar detached-db-schema
-  '(("processes" . ("id INTEGER PRIMARY KEY"
+  '(("processes" . ("id INTEGER PRIMARY KEY AUTOINCREMENT"
                      "uuid TEXT UNIQUE NOT NULL"
                      "origin TEXT"
                      "command TEXT"
