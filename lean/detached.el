@@ -645,16 +645,23 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   (detached--process-file process-or-id :extension ".hist" :relative-path relative-path))
 
 (defun detached-process-buffer (process-or-id &optional mode)
-  "Return the buffer where PROCESS-OR-ID is in the specific MODE."
-  (let ((id (detached-process-id process-or-id)))
-    (seq-find (lambda (buffer)
+  "Return the buffer where PROCESS-OR-ID is in the specific MODE.
+
+If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
+  (let* ((id (detached-process-id process-or-id))
+          (process-buffers
+            (seq-filter
+              (lambda (buffer)
                 (with-current-buffer buffer
                   (and detached-buffer-process
                     (and (= (detached-buffer-process-id) id)
                       (if mode
                         (eq mode (detached-buffer-process-mode))
                         t)))))
-      (buffer-list))))
+              (buffer-list))))
+    (if (= 1 (length process-buffers))
+      (car process-buffers)
+      process-buffers)))
 
 (defun detached-process-output (process-or-id)
   "Return the output of PROCESS."
@@ -672,15 +679,13 @@ Make the path relative to the process host if RELATIVE-PATH is t."
         (detached-process-directory process-or-id) 'host)
     (system-name)))
 
-(defun detached-process-note (process)
-  "Return note about PROCESS."
+(defun detached-process-note (process-or-id)
+  "Return note about PROCESS-OR-ID."
   (when-let ((note
                (detached-db-get-process-note
-                 (detached-process-id process))))
-    ;; TODO: What am I doing here???
-    (plist-put note
-      :mode
-      (intern (plist-get note :mode)))))
+                 (detached-process-id process-or-id))))
+    ;; Need to post-process the note mode to symbol instead of string
+    (plist-put note :mode (intern (plist-get note :mode)))))
 
 (defun detached-process-metadata (process-or-id)
   "Return metadata for PROCESS-OR-ID."
@@ -695,7 +700,6 @@ Make the path relative to the process host if RELATIVE-PATH is t."
                  (project (project-current)))
       (project-root project))))
 
-
 (defun detached-buffer-process-id ()
   "Return the process-id in the current buffer."
   (plist-get detached-buffer-process :id))
@@ -706,7 +710,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 
 (defun detached--get-process-data (process-or-id key)
   "Retrieve the value for KEY from PROCESS-OR-ID."
-  ;; TODO: Move
+  ;; TODO: Move to support section
   (plist-get
     (if (numberp process-or-id)
       (detached-get-process process-or-id)
