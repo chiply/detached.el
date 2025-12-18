@@ -37,8 +37,8 @@
 (ert-deftest detached-db-test-insert ()
   "Test `detached-db-insert'."
   (detached-db-test-with-temp-database
-    (let ((process1 '(:origin "shell"))
-           (process2 '(:origin "shell")))
+    (let ((process1 '(:origin "shell" :uuid "1"))
+           (process2 '(:origin "shell" :uuid "2")))
       ;; Insert
       (should (equal 1 (detached-db-insert "processes" process1)))
       (should (equal 2 (detached-db-insert "processes" process2)))
@@ -51,8 +51,8 @@
 (ert-deftest detached-db-test-transaction ()
   "Test database transaction with multiple operations."
   (detached-db-test-with-temp-database
-    (let ((process1 '(:origin "shell"))
-           (process2 '(:origin "compile")))
+    (let ((process1 '(:origin "shell" :uuid "1"))
+           (process2 '(:origin "compile" :uuid "2")))
       
       (detached-db-transaction
         ;; Insert within a transaction

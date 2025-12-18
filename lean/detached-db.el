@@ -29,6 +29,7 @@
 
 (defvar detached-db-schema
   '(("processes" . ("id INTEGER PRIMARY KEY"
+                     "uuid TEXT UNIQUE NOT NULL"
                      "origin TEXT"
                      "command TEXT"
                      "type TEXT"
@@ -104,6 +105,7 @@
 
 (defun detached-db-add-process (process)
   "Add PROCESS to the database and return its id."
+  (plist-put process :uuid (detached-db--uuid))
   (detached-db-insert "processes" process))
 
 (defun detached-db-add-input (input)
@@ -463,6 +465,15 @@ If the process doesn't have a note, return nil."
       nil)))
 
 ;;;;; Other
+
+(defun detached-db--uuid ()
+  "Generate and return a UUID by calling the `uuidgen` command synchronously.
+This function always runs on the localhost and never on a remote machine."
+  (with-temp-buffer
+    (let ((exit-code (call-process "uuidgen" nil t)))
+      (if (zerop exit-code)
+        (string-trim (buffer-string))  ; Extract UUID and remove surrounding whitespace
+        (error "Failed to generate UUID using uuidgen")))))
 
 (defun detached-db--parse-properties (properties)
   "Parse PROPERTIES plist to generate columns and values for an SQL query.
