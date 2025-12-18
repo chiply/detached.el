@@ -200,7 +200,7 @@
          processes.id, processes.origin, processes.command, processes.status,
          processes.working_directory, processes.name, processes.directory,
          processes.start_time, processes.end_time, processes.duration,
-         processes.exit_code,
+         processes.exit_code, processes.attach,
          (SELECT COUNT(*) 
           FROM inputs 
           WHERE inputs.process_id = processes.id) AS input_count,

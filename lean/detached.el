@@ -472,14 +472,6 @@ Optionally provide a PREDICATE to filter the candidates with."
           (cand (completing-read "Select process: " collection nil t)))
     (detached--decode-process cand)))
 
-(defun detached-get-processes ()
-  "Get all the processes in the detached database."
-  (detached-db-get-processes))
-
-(defun detached-get-process (id)
-  "Get the process with ID."
-  (detached-db-get-process id))
-
 (defun detached-create-process (command &optional host)
   "Create a detached process for COMMAND on HOST."
   (let* ((working-directory (detached--get-process-working-directory host))
@@ -516,167 +508,210 @@ Optionally provide a PREDICATE to filter the candidates with."
 
         process))))
 
-(defun detached-process-origin (process)
-  "Return the origin of the PROCESS."
-  (intern (plist-get process :origin)))
+;;;;; Getters
 
-(defun detached-process-log-type (process)
-  "Return type of log used to log PROCESS output."
-  (intern (plist-get process :log-type)))
+(defun detached-get-processes ()
+  "Get all the processes in the detached database."
+  (detached-db-get-processes))
 
-(cl-defun detached-process-socket (process &key (relative-path nil))
-  "Return path to socket for PROCESS.
+(defun detached-get-process (id)
+  "Get the process with ID."
+  (detached-db-get-process id))
 
-Make the path relative to the process host if RELATIVE-PATH is t."
-  (detached--process-file process :extension ".socket" :relative-path relative-path))
+(defun detached-process-origin (process-or-id)
+  "Return the origin of the PROCESS-OR-ID."
+  (intern
+    (detached--get-process-data process-or-id :origin)))
 
-(cl-defun detached-process-log (process &key (relative-path nil))
-  "Return path to log for PROCESS.
+(defun detached-process-log-type (process-or-id)
+  "Return type of log used to log PROCESS-OR-ID output."
+  (intern
+    (detached--get-process-data process-or-id :log-type)))
 
-Make the path relative to the process host if RELATIVE-PATH is t."
-  (detached--process-file process :extension ".detached" :relative-path relative-path))
+(defun detached-process-id (process-or-id)
+  "Return id for PROCESS-OR-ID."
+  (if (numberp process-or-id)
+    process-or-id
+    (detached--get-process-data process-or-id :id)))
 
-(cl-defun detached-process-hist (process &key (relative-path nil))
-  "Return path to hist file for PROCESS.
+(defun detached-process-exit-code (process-or-id)
+  "Return the exit code for PROCESS-OR-ID."
+  (detached--get-process-data process-or-id :exit-code))
 
-Make the path relative to the process host if RELATIVE-PATH is t."
-  (detached--process-file process :extension ".hist" :relative-path relative-path))
+(defun detached-process-history (process-or-id)
+  "Return the recorded history file of PROCESS-OR-ID."
+  (detached--get-process-data process-or-id :history))
 
-(defun detached-process-id (process)
-  "Return id for PROCESS."
-  (plist-get process :id))
+(defun detached-process-number-of-input (process-or-id)
+  "Return number of inputs registered to PROCESS-OR-ID."
+  (detached--get-process-data process-or-id :number-of-input))
+
+(defun detached-process-type (process-or-id)
+  "Return the type of PROCESS-OR-ID."
+  (intern
+    (detached--get-process-data process-or-id :type)))
 
 (defun detached-process-identifier (process)
   "Return identifier for PROCESS."
   (or (detached-process-name process)
     (detached-process-command process)))
 
-(defun detached-process-exit-code (process)
-  "Return the exit code for PROCESS."
-  (plist-get process :exit-code))
+(defun detached-process-dtach-type (process-or-id)
+  "Return dtach type for PROCESS-OR-ID."
+  (intern
+    (detached--get-process-data process-or-id :dtach-type)))
 
-(defun detached-process-remote-p (process)
-  "Return t if PROCESS is running on a remote host."
+(defun detached-process-directory (process-or-id)
+  "Return PROCESS-OR-ID directory."
+  (detached--get-process-data process-or-id :directory))
+
+(defun detached-process-command (process-or-id)
+  "Return command running in PROCESS-OR-ID."
+  (detached--get-process-data process-or-id :command))
+
+(defun detached-process-name (process-or-id)
+  "Return name running in PROCESS-OR-ID."
+  (detached--get-process-data process-or-id :name))
+
+(defun detached-process-status (process-or-id)
+  "Return the status of PROCESS-OR-ID."
+  (detached--get-process-data process-or-id :status))
+
+(defun detached-process-start-time (process-or-id)
+  "Return the start time of PROCESS-OR-ID."
+  (detached--get-process-data process-or-id :start-time))
+
+(defun detached-process-end-time (process-or-id)
+  "Return the end time of PROCESS-OR-ID."
+  (detached--get-process-data process-or-id :end-time))
+
+(defun detached-process-working-directory (process-or-id)
+  "Return the working directory of PROCESS-OR-ID."
+  (detached--get-process-data process-or-id :working-directory))
+
+(defun detached-process-duration (process-or-id)
+  "Return duration of PROCESS-OR-ID."
+  ;; TODO: Update to use duration of process once it is implemented
+  (- (or (detached-process-end-time process-or-id)
+       (time-to-seconds))
+    (detached-process-start-time process-or-id)))
+
+(defun detached-process-remote-p (process-or-id)
+  "Return t if PROCESS-OR-ID is running on a remote host."
   (file-remote-p
-    (detached-process-directory process)))
+    (detached-process-directory process-or-id)))
 
-(defun detached-process-running-p (process)
-  "Return t if PROCESS is running."
-  (string= "running" (detached-process-status process)))
+(defun detached-process-running-p (process-or-id)
+  "Return t if PROCESS-OR-ID is running."
+  (string= "running" (detached-process-status process-or-id)))
 
-(defun detached-process-session-p (process)
-  "Return t if PROCESS is of type session."
-  (eq 'session (detached-process-type process)))
+(defun detached-process-session-p (process-or-id)
+  "Return t if PROCESS-OR-ID is of type session."
+  (eq 'session (detached-process-type process-or-id)))
 
-(defun detached-process-command-p (process)
-  "Return t if PROCESS is of type command."
-  (eq 'command (detached-process-type process)))
+(defun detached-process-command-p (process-or-id)
+  "Return t if PROCESS-OR-ID is of type command."
+  (eq 'command (detached-process-type process-or-id)))
 
-(defun detached-process-current-host-p (process)
-  "Return t if PROCESS belgongs to the curren host."
-  (string= (detached-process-host process)
+(defun detached-process-current-host-p (process-or-id)
+  "Return t if PROCESS-OR-ID belgongs to the current host."
+  (string= (detached-process-host process-or-id)
     (detached--get-host)))
 
-(defun detached-process-failed-p (process)
-  "Return t if PROCESS failed."
-  (not (= 0 (detached-process-exit-code process))))
+(defun detached-process-failed-p (process-or-id)
+  "Return t if PROCESS-OR-ID failed."
+  (not (= 0 (detached-process-exit-code process-or-id))))
 
-(defun detached-process-succeeded-p (process)
-  "Return t if PROCESS Succeeded."
-  (= 0 (detached-process-exit-code process)))
+(defun detached-process-succeeded-p (process-or-id)
+  "Return t if PROCESS-OR-ID succeeded."
+  (= 0 (detached-process-exit-code process-or-id)))
 
-(defun detached-process-history (process)
-  "Return the recorded history file of PROCESS."
-  (plist-get process :history))
+(cl-defun detached-process-socket (process-or-id &key (relative-path nil))
+  "Return path to socket for PROCESS-OR-ID.
 
-(defun detached-process-number-of-input (process)
-  "Return number of inputs registered to PROCESS."
-  (plist-get process :number-of-input))
+Make the path relative to the process host if RELATIVE-PATH is t."
+  (detached--process-file process-or-id :extension ".socket" :relative-path relative-path))
 
-(defun detached-process-type (process)
-  "Return the type of PROCESS."
-  (intern (plist-get process :type)))
+(cl-defun detached-process-log (process-or-id &key (relative-path nil))
+  "Return path to log for PROCESS-OR-ID.
 
-(defun detached-process-buffer (process &optional mode)
-  "Return the buffer where PROCESS is in the specific MODE."
-  (seq-find (lambda (buffer)
-              (with-current-buffer buffer
-                (and detached-buffer-process
-                  (and (= (plist-get detached-buffer-process :id)
-                         (detached-process-id process))
-                    (if mode
-                      (eq mode (plist-get detached-buffer-process :mode))
-                      t)))))
-    (buffer-list)))
+Make the path relative to the process host if RELATIVE-PATH is t."
+  (detached--process-file process-or-id :extension ".detached" :relative-path relative-path))
 
-(defun detached-process-dtach-type (process)
-  "Return dtach type for PROCESS."
-  (intern (plist-get process :dtach-type)))
+(cl-defun detached-process-hist (process-or-id &key (relative-path nil))
+  "Return path to hist file for PROCESS-OR-ID.
 
-(defun detached-process-directory (process)
-  "Return PROCESS directory."
-  (plist-get process :directory))
+Make the path relative to the process host if RELATIVE-PATH is t."
+  (detached--process-file process-or-id :extension ".hist" :relative-path relative-path))
 
-(defun detached-process-command (process)
-  "Return command running in PROCESS."
-  (plist-get process :command))
+(defun detached-process-buffer (process-or-id &optional mode)
+  "Return the buffer where PROCESS-OR-ID is in the specific MODE."
+  (let ((id (detached-process-id process-or-id)))
+    (seq-find (lambda (buffer)
+                (with-current-buffer buffer
+                  (and detached-buffer-process
+                    (and (= (detached-buffer-process-id) id)
+                      (if mode
+                        (eq mode (detached-buffer-process-mode))
+                        t)))))
+      (buffer-list))))
 
-(defun detached-process-output (process)
+(defun detached-process-output (process-or-id)
   "Return the output of PROCESS."
-  (let ((detached-process-id (detached-process-id process)))
+  (let ((id (detached-process-id process-or-id)))
     (with-temp-buffer
-      (if-let ((output (detached-db-get-process-output detached-process-id)))
+      (if-let ((output (detached-db-get-process-output id)))
         (insert output)
-        (insert-file-contents (detached-process-log process)))
+        (insert-file-contents (detached-process-log id)))
       (detached-output-mode)
       (buffer-string))))
 
-(defun detached-process-host (process)
-  "Return the hostname of PROCESS."
-  (or (file-remote-p (detached-process-directory process) 'host)
+(defun detached-process-host (process-or-id)
+  "Return the hostname of PROCESS-OR-ID."
+  (or (file-remote-p
+        (detached-process-directory process-or-id) 'host)
     (system-name)))
-
-(defun detached-process-name (process)
-  "Return name running in PROCESS."
-  (plist-get process :name))
 
 (defun detached-process-note (process)
   "Return note about PROCESS."
   (when-let ((note
                (detached-db-get-process-note
                  (detached-process-id process))))
+    ;; TODO: What am I doing here???
     (plist-put note
       :mode
       (intern (plist-get note :mode)))))
 
-(defun detached-process-status (process)
-  "Return the status of PROCESS."
-  (plist-get process :status))
+(defun detached-process-metadata (process-or-id)
+  "Return metadata for PROCESS-OR-ID."
+  (detached-db-get-process-metadata
+    (detached-process-id process-or-id)))
 
-(defun detached-process-start-time (process)
-  "Return the start time of PROCESS."
-  (plist-get process :start-time))
-
-(defun detached-process-duration (process)
-  "Return duration of PROCESS."
-  (- (or (plist-get process :end-time)
-       (time-to-seconds))
-    (plist-get process :start-time)))
-
-(defun detached-process-working-directory (process)
-  "Return the working directory of PROCESS."
-  (plist-get process :working-directory))
-
-(defun detached-process-metadata (process)
-  "Return metadata for PROCESS."
-  (detached-db-get-process-metadata (detached-process-id process)))
-
-(defun detached-process-project-root (process)
-  "Return project root of PROCESS."
+(defun detached-process-project-root (process-or-id)
+  "Return project root of PROCESS-OR-ID."
   (with-temp-buffer
-    (when-let* ((default-directory (detached-process-working-directory process))
+    (when-let* ((default-directory
+                  (detached-process-working-directory process-or-id))
                  (project (project-current)))
       (project-root project))))
+
+
+(defun detached-buffer-process-id ()
+  "Return the process-id in the current buffer."
+  (plist-get detached-buffer-process :id))
+
+(defun detached-buffer-process-mode ()
+  "Return the detached process mode in the current buffer."
+  (plist-get detached-buffer-process :mode))
+
+(defun detached--get-process-data (process-or-id key)
+  "Retrieve the value for KEY from PROCESS-OR-ID."
+  ;; TODO: Move
+  (plist-get
+    (if (numberp process-or-id)
+      (detached-get-process process-or-id)
+      process-or-id)
+    key))
 
 ;;;;; Setup
 
@@ -693,6 +728,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   (detached-setup-shell)
 
   ;; 3) Enable auto monitoring
+  ;; TODO: Something goes wrong with the first processes launched on an empty database, needs debugging
   (detached-enable-auto-monitor))
 
 (defun detached-setup-core ()
@@ -751,13 +787,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
       shell
       :body
       (let ((buffer
-              (or (thread-last (buffer-list)
-                    (seq-filter (lambda (buffer)
-                                  (string-match-p "^\\*detached shell.*" (buffer-name buffer))))
-                    (seq-find (lambda (buffer)
-                                (with-current-buffer buffer
-                                  (= (plist-get detached-buffer-process :id)
-                                    (detached-process-id process))))))
+              (or (detached-process-buffer (detached-process-id process) 'attach)
                 (get-buffer-create (generate-new-buffer-name "*detached shell*")))))
         (detached-shell buffer))
       :overrides (((getenv "HISTFILE") "")
@@ -804,7 +834,7 @@ This function uses the `notifications' library."
   (apply fn args)
 
   ;; Update session
-  (when-let* ((id (plist-get detached-buffer-process :id))
+  (when-let* ((id (detached-buffer-process-id))
                (process (detached-get-process id))
                (is-session (detached-process-session-p process))
                ;; TODO: Harmonize with other is-allowed
@@ -838,6 +868,7 @@ This function uses the `notifications' library."
     (if-let* ((detached-process-id (detached-process-id process))
                (default-directory (detached-process-working-directory process))
                (attach-fun (or (intern (plist-get process :attach))
+                             ;; TODO: Move this into the creation of the process instead of having it here
                              (intern (format "detached-%s-attach" (intern (plist-get process :origin)))))))
       (if (functionp attach-fun)
         (funcall attach-fun process)
@@ -1038,7 +1069,7 @@ possible to attach to them or not."
 (defun detached-save-process-note ()
   "Save the edited process note."
   (interactive)
-  (when-let* ((process-id (plist-get detached-buffer-process :id))
+  (when-let* ((process-id (detached-buffer-process-id))
                (content (buffer-string)))
     (if (detached-db-process-has-note-p process-id)
       (detached-db-update-process-note
@@ -1130,7 +1161,7 @@ Optionally use provided BUFFER."
                (shell-process (get-buffer-process (current-buffer))))
     (comint-simple-send shell-process "\C-\\")
     (detached--disable-in-buffer (detached-get-process
-                                   (plist-get detached-buffer-process :id)))))
+                                   (detached-buffer-process-id)))))
 
 ;;;;; Eshell
 
@@ -1177,23 +1208,23 @@ Optionally use provided BUFFER."
                  (dtach-process-p (string= (process-name process) "dtach")))
       (process-send-string process "\C-\\")
       (detached--disable-in-buffer (detached-get-process
-                                     (plist-get detached-buffer-process :id))))))
+                                     (detached-buffer-process-id))))))
 
 ;;;;; Context process
 
-(defun detached-add-note-in-buffer ()
-  "Add note to process in buffer."
+(defun detached-edit-note-in-buffer ()
+  "Edit note to process in buffer."
   (interactive nil detached-mode)
   (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
-             (process-id (plist-get detached-buffer-process :id))
+             (process-id (detached-buffer-process-id))
              (process (detached-get-process process-id)))
-    (detached-update-process-note process)
+    (detached-edit-process-note process)
     (message "No detached process in current context")))
 
 (defun detached-copy-output-in-buffer ()
   "Copy process output in buffer."
   (interactive nil detached-mode)
-  (if-let* ((process-id (plist-get detached-buffer-process :id))
+  (if-let* ((process-id (detached-buffer-process-id))
              (process (detached-get-process process-id)))
     (detached-copy-process-output process)
     (message "No detached process in current context")))
@@ -1201,7 +1232,7 @@ Optionally use provided BUFFER."
 (defun detached-copy-command-in-buffer ()
   "Copy process command in buffer."
   (interactive nil detached-mode)
-  (if-let* ((process-id (plist-get detached-buffer-process :id))
+  (if-let* ((process-id (detached-buffer-process-id))
              (process (detached-get-process process-id)))
     (detached-copy-process-command process)
     (message "No detached process in current context")))
@@ -1210,9 +1241,9 @@ Optionally use provided BUFFER."
   "Switch to view of the current detached process."
   (interactive nil detached-mode)
   (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
-             (process-id (plist-get detached-buffer-process :id))
+             (process-id (detached-buffer-process-id))
              (process (detached-get-process process-id)))
-    (if (eq 'view (plist-get detached-buffer-process :mode))
+    (if (eq 'view (detached-buffer-process-mode))
       (message "Already in view")
       (detached-view-process process))
     (message "No detached process in current context")))
@@ -1221,9 +1252,9 @@ Optionally use provided BUFFER."
   "Switch to compilation view of the current detached process."
   (interactive nil detached-mode)
   (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
-             (process-id (plist-get detached-buffer-process :id))
+             (process-id (detached-buffer-process-id))
              (process (detached-get-process process-id)))
-    (if (eq 'compile (plist-get detached-buffer-process :mode))
+    (if (eq 'compile (detached-buffer-process-mode))
       (message "Already in compile")
       (detached-compile-process process))
     (message "No detached process in current context")))
@@ -1232,9 +1263,9 @@ Optionally use provided BUFFER."
   "Switch to attach of the current detached process."
   (interactive nil detached-mode)
   (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
-             (process-id (plist-get detached-buffer-process :id))
+             (process-id (detached-buffer-process-id))
              (process (detached-get-process process-id)))
-    (if (eq 'attach (plist-get detached-buffer-process :mode))
+    (if (eq 'attach (detached-buffer-process-mode))
       (message "Already in attach")
       (detached-attach-process process))
     (message "No detached process in current context")))
@@ -1243,9 +1274,9 @@ Optionally use provided BUFFER."
   "Switch to tail of the current detached process."
   (interactive nil detached-mode)
   (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
-             (process-id (plist-get detached-buffer-process :id))
+             (process-id (detached-buffer-process-id))
              (process (detached-get-process process-id))
-             (is-not-tail (not (eq 'tail (plist-get detached-buffer-process :mode)))))
+             (is-not-tail (not (eq 'tail (detached-buffer-process-mode)))))
     (detached-tail-process process)
     (message "No detached process in current context")))
 
@@ -1385,12 +1416,15 @@ Optionally use provided BUFFER."
   "Get value of KEY in process config."
   (plist-get detached--process-config key))
 
-(cl-defun detached--process-file (process &key extension (relative-path nil))
-  "Return path to file with EXTENSION for PROCESS.
+(cl-defun detached--process-file (process-or-id &key extension (relative-path nil))
+  "Return path to file with EXTENSION for PROCESS-OR-ID.
 
 Make the path relative to the process host if RELATIVE-PATH is t."
-  (let* ((file (expand-file-name (format "detached_process_%s%s" (detached-process-id process) extension)
-                 (detached-process-directory process))))
+  (let* ((process (if (numberp process-or-id)
+                    (detached-get-process process-or-id)
+                    process-or-id))
+          (file (expand-file-name (format "detached_process_%s%s" (detached-process-id process) extension)
+                  (detached-process-directory process))))
     (if (and relative-path (detached-process-remote-p process))
       (string-remove-prefix (file-remote-p (detached-process-directory process)) file)
       file)))
@@ -1550,7 +1584,7 @@ The default value is 0 if no exit code is found in the log."
           (index (ring-length ring))
           (count detached--buffer-history-count)
           (partial-history-file comint-input-ring-file-name)
-          (process-id (plist-get detached-buffer-process :id))
+          (process-id (detached-buffer-process-id))
           (process (and detached-buffer-process (detached-get-process process-id))))
 
     ;; Write partial history to comint history file
@@ -1616,7 +1650,7 @@ The default value is 0 if no exit code is found in the log."
 
 (defun detached--shell-update-working-directory (fn &rest args)
   "Update working directory if in a detached session before calling FN with ARGS."
-  (when-let* ((process-id (plist-get detached-buffer-process :id))
+  (when-let* ((process-id (detached-buffer-process-id))
                (process (detached-get-process process-id))
                (is-session (detached-process-session-p process)))
     (detached-db-update-process
