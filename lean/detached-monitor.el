@@ -254,14 +254,15 @@ The timer will call `detached--try-monitor-directories' every
   "Remove PROCESS's dtach socket if it is not possible to connect to."
   (cl-letf* ((detached-process-id (detached-process-id process-or-id))
               (default-directory (detached-process-directory detached-process-id))
-              (buffer (get-buffer-create (format "*detached-test-attach:%s" detached-process-id))))
+              (buffer (get-buffer-create
+                        (detached--get-buffer-name detached-process-id 'cleanup))))
     (with-detached-process :process-mode 'attach
       :body (cl-letf* (((getenv "HISTFILE") "")
                         (tramp-histfile-override t)
                         (comint-input-ring-file-name nil)
                         (termination-delay 1.0)
                         (comint-buffer (make-comint-in-buffer
-                                         (format "detached-test-attach:%s" detached-process-id)
+                                         (format "detached-socket-cleanup:%s" detached-process-id)
                                          buffer
                                          "detached"))
                         (comint-exec-hook
