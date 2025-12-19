@@ -188,7 +188,7 @@ process is missing its deleted from the database."
 
 (defun detached-monitor--remove-directory-watch (directory)
   "Remove the watch for DIRECTORY."
-  (detached-debug-message "[monitor-delete]" "remove watch of directory: %s" directory)
+  (detached-debug-message "monitor-delete" "remove watch of directory: %s" directory)
   (setq detached-monitor--directories
     (assoc-delete-all directory
       detached-monitor--directories #'string=)))
@@ -198,10 +198,10 @@ process is missing its deleted from the database."
   (if-let ((watch (detached-monitor--get-directory-watch directory)))
     (if (file-notify-valid-p watch)
       (progn
-        (detached-debug-message "[monitor-stop]" "stop monitor directory: %s" directory)
+        (detached-debug-message "monitor-stop" "stop monitor directory: %s" directory)
         (file-notify-rm-watch watch))
-      (detached-debug-message "[monitor-stop]" "monitor invalid in directory: %s" directory))
-    (detached-debug-message "[monitor-stop]" "no monitor to stop in directory: %s" directory)))
+      (detached-debug-message "monitor-stop" "monitor invalid in directory: %s" directory))
+    (detached-debug-message "monitor-stop" "no monitor to stop in directory: %s" directory)))
 
 (defun detached-monitor--directory-watched-p (directory)
   "Return t if DIRECTORY is watched by the monitor."
@@ -320,17 +320,6 @@ process is missing its deleted from the database."
         (setq status 'failure)))
     status))
 
-(defun detached-monitor--host (host)
-  "Monitor all known process directories on HOST."
-  (detached-debug-message "monitor-host" "host: %s" host)
-  (seq-do
-    (lambda (process-directory)
-      (detached--async-path-exists-p process-directory
-        (lambda (exists)
-          (when exists
-            (detached-monitor-start process-directory)))))
-    (detached-monitor--get-host-process-directories host)))
-
 (defun detached-monitor--cleanup-sockets ()
   "Delete sockets which are not possible to connect to.
 
@@ -357,12 +346,6 @@ possible to attach to them or not."
 (defun detached-monitor--get-processes-in-process-directory (process-directory)
   "Return all the processes in PROCESS-DIRECTORY."
   (detached-db-get-running-processes-in-directory process-directory))
-
-(defun detached-monitor--get-host-process-directories (host)
-  "Return process directories on HOST."
-  (thread-last (detached-monitor--get-directories-with-running-processes)
-    (seq-filter (lambda (it) (string= (detached-monitor--get-directory-host it)
-                               host)))))
 
 (defun detached-monitor--get-directory-host (directory)
   "Return the host of the DIRECTORY."
