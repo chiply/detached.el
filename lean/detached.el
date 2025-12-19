@@ -426,6 +426,22 @@ Accepts the following ARGS:
 
         process))))
 
+(defun detached-process-terminated-notification (process)
+  "Issue a notification when PROCESS is terminated.
+This function uses the `notifications' library."
+  (let ((status (if (= 0 (detached-process-exit-code process))
+                  'success
+                  'failure))
+         (host (detached-process-host process)))
+    (notifications-notify
+      :title (pcase status
+               ('success (format "Detached finished [%s]" host))
+               ('failure (format "Detached failed [%s]" host)))
+      :body (detached-process-identifier process)
+      :urgency (pcase status
+                 ('success 'normal)
+                 ('failure 'critical)))))
+
 ;;;;; Getters
 
 (defun detached-get-processes ()
@@ -643,15 +659,6 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
   "Return content of NOTE."
   (plist-get note :content))
 
-(defun detached--get-process-data (process-or-id key)
-  "Retrieve the value for KEY from PROCESS-OR-ID."
-  ;; TODO: Move to support section
-  (plist-get
-    (if (numberp process-or-id)
-      (detached-get-process process-or-id)
-      process-or-id)
-    key))
-
 ;;;;; Setup
 
 (defun detached-init ()
@@ -775,22 +782,6 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
     (detached-db-update-process
       `(:number-of-input ,(1+ (detached-process-number-of-input process)))
       (detached-process-id process))))
-
-(defun detached-process-terminated-notification (process)
-  "Issue a notification when PROCESS is terminated.
-This function uses the `notifications' library."
-  (let ((status (if (= 0 (detached-process-exit-code process))
-                  'success
-                  'failure))
-         (host (detached-process-host process)))
-    (notifications-notify
-      :title (pcase status
-               ('success (format "Detached finished [%s]" host))
-               ('failure (format "Detached failed [%s]" host)))
-      :body (detached-process-identifier process)
-      :urgency (pcase status
-                 ('success 'normal)
-                 ('failure 'critical)))))
 
 ;;;; Commands
 
@@ -1021,6 +1012,18 @@ Optionally use provided BUFFER."
             :command-transformer #'detached-command-list-transformer
             :body (shell buffer)))))
     (message "`detached-shell-enabled' is nil")))
+
+(defun detached-shell-send-and-exit ()
+  "Send input and exit once it is complete."
+  (interactive)
+  (let ((comint-input-sender
+          (lambda (proc string)
+            ;; TODO: Understand why this string manipulation gets echoed in the shell
+            ;; when in `detached' shell mode.
+            (let ((new-string (concat string " && exit")))
+              (comint-simple-send proc new-string))))
+         (detached--process-config `(:process-mode exit)))
+    (comint-send-input)))
 
 (defun detached-shell-command ()
   "Start a detached process in `shell'."
@@ -1371,6 +1374,15 @@ The default value is 0 if no exit code is found in the log."
   "Return FILENAME's process."
   (detached-get-process (file-name-base filename)))
 
+(defun detached--get-process-data (process-or-id key)
+  "Retrieve the value for KEY from PROCESS-OR-ID."
+  ;; TODO: Move to support section
+  (plist-get
+    (if (numberp process-or-id)
+      (detached-get-process process-or-id)
+      process-or-id)
+    key))
+
 ;;;;; Comint
 
 (defun detached--comint-redraw-prompt ()
@@ -1482,18 +1494,6 @@ The default value is 0 if no exit code is found in the log."
     (detached--set-buffer-process)
     (detached-mode)
     (comint-simple-send proc string)))
-
-(defun detached-shell-send-and-exit ()
-  "Send input and exit once it is complete."
-  (interactive)
-  (let ((comint-input-sender
-          (lambda (proc string)
-            ;; TODO: Understand why this string manipulation gets echoed in the shell
-            ;; when in `detached' shell mode.
-            (let ((new-string (concat string " && exit")))
-              (comint-simple-send proc new-string))))
-         (detached--process-config `(:process-mode exit)))
-    (comint-send-input)))
 
 (defun detached--shell-update-working-directory (fn &rest args)
   "Update working directory if in a detached session before calling FN with ARGS."

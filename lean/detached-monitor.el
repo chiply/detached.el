@@ -33,6 +33,7 @@
 (defvar comint-input-ring-file-name)
 
 (defvar detached-auto-monitor-interval)
+(defvar detached-dtach-socket-creation-delay)
 (defvar detached-debug)
 
 (defvar tramp-histfile-override)
