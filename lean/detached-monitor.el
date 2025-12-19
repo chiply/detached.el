@@ -173,9 +173,9 @@
 
 (defun detached--determine-process-status (process files)
   "Determine the status of PROCESS based on FILES in directory."
-  (cond ((member (format "detached_process_%s.socket" (detached-process-id process)) files)
+  (cond ((member (file-name-nondirectory (detached-process-socket process)) files)
           'running)
-    ((member (format "detached_process_%s.detached" (detached-process-id process)) files)
+    ((member (file-name-nondirectory (detached-process-log process)) files)
       'terminated)
     (t 'deleted)))
 
