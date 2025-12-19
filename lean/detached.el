@@ -34,6 +34,8 @@
 ;;;; Requirements
 
 (require 'detached-db)
+(require 'detached-monitor)
+(require 'detached-ui)
 (require 'ansi-color)
 (require 'filenotify)
 (require 'notifications)
@@ -113,22 +115,6 @@
   :type 'file
   :group 'detached)
 
-(defcustom detached-annotation-format
-  '((:width 3 :padding 2 :function detached--status-str :face detached-failure-face)
-     (:width 40 :padding 4 :function detached--note-title-str :face detached-note-face)
-     (:width 40 :padding 4 :function detached-process-working-directory :face detached-working-dir-face)
-     (:width 10 :padding 4 :function detached--duration-str :face detached-duration-face)
-     (:width 12 :padding 4 :function detached--creation-str :face detached-creation-face))
-  "The format of the annotations."
-  :type '(repeat symbol)
-  :group 'detached)
-
-(defcustom detached-command-format
-  '(:width 70 :padding 4 :function detached--command-str)
-  "The format for displaying the command."
-  :type 'integer
-  :group 'detached)
-
 (defcustom detached-dtach-socket-creation-delay 1.0
   "A maximum delay, in seconds, that is reasonable for dtach socket creation."
   :type 'float
@@ -200,49 +186,11 @@ This timer is used when `detached-toggle-auto-monitor' is enabled."
 
 ;;;;; Private
 
-(defvar detached--monitored-directories nil
-  "The file notification handle for monitored detached process directories.")
-
 (defvar detached--process-config nil
   "The configuration for the detached process.")
 
-(defvar detached--annotation-widths nil
-  "An alist of widths to use for annotation.")
-
-(defvar detached--process-candidates nil
-  "An alist of process candidates.")
-
 (defvar-local detached--buffer-history-count 0
   "The history count in the current buffer.")
-
-(defvar detached--auto-monitor-timer nil
-  "The idle timer for automatically establishing directory monitors.")
-
-;;;;; Faces
-
-(defface detached-failure-face
-  '((t :inherit error))
-  "Face used to highlight failure in `detached'.")
-
-(defface detached-note-face
-  '((t :inherit font-lock-comment-face))
-  "Face used to highlight note title in `detached'.")
-
-(defface detached-duration-face
-  '((t :inherit font-lock-builtin-face))
-  "Face used to highlight duration in `detached'.")
-
-(defface detached-creation-face
-  '((t :inherit font-lock-comment-face))
-  "Face used to highlight date in `detached'.")
-
-(defface detached-working-dir-face
-  '((t :inherit font-lock-variable-name-face))
-  "Face used to highlight working directory in `detached'.")
-
-(defface detached-identifier-face
-  '((t :inherit font-lock-variable-name-face))
-  "Face used to highlight identifier in `detached'.")
 
 ;;;; Macros
 
@@ -437,31 +385,6 @@ Accepts the following ARGS:
   (apply fn args))
 
 ;;;;; Process
-
-(defun detached-select-process (&optional predicate)
-  "Select a process through `completing-read'.
-
-Optionally provide a PREDICATE to filter the candidates with."
-  (let* ((processes (detached-get-processes))
-          (sorted-processes (seq-sort-by #'detached-process-start-time #'> processes))
-          (candidates (detached--process-candidates sorted-processes))
-          (filtered-candidates (if predicate (seq-filter predicate candidates) candidates))
-          (metadata `(metadata
-                       (category . detached)
-                       (cycle-sort-function . identity)
-                       (display-sort-function . identity)
-                       (annotation-function . detached--process-annotation-info)
-                       (affixation-function .
-                         ,(lambda (cands)
-                            (seq-map (lambda (s)
-                                       `(,s nil ,(detached--process-annotation-info s)))
-                              cands)))))
-          (collection (lambda (string predicate action)
-                        (if (eq action 'metadata)
-                          metadata
-                          (complete-with-action action filtered-candidates string predicate))))
-          (cand (completing-read "Select process: " collection nil t)))
-    (detached--decode-process cand)))
 
 (defun detached-create-process (command &optional host)
   "Create a detached process for COMMAND on HOST."
@@ -820,22 +743,6 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
 
 ;;;;; Other
 
-(defun detached-process-terminated-notification (process)
-  "Issue a notification when PROCESS is terminated.
-This function uses the `notifications' library."
-  (let ((status (if (= 0 (detached-process-exit-code process))
-                  'success
-                  'failure))
-         (host (detached-process-host process)))
-    (notifications-notify
-      :title (pcase status
-               ('success (format "Detached finished [%s]" host))
-               ('failure (format "Detached failed [%s]" host)))
-      :body (detached-process-identifier process)
-      :urgency (pcase status
-                 ('success 'normal)
-                 ('failure 'critical)))))
-
 (defun detached-command-shell-transformer (input)
   "Transform shell INPUT to a command."
   (pcase-let ((`(,_shell ,_shell-flag ,args) input))
@@ -869,6 +776,22 @@ This function uses the `notifications' library."
       `(:number-of-input ,(1+ (detached-process-number-of-input process)))
       (detached-process-id process))))
 
+(defun detached-process-terminated-notification (process)
+  "Issue a notification when PROCESS is terminated.
+This function uses the `notifications' library."
+  (let ((status (if (= 0 (detached-process-exit-code process))
+                  'success
+                  'failure))
+         (host (detached-process-host process)))
+    (notifications-notify
+      :title (pcase status
+               ('success (format "Detached finished [%s]" host))
+               ('failure (format "Detached failed [%s]" host)))
+      :body (detached-process-identifier process)
+      :urgency (pcase status
+                 ('success 'normal)
+                 ('failure 'critical)))))
+
 ;;;; Commands
 
 ;;;;; Process
@@ -899,6 +822,7 @@ This function uses the `notifications' library."
       (display-buffer buffer detached-display-buffer-action))
     (if-let* ((detached-process-id (detached-process-id process))
                (default-directory (detached-process-working-directory process))
+               ;; TODO: Implement buffer name generation
                (buffer (get-buffer-create (format "*detached-tail:%s*" detached-process-id))))
       (with-detached-process
         :process-mode 'tail
@@ -1000,62 +924,6 @@ The command does not support deletion of running processes."
       (message "Can't delete a running process")
       ;; TODO: Should trigger deletion of related buffers
       (detached-db-delete-process (detached-process-id process)))))
-
-(defun detached-maybe-cleanup-socket (process-or-id)
-  "Remove PROCESS's dtach socket if it is not possible to connect to."
-  (cl-letf* ((detached-process-id (detached-process-id process-or-id))
-              (default-directory (detached-process-directory detached-process-id))
-              (buffer (get-buffer-create (format "*detached-test-attach:%s" detached-process-id))))
-    (with-detached-process :process-mode 'attach
-      :body (cl-letf* (((getenv "HISTFILE") "")
-                        (tramp-histfile-override t)
-                        (comint-input-ring-file-name nil)
-                        (termination-delay 1.0)
-                        (comint-buffer (make-comint-in-buffer
-                                         (format "detached-test-attach:%s" detached-process-id)
-                                         buffer
-                                         "detached"))
-                        (comint-exec-hook
-                          `(,(lambda ()
-                               (when detached-debug
-                                 (message "`detached' [cleanup] dispatching buffer kill for process: %s" detached-process-id))
-                               (run-with-timer termination-delay nil
-                                 (lambda ()
-                                   ;; Kill buffer
-                                   (with-current-buffer buffer
-                                     (let ((kill-buffer-query-functions nil))
-                                       (kill-process (get-buffer-process comint-buffer))
-                                       (kill-buffer)))))))))
-              (set-process-sentinel (get-buffer-process comint-buffer)
-                (lambda (_proc event)
-                  (when (string-match-p "^exited abnormally.*" event)
-                    ;; Delete socket
-                    (let ((socket (detached-process-socket detached-process-id :relative-path nil)))
-                      (message "Deleting danging socket: %s" socket)
-                      (delete-file socket)))))))))
-
-(defun detached--cleanup-sockets ()
-  "Delete sockets which are not possible to connect to.
-
-The reason that this function is needed is that some `detached'
-processes can leave dangling sockets behind on system reboot, and
-therefore incorrectly is considered running unless we test if it is
-possible to attach to them or not."
-  ;; TODO: Move this to the correct place
-  ;; NOTE: Notice that we depend on detached--monitored-directories
-  ;; here so we require that to be set before this function is called
-  (thread-last (detached-get-processes)
-    (seq-filter #'detached-process-running-p)
-    ;; Group processes by their process directory
-    (seq-group-by #'detached-process-directory)
-    ;; Keep groups with connected process directories
-    (seq-filter (lambda (process-group)
-                  (member (car process-group)
-                    (thread-last detached--monitored-directories (seq-map #'car)))))
-    ;; Remove group identifier
-    (seq-mapcat #'cdr)
-    ;; Cleanup sockets if necessary
-    (seq-do #'detached-maybe-cleanup-socket)))
 
 (defun detached-update-process-note (process)
   "Simple interface to update PROCESS note."
@@ -1236,7 +1104,7 @@ Optionally use provided BUFFER."
       (detached--disable-in-buffer (detached-get-process
                                      (detached-buffer-process-id))))))
 
-;;;;; Context process
+;;;;; In buffer commands
 
 (defun detached-edit-note-in-buffer ()
   "Edit note to process in buffer."
@@ -1322,42 +1190,36 @@ Optionally use provided BUFFER."
                 (_ 'other))))
     (setq detached-buffer-process `(:id ,detached-process-id :mode ,mode))))
 
-(defun detached--get-process-directory (host)
-  "Return process directory for HOST."
-  (cond ((eq host 'local)
-          (if (file-remote-p default-directory)
-            ;; If requested a local directory, but default-directory
-            ;; is on a remote machine fallback to local
-            ;; detached-process-directory
-            detached-process-directory
-            detached-process-directory))
-    ((eq host 'remote)
-      (if-let ((remote-prefix (file-remote-p default-directory)))
-        (with-connection-local-variables
-          (concat remote-prefix detached-process-directory))
-        detached-process-directory))
-    ;; No host specified
-    (t (if-let ((remote-prefix (file-remote-p default-directory)))
-         (with-connection-local-variables
-           (concat remote-prefix detached-process-directory))
-         detached-process-directory))))
+(defun detached--terminate-process (process)
+  "PROCESS has been terminated."
+  (if (detached-db-process-terminated-p (detached-process-id process))
+    (when detached-debug
+      (message "`detached' [terminated] process already terminated: %s"
+        (detached-process-id process)))
 
-(defun detached--get-process-working-directory (host)
-  "Return process working directory for HOST."
-  (cond ((eq host 'local)
-          (if (file-remote-p default-directory)
-            ;; If requested a local directory, but default-directory
-            ;; is on a remote machine fallback to local
-            ;; detached-process-directory
-            detached-process-directory
-            default-directory))
-    ((eq host 'remote)
-      default-directory
-      (if (file-remote-p default-directory)
-        default-directory
-        detached-process-directory))
-    ;; No host specified
-    (t default-directory)))
+    ;; Update the process
+    (detached-db-update-process `(:status "terminated") (detached-process-id process))
+    (detached--set-process-exit-code process)
+    (detached--set-process-end-time process)
+    (detached--set-process-output process)
+
+    ;; Write history
+    (detached--comint-write-history process)
+
+    ;; Shutdown tail processes
+    (detached--terminate-tail-process process)
+
+    ;; Disable in specific buffers
+    (detached--disable-in-buffer process)
+
+    ;; Notification
+    (funcall detached-notification-function process)))
+
+(defun detached--terminate-tail-process (process)
+  "Terminate any tail buffer of PROCESS."
+  (when-let ((buffer (detached-process-buffer process 'tail)))
+    (with-current-buffer
+      (kill-process (get-buffer-process (current-buffer))))))
 
 (cl-defun detached--process-create-cmd (process &key (return-type 'list))
   "Return command to create a `detached' PROCESS.
@@ -1505,28 +1367,9 @@ The default value is 0 if no exit code is found in the log."
           (detached-db-update-process `(:exit-code ,exit-code)
             (detached-process-id process)))))))
 
-(defun detached--output-hide-script-output (process)
-  "Hide script output from PROCESS."
-  (when (eq 'terminal (detached-process-log-type process))
-    ;; Remove header
-    (save-excursion
-      (goto-char (point-min))
-      (delete-region (point) (progn (forward-line 1) (point))))
-
-    (when (equal "terminated" (detached-process-status process))
-      ;; Remove footer
-      (save-excursion
-        (goto-char (point-max))
-        (delete-region (point) (progn (forward-line -2) (point)))))))
-
 (defun detached--get-filename-process (filename)
   "Return FILENAME's process."
   (detached-get-process (file-name-base filename)))
-
-(defun detached--get-host ()
-  "Return the name of the host."
-  (or (file-remote-p default-directory 'host)
-    (system-name)))
 
 ;;;;; Comint
 
@@ -1679,61 +1522,7 @@ the `comint-input-ring' is used instead to the record the history."
       orig-fun
       args)))
 
-;;;;; Monitoring
-
-(defun detached--sync-directory (directory)
-  "Sync all processes in DIRECTORY with the database."
-  (message "`detached' [sync] directory: %s" directory)
-  (detached--async-path-exists-p directory
-    (lambda (exists)
-      (if exists
-        (detached--sync-existing-directory directory)
-        (detached--sync-missing-directory directory)))))
-
-(defun detached--sync-existing-directory (directory)
-  "Sync processes in existing DIRECTORY."
-  (when detached-debug
-    (message "`detached' [sync] all processes in directory: %s" directory))
-  (detached--async-list-files directory
-    (lambda (files)
-      (seq-do (lambda (process)
-                (detached--sync-single-process process files))
-        (detached--get-processes-in-process-directory directory)))))
-
-(defun detached--sync-missing-directory (directory)
-  "Sync missing DIRECTORY by deleting all its processes."
-  (when detached-debug (message "`detached' [sync] missing directory: %s" directory))
-  (seq-do (lambda (process)
-            (detached-db-delete-process (detached-process-id process)))
-    (detached--get-processes-in-process-directory directory)))
-
-(defun detached--determine-process-status (process files)
-  "Determine the status of PROCESS based on FILES in directory."
-  (cond ((member (format "%s.socket" (detached-process-id process)) files)
-          'running)
-    ((member (format "%s.detached" (detached-process-id process)) files)
-      'terminated)
-    (t 'deleted)))
-
-(defun detached--sync-single-process (process files)
-  "Sync PROCESS with database based on FILES."
-  (let ((status (detached--determine-process-status process files)))
-    (pcase status
-      ('deleted
-        (when detached-debug
-          (message "`detached' [sync] no files for process: %s" (detached-process-id process)))
-        (detached-db-delete-process (detached-process-id process)))
-      ('running
-        (detached--update-to-running process))
-      ('terminated
-        (detached--terminate-process process)))))
-
-(defun detached--update-to-running (process)
-  "Update PROCESS status to running if not already."
-  (unless (string= "running" (detached-process-status process))
-    (when detached-debug (message "`detached' [update] to running: %s" (detached-process-id process)))
-    (detached-db-update-process `(:status "running")
-      (detached-process-id process))))
+;;;;; Async
 
 (defun detached--async-path-exists-p (path callback)
   "Check if PATH exists asynchronously and call CALLBACK with result.
@@ -1894,242 +1683,6 @@ Works with local and TRAMP paths."
               (kill-buffer (process-buffer proc)))))))
     process))
 
-(defun detached--connect-to-host (host)
-  "Try to connect to HOST and return status."
-  (let ((tramp-histfile-override t)
-         (status nil))
-    (condition-case nil
-      (progn
-        ;; Attempt to establish TRAMP connection
-        (find-file-noselect host)
-        (setq status 'success))
-      (error
-        ;; Handle failure gracefully
-        (setq status 'failure)))
-    status))
-
-(defun detached--get-directory-host (directory)
-  "Return the host of the DIRECTORY."
-  (or (file-remote-p directory) "localhost"))
-
-(defun detached--is-connected-to-host-p (host)
-  "Return t if there is a connection to HOST."
-  (or (string= "localhost" host)
-    (file-remote-p host nil 'connected)))
-
-(defun detached--tramp-post-process-creation (proc vec)
-  "Run after a TRAMP connection has been established to PROC use VEC."
-  (if (seq-some (lambda (pattern)
-                  (string-match-p pattern (process-name proc)))
-        detached-process-ignored-names)
-    (when detached-debug (message "detached [tramp] ignored process opened with args:%s, %s" proc vec))
-    (when detached-debug (message "`detached' [tramp] connection opened with args:%s, %s" proc vec))
-    (let ((host (concat "/" (tramp-file-name-method vec) ":"
-                  ;; TODO: Look into making this correct for all use-cases
-                  (when (tramp-file-name-user vec)
-                    (concat (tramp-file-name-user vec) "@"))
-                  (tramp-file-name-host vec)
-                  ":")))
-      (detached--monitor-host host))))
-
-(defun detached--get-processes-in-process-directory (process-directory)
-  "Return all the processes in PROCESS-DIRECTORY."
-  (detached-db-get-running-processes-in-directory process-directory))
-
-(defun detached--monitor-host (host)
-  "Monitor all known process directories on HOST."
-  (when detached-debug (message "`detached' [monitor] host: %s" host))
-  (seq-do
-    (lambda (process-directory)
-      (detached--async-path-exists-p process-directory
-        (lambda (exists)
-          (when exists
-            (detached--monitor-directory process-directory)))))
-    (detached--get-host-process-directories host)))
-
-(defun detached--monitor-directory (directory)
-  "Monitor the DIRECTORY where a detached processes socket is stored."
-  (let ((is-monitored (alist-get directory
-                        detached--monitored-directories
-                        nil nil #'string=)))
-    (if is-monitored
-      (when detached-debug
-        (message "`detached' [monitor] directory already monitored: %s" directory))
-      (when detached-debug
-        (message "`detached' [monitor ]start monitor in directory: %s" directory))
-      (push
-        `(,directory . ,(file-notify-add-watch directory
-                          '(change)
-                          #'detached--monitor-handler))
-        detached--monitored-directories)
-      (detached--sync-directory directory)
-      (detached--cleanup-sockets))))
-
-(defun detached--get-host-process-directories (host)
-  "Return process directories on HOST."
-  (thread-last (detached-get-process-directories)
-    (seq-filter (lambda (it) (string= (detached--get-directory-host it)
-                               host)))))
-
-(defun detached--create-process-validator (process)
-  "Create a function to validate PROCESS.
-
-It can take some time for a dtach socket to be created.  Therefore all
-processes are created with status initialized.  This function creates a
-function to verify that a process was started correctly.  If the
-process is missing its deleted from the database."
-  (run-with-timer detached-dtach-socket-creation-delay
-    nil
-    (lambda ()
-      (let ((process-id (detached-process-id process)))
-        (when detached-debug
-          (message "`detached' [validator] running for process: %s" process-id))
-        (if (detached-db-process-terminated-p process-id)
-          (when detached-debug (message "`detached' [validator] process already terminated"))      
-          (detached--async-path-exists-p (detached-process-log process)
-            (lambda (log-exists)
-              (if-let* ((log-missing-p (not log-exists)))
-                (progn
-                  (when detached-debug
-                    (message "`detached' [validator] deleting process: %s" process-id))
-                  (detached-db-delete-process process-id))
-                (detached--async-path-exists-p (detached-process-socket process)
-                  (lambda (socket-exists)
-                    (when detached-debug
-                      (message "`detached' [validator] checking if socket exist for process: %s" process-id))
-                    (let ((has-socket socket-exists)
-                           (is-initialized (detached-db-process-initialized-p process-id)))
-                      (if (and has-socket is-initialized)
-                        (progn
-                          ;; HACK: We don't expect this to happen
-                          ;; `file-notify-add-watch' should have caught
-                          ;; the .socket creation but for some reason it
-                          ;; doesn't sometimes, needs more
-                          ;; investigation. This mitigates the issue
-                          ;; somewhat.
-                          (when detached-debug
-                            (message "`detached' [validator] updated the status of the process"))
-                          (detached-db-update-process `(:status "running") process-id))
-                        (when detached-debug
-                          (message "`detached' [validator] didn't update the status of the process: %s"
-                            process-id))))))))))))))
-
-(defun detached--terminate-process (process)
-  "PROCESS has been terminated."
-  (if (detached-db-process-terminated-p (detached-process-id process))
-    (when detached-debug
-      (message "`detached' [terminated] process already terminated: %s"
-        (detached-process-id process)))
-
-    ;; Update the process
-    (detached-db-update-process `(:status "terminated") (detached-process-id process))
-    (detached--set-process-exit-code process)
-    (detached--set-process-end-time process)
-    (detached--set-process-output process)
-
-    ;; Write history
-    (detached--comint-write-history process)
-
-    ;; Shutdown tail processes
-    (detached--terminate-tail-process process)
-
-    ;; Disable in specific buffers
-    (detached--disable-in-buffer process)
-
-    ;; Notification
-    (funcall detached-notification-function process)))
-
-(defun detached--disable-in-buffer (process)
-  "Disable detached in PROCESS's attached buffer."
-  (when-let* ((disable-modes '(shell-mode eshell-mode))
-               (is-command (detached-process-command-p process))
-               (attached-buffer (detached-process-buffer process 'attach)))
-    (with-current-buffer attached-buffer
-      (when (memq major-mode disable-modes)
-        (setq detached-buffer-process nil)
-        (detached-mode -1)))))
-
-(defun detached--terminate-tail-process (process)
-  "Terminate any tail buffer of PROCESS."
-  (when-let ((buffer (detached-process-buffer process 'tail)))
-    (with-current-buffer
-      (kill-process (get-buffer-process (current-buffer))))))
-
-(defun detached--tramp-connection-closed (process-directory)
-  "The TRAMP connection to PROCESS-DIRECTORY has been closed."
-  (setq detached--monitored-directories
-    (assoc-delete-all process-directory detached--monitored-directories #'string=)))
-
-(defun detached--file-process-id (filename)
-  "Return the process-id from the FILENAME if it matches the expected pattern."
-  (let* ((file (file-name-base filename))
-          (prefix "detached_process_")
-          (regex (concat "^" (regexp-quote prefix) "\\([0-9]+\\)$")))
-    (when (string-match regex file)
-      (string-to-number (match-string 1 file)))))
-
-(defun detached--monitor-handler (event)
-  "Act on EVENT in a detached process directory."
-  (when detached-debug (message "`detached' [monitor] entered with event: %s" event))
-  (pcase-let* ((`(,_descriptor ,action ,file) event)
-                (extension (file-name-extension file))
-                (process-directory (file-name-directory file))
-                (process-id (detached--file-process-id file)))
-    (pcase action
-      ;; The watch is `stopped' which happens when the TRAMP connection dies
-      ('stopped
-        (when detached-debug
-          (message "`detached' [monitor] stopped event occured: %s" event))
-        (detached--tramp-connection-closed file))
-
-      ;; Process is terminated or deleted
-      ('deleted
-        (when detached-debug
-          (message "`detached' [monitor] deletion event occured: %s" event))
-        (pcase extension
-          ;; Socket deleted - process is terminated
-          ("socket"
-            (when detached-debug
-              (message "`detached' [monitor] socket deleted for process: %s" process-id))
-            (if-let ((process (detached-get-process process-id)))
-              (progn
-                (when detached-debug
-                  (message "`detached' [monitor] process terminated: %s" process-id))
-                (detached--terminate-process process))
-              (when detached-debug
-                (message "`detached' [monitor] process existence in database: %s"
-                  (detached-db-process-exist-p process-id)))))
-
-          ;; Detached file deleted - (that is us don't act on it)
-          ("detached"
-            (when detached-debug (message "`detached' [monitor] process log deleted: %s" process-id)))
-
-          ;; Unknown deletion - sync directory
-          (_
-            (when detached-debug
-              (message "`detached' [monitor] unknown file deleted: %s (extension: %s)" file extension))
-            (detached--sync-existing-directory process-directory))))
-
-      ('created
-        (pcase extension
-          ;; Process is started
-          ("detached"
-            (when detached-debug
-              (message "`detached' [monitor] process running: %s" process-id))
-            (detached-db-update-process `(:status "running") process-id))
-          ("socket"
-            (when detached-debug
-              (message "`detached' [monitor] process socket created: %s" process-id)))
-          (_
-            (when detached-debug
-              (message "`detached' [monitor] unknown file created: %s (extension %s)" file extension))))))))
-
-;;;;; Database
-
-(defun detached-get-process-directories ()
-  "Return a list of all process directories."
-  (detached-db-get-running-process-directories))
-
 ;;;;; Eshell
 
 (defun detached--eshell-parse-arguments (fn &rest args)
@@ -2147,130 +1700,21 @@ process is missing its deleted from the database."
       dtach-command)
     (apply fn args)))
 
-;;;;; Completion/Annotation
-
-(defun detached--note-title-str (process)
-  "Return string for the PROCESS note title.
-Removes leading '*' or '#' characters followed by spaces."
-  (or (plist-get process :note-title) ""))
-
-(defun detached--status-str (process)
-  "Return string if PROCESS has failed."
-  (pcase (detached-process-status process)
-    ("terminated" (if (= (detached-process-exit-code process) 0)
-                    ""
-                    "!"))
-    ("running" "*")
-    (_ "")))
-
-(defun detached--creation-str (process)
-  "Return PROCESS's creation time."
-  (format-time-string
-    "%b %d %H:%M"
-    (detached-process-start-time process)))
-
-(defun detached--duration-str (process)
-  "Return PROCESS's duration time."
-  (let* ((duration (round (detached-process-duration process)))
-          (hours (/ duration 3600))
-          (minutes (/ (mod duration 3600) 60))
-          (seconds (mod duration 60)))
-    (cond ((> duration (* 60 60)) (format "%sh %sm %ss" hours minutes seconds))
-      ((> duration 60) (format "%sm %ss" minutes seconds))
-      (t (format "%ss" seconds)))))
-
-(defun detached--command-str (process max-length)
-  "Return PROCESS's command as a string restrict it to MAX-LENGTH."
-  (let ((command (detached-process-identifier process)))
-    (if (<= (length command) max-length)
-      (truncate-string-to-width
-        command
-        max-length
-        0 ?\s)
-      (concat (substring (detached-process-identifier process) 0 (- max-length 3)) "..."))))
-
-(defun detached--process-candidates (processes)
-  "Return an alist of PROCESSES candidates."
-  (when processes
-    (setq detached--annotation-widths
-      (detached--annotation-widths processes detached-annotation-format))
-    (let ((command-length
-            (thread-last processes
-              (seq-map #'detached-process-identifier)
-              (seq-map #'length)
-              (seq-max)
-              (min (plist-get detached-command-format :width)))))
-      (let ((command-fun (plist-get detached-command-format :function)))
-        (setq detached--process-candidates
-          (thread-last processes
-            (seq-map (lambda (it)
-                       `(,(apply command-fun `(,it ,command-length))
-                          . ,it)))
-            (detached--process-deduplicate)
-            (seq-map (lambda (it)
-                       `(,(concat (car it)
-                            (make-string (plist-get detached-command-format :padding) ?\s))
-                          . ,(cdr it))))))))))
-
-(defun detached--process-annotation-info (item)
-  "Associate ITEM to a process and return ts annotation."
-  (let ((process (cdr (assoc item detached--process-candidates))))
-    (string-join
-      (cl-loop for annotation in detached-annotation-format
-        collect (let ((str (funcall (plist-get annotation :function) process))
-                       (width (alist-get (plist-get annotation :function) detached--annotation-widths)))
-                  (when (> width 0)
-                    (concat
-                      (truncate-string-to-width
-                        (propertize str 'face (plist-get annotation :face))
-                        width
-                        0 ?\s)
-                      (make-string (plist-get annotation :padding) ?\s)))))
-      "")))
-
-(defun detached--decode-process (item)
-  "Return the process associated with ITEM."
-  (cdr (assoc item detached--process-candidates)))
-
-(defun detached--process-deduplicate (processes)
-  "Make car of PROCESSES unique by adding an identifier to it."
-  (let* ((ht (make-hash-table :test #'equal :size (length processes)))
-          (occurences
-            (thread-last processes
-              (seq-group-by #'car)
-              (seq-map (lambda (it) (seq-length (cdr it))))
-              (seq-max)))
-          (identifier-width (if (> occurences 1)
-                              (+ (length (number-to-string occurences)) 3)
-                              0))
-          (reverse-processes (seq-reverse processes)))
-    (dolist (process reverse-processes)
-      (if-let (count (gethash (car process) ht))
-        (setcar process (format "%s%s" (car process)
-                          (truncate-string-to-width
-                            (propertize (format " (%s)" (puthash (car process) (1+ count) ht))
-                              'face 'detached-identifier-face)
-                            identifier-width 0 ?\s)))
-        (puthash (car process) 0 ht)
-        (setcar process (format "%s%s" (car process) (make-string identifier-width ?\s)))))
-    (seq-reverse reverse-processes)))
-
-(defun detached--annotation-widths (processes annotation-format)
-  "Return widths for ANNOTATION-FORMAT based on PROCESSES."
-  (seq-map (lambda (it) (detached--annotation-width processes it)) annotation-format))
-
-(defun detached--annotation-width (processes annotation)
-  "Determine width for ANNOTATION based on PROCESSES."
-  (let ((annotation-fun (plist-get annotation :function))
-         (width (plist-get annotation :width)))
-    `(,annotation-fun .
-       ,(thread-last processes
-          (seq-map annotation-fun)
-          (seq-map #'length)
-          (seq-max)
-          (min width)))))
-
 ;;;;; Other
+
+(defun detached--file-process-id (filename)
+  "Return the process-id from the FILENAME if it matches the expected pattern."
+  (let* ((file (file-name-base filename))
+          (prefix "detached_process_")
+          (regex (concat "^" (regexp-quote prefix) "\\([0-9]+\\)$")))
+    (when (string-match regex file)
+      (string-to-number (match-string 1 file)))))
+
+(defun detached--note-title-parser (content)
+  "Return the title of the content."
+  (string-trim
+    (replace-regexp-in-string "^[*#]*\\s-*" ""
+      (car (split-string content "\n")))))
 
 (defun detached--enable-in-buffer ()
   "Function to conditionally enable `detached-mode' in current buffer."
@@ -2278,13 +1722,80 @@ Removes leading '*' or '#' characters followed by spaces."
     (detached-mode)
     (detached--set-buffer-process)))
 
+(defun detached--disable-in-buffer (process)
+  "Disable detached in PROCESS's attached buffer."
+  (when-let* ((disable-modes '(shell-mode eshell-mode))
+               (is-command (detached-process-command-p process))
+               (attached-buffer (detached-process-buffer process 'attach)))
+    (with-current-buffer attached-buffer
+      (when (memq major-mode disable-modes)
+        (setq detached-buffer-process nil)
+        (detached-mode -1)))))
+
 (defun detached--generate-metadata ()
   "Return an alist of process's metadata."
+  ;; TODO: Rework this function
   (seq-map (lambda (annotator)
              (let ((name (car annotator))
                     (func (cdr annotator)))
                `(,name . ,(funcall func))))
     detached-metadata-annotators))
+
+(defun detached--get-process-directory (host)
+  "Return process directory for HOST."
+  (cond ((eq host 'local)
+          (if (file-remote-p default-directory)
+            ;; If requested a local directory, but default-directory
+            ;; is on a remote machine fallback to local
+            ;; detached-process-directory
+            detached-process-directory
+            detached-process-directory))
+    ((eq host 'remote)
+      (if-let ((remote-prefix (file-remote-p default-directory)))
+        (with-connection-local-variables
+          (concat remote-prefix detached-process-directory))
+        detached-process-directory))
+    ;; No host specified
+    (t (if-let ((remote-prefix (file-remote-p default-directory)))
+         (with-connection-local-variables
+           (concat remote-prefix detached-process-directory))
+         detached-process-directory))))
+
+(defun detached--get-process-working-directory (host)
+  "Return process working directory for HOST."
+  (cond ((eq host 'local)
+          (if (file-remote-p default-directory)
+            ;; If requested a local directory, but default-directory
+            ;; is on a remote machine fallback to local
+            ;; detached-process-directory
+            detached-process-directory
+            default-directory))
+    ((eq host 'remote)
+      default-directory
+      (if (file-remote-p default-directory)
+        default-directory
+        detached-process-directory))
+    ;; No host specified
+    (t default-directory)))
+
+(defun detached--output-hide-script-output (process)
+  "Hide script output from PROCESS."
+  (when (eq 'terminal (detached-process-log-type process))
+    ;; Remove header
+    (save-excursion
+      (goto-char (point-min))
+      (delete-region (point) (progn (forward-line 1) (point))))
+
+    (when (equal "terminated" (detached-process-status process))
+      ;; Remove footer
+      (save-excursion
+        (goto-char (point-max))
+        (delete-region (point) (progn (forward-line -2) (point)))))))
+
+(defun detached--get-host ()
+  "Return the name of the host."
+  (or (file-remote-p default-directory 'host)
+    (system-name)))
 
 ;;;; Modes
 
@@ -2317,53 +1828,6 @@ Removes leading '*' or '#' characters followed by spaces."
   :lighter " Detached"
   :keymap (let ((map (make-sparse-keymap)))
 			map))
-
-;; WIP
-
-(defun detached-enable-auto-monitor ()
-  "Enable the idle timer for automatically establishing directory monitors.
-The timer will call `detached--try-monitor-directories' every
-`detached-auto-monitor-interval' seconds while Emacs is idle."
-  (if detached--auto-monitor-timer
-    (message "Detached auto-monitor is already enabled")
-    (setq detached--auto-monitor-timer
-      (run-with-idle-timer detached-auto-monitor-interval t
-        #'detached--try-monitor-directories))
-    (message "Detached auto-monitor enabled (interval: %s seconds)"
-      detached-auto-monitor-interval)))
-
-(defun detached-disable-auto-monitor ()
-  "Disable the idle timer for automatically establishing directory monitors."
-  (if detached--auto-monitor-timer
-    (progn
-      (cancel-timer detached--auto-monitor-timer)
-      (setq detached--auto-monitor-timer nil)
-      (message "Detached auto-monitor disabled"))
-    (message "Detached auto-monitor is already disabled")))
-
-(defun detached--try-monitor-directories ()
-  "A function that tries to monitor the unmonitored directories."
-  (let ((all-directories (detached-get-process-directories))
-         (monitored-directories (seq-map #'car detached--monitored-directories)))
-    (if (<= (length all-directories) (length monitored-directories))
-      (when detached-debug (message "`detached' [monitor] all process directories monitored"))
-      (let ((unmonitored-directories (seq-difference all-directories monitored-directories)))
-        (when detached-debug
-          (message "`detached' [monitor] try to monitor unmonitored directories: %s" unmonitored-directories)
-          (seq-do (lambda (directory)
-                    (if (string= "localhost" (detached--get-directory-host directory))
-                      (detached--monitor-directory directory)
-                      (if-let ((is-connected (file-remote-p directory nil 't)))
-                        (detached--monitor-directory directory)
-                        (when detached-debug
-                          (message "`detached' [monitor] no connection to directory: %s" directory)))))
-            unmonitored-directories))))))
-
-(defun detached--note-title-parser (content)
-  "Return the title of the content."
-  (string-trim
-    (replace-regexp-in-string "^[*#]*\\s-*" ""
-      (car (split-string content "\n")))))
 
 (provide 'detached)
 
