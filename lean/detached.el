@@ -159,10 +159,10 @@ processes that should not be intercepted by detached."
   :type '(repeat regexp)
   :group 'detached)
 
-(defcustom detached-debug nil
-  "Enable debug mode for detached.
-When non-nil, additional debug information will be logged."
-  :type 'boolean
+(defcustom detached-debug-level 'error
+  "The current debug verbosity level.
+Possible values are error,  warn,  info, or  debug."
+  :type 'symbol
   :group 'detached)
 
 (defcustom detached-monitor-update-interval 5
@@ -321,20 +321,20 @@ Accepts the following ARGS:
             (and detached-process-id
               (let* ((process (detached-get-process detached-process-id))
                       (dtach-command (detached--process-attach-cmd process)))
-                (detached-debug-message "make-process" "attach process with args: %s" args)
+                (detached-debug-message 'debug "make-process" "attach process with args: %s" args)
                 (setq args (plist-put args :command dtach-command)))))
       ((eq 'create (detached--get-process-config :process-mode))
         (let* ((command (funcall (detached--get-process-config :command-transformer) (plist-get args :command)))
                 (process (detached-create-process command 'local))
                 (dtach-command (detached--process-create-cmd process)))
           (setq detached-process-id (detached-process-id process))
-          (detached-debug-message "make-process" "create process with args: %s" args)
+          (detached-debug-message 'debug "make-process" "create process with args: %s" args)
           (setq args (plist-put args :command dtach-command))))
       ((eq 'tail (detached--get-process-config :process-mode))
         (and detached-process-id
           (let* ((process (detached-get-process detached-process-id))
                   (tail-command (detached--process-tail-cmd process)))
-            (detached-debug-message "make-process" "tail process with args: %s" args)
+            (detached-debug-message 'debug "make-process" "tail process with args: %s" args)
             (setq args (plist-put args :command tail-command)))))
       (t (error "Invalid process mode")))
     (when-let* ((buffer-arg (plist-get args :buffer))
@@ -363,20 +363,20 @@ Accepts the following ARGS:
                 (and detached-process-id
                   (let* ((process (detached-get-process detached-process-id))
                           (dtach-command (detached--process-attach-cmd process)))
-                    (detached-debug-message "start-file-process" "attach process with args: %s" args)
+                    (detached-debug-message 'debug "start-file-process" "attach process with args: %s" args)
                     (setq args `(,name ,buffer ,@dtach-command)))))
           ((eq 'create (detached--get-process-config :process-mode))
             (let* ((command (funcall (detached--get-process-config :command-transformer) program-and-args))
                     (process (detached-create-process command 'remote))
                     (dtach-command (detached--process-create-cmd process)))
               (setq detached-process-id (detached-process-id process))
-              (detached-debug-message "start-file-process" "create process with args: %s" args)
+              (detached-debug-message 'debug "start-file-process" "create process with args: %s" args)
               (setq args `(,name ,buffer ,@dtach-command))))
           ((eq 'tail (detached--get-process-config :process-mode))
             (and detached-process-id
               (let* ((process (detached-get-process detached-process-id))
                       (tail-command (detached--process-tail-cmd process)))
-                (detached-debug-message "start-file-process" "tail process with args: %s" args)
+                (detached-debug-message 'debug "start-file-process" "tail process with args: %s" args)
                 (setq args `(,name ,buffer ,@tail-command)))))
           (t (error "Invalid process mode")))
         (with-current-buffer buffer
@@ -782,12 +782,20 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
       `(:number-of-input ,(1+ (detached-process-number-of-input process)))
       (detached-process-id process))))
 
-(defun detached-debug-message (location format-string &rest args)
-  "Print debug messages conditionally based on `detached-debug`.
-LOCATION specifies the context of the message, shown in square brackets.
-FORMAT-STRING and ARGS are used to format the message."
-  (when detached-debug
-    (apply #'message (concat "[detached][" location "] " format-string) args)))
+(defun detached-debug-message (level context format &rest args)
+  "Log a debug message at LEVEL with CONTEXT, FORMAT, and ARGS.
+  
+LEVEL is a symbol (error, warn, info, debug) that specifies
+the verbosity of the message. CONTEXT is a string identifier for
+the source of the message. FORMAT and ARGS are passed to
+`format` for the actual debug message."
+  (when (detached--should-log level)
+    (let ((timestamp (format-time-string "%Y-%m-%d %H:%M:%S")))
+      (message "[detached] [%s] [%s] [%s] %s"
+        timestamp
+        (symbol-name level)
+        context
+        (apply #'format format args)))))
 
 ;;;; Commands
 
@@ -880,13 +888,13 @@ Optionally if COMPILE is t then mimic compilation mode."
                        (run-with-timer termination-delay nil
                          (lambda ()
                            ;; Attach process to shell
-                           (detached-debug-message "terminate" "running for process: %s" id)
+                           (detached-debug-message 'info "terminate" "running for process: %s" id)
                            (with-current-buffer buffer
                              (cl-letf* ((dtach-command
                                           (detached--process-attach-cmd
                                             id :return-type 'string)))
                                (comint-simple-send (get-buffer-process (current-buffer)) dtach-command)
-                               (detached-debug-message "terminate" "attach to process: %s" id)
+                               (detached-debug-message 'debug "terminate" "attach to process: %s" id)
                                (run-with-timer termination-delay nil
                                  (lambda ()
                                    ;; Send interuption
@@ -895,11 +903,11 @@ Optionally if COMPILE is t then mimic compilation mode."
                                        (if (detached-process-session-p id)
                                          (call-interactively #'comint-send-eof)
                                          (call-interactively #'comint-interrupt-subjob))
-                                       (detached-debug-message "terminate" "send EOF to process: %s" id)
+                                       (detached-debug-message 'debug "terminate" "send EOF to process: %s" id)
                                        (run-with-timer termination-delay nil
                                          (lambda ()
                                            ;; Kill shell buffer
-                                           (detached-debug-message "terminate" "send kill buffer for process: %s" id)
+                                           (detached-debug-message 'debug "terminate" "send kill buffer for process: %s" id)
                                            (detached-monitor-cleanup-socket id)
                                            (with-current-buffer buffer
                                              (let ((kill-buffer-query-functions nil))
@@ -1198,7 +1206,7 @@ Optionally use provided BUFFER."
 (defun detached--terminate-process (process)
   "PROCESS has been terminated."
   (if (detached-db-process-terminated-p (detached-process-id process))
-    (detached-debug-message "terminate" "process already terminated: %s"
+    (detached-debug-message 'error "terminate" "process already terminated: %s"
       (detached-process-id process))
 
     ;; Update the process
@@ -1324,7 +1332,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 (defun detached--set-process-output (process)
   "Set the output of PROCESS."
   (let ((id (detached-process-id process)))
-    (detached-debug-message "set" "output for process %s" id)
+    (detached-debug-message 'info "set" "output for process %s" id)
     (detached--async-get-file-content
       (detached-process-log process)
       (lambda (content)
@@ -1333,7 +1341,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
         (detached--async-delete-file
           (detached-process-log process)
           (lambda ()
-            (detached-debug-message "set" "deleting log was successful for process %s" id)))))))
+            (detached-debug-message 'debug "set" "deleting log was successful for process %s" id)))))))
 
 (defun detached--set-process-end-time (process)
   "Set the PROCESS end-time."
@@ -1341,7 +1349,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
     (detached--async-file-modification-time
       (detached-process-log process)
       (lambda (end-time)
-        (detached-debug-message "set" "end-time for process %s" id)  
+        (detached-debug-message 'info "set" "end-time for process %s" id)  
         (detached-db-update-process `(:end-time ,end-time) id)))))
 
 (defun detached--set-process-exit-code (process)
@@ -1349,7 +1357,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 
 The default value is 0 if no exit code is found in the log."
   (let ((id (detached-process-id process)))
-    (detached-debug-message "set" "exit code for process %s" id)
+    (detached-debug-message 'info "set" "exit code for process %s" id)
     (if (string= "text" (detached-process-log-type process))
       (detached-db-update-process `(:exit-code 0) id)
       (detached--async-get-file-content
@@ -1419,7 +1427,7 @@ The default value is 0 if no exit code is found in the log."
     (detached--async-path-exists-p (detached-process-hist process)
       (lambda (exists)
         (when exists
-          (detached-debug-message "write-history" "file exists for process %s" id)
+          (detached-debug-message 'info "write-history" "file exists for process %s" id)
           (when-let* ((count (detached-process-number-of-input process))
                        (has-input (> count 0))
                        (separator comint-input-ring-separator))
@@ -1427,12 +1435,12 @@ The default value is 0 if no exit code is found in the log."
               (lambda (content)
                 (when-let* ((full-history (split-string content separator t))
                              (partial-history (seq-reverse (seq-take (seq-reverse full-history) count))))
-                  (detached-debug-message "write-history" "partial history extracted for process %s" id)
+                  (detached-debug-message 'debug "write-history" "partial history extracted for process %s" id)
                   (detached--async-append-to-file
                     (format "%s\n" (string-join partial-history separator))
                     (detached-process-history process)
                     (lambda (success)
-                      (detached-debug-message "write-history" "partial history appended with success: %s" success)
+                      (detached-debug-message 'debug "write-history" "partial history appended with success: %s" success)
                       (delete-file (detached-process-hist process)))))))))))))
 
 (defun detached--comint-save-history ()
@@ -1457,7 +1465,7 @@ The default value is 0 if no exit code is found in the log."
           partial-history
           partial-history-file
           (lambda (success)
-            (detached-debug-message "save-history"
+            (detached-debug-message 'info "save-history"
               "partial history appended for was succesful %s for process %s" success process-id)))))))
 
 (defun detached--comint-set-history ()
@@ -1529,7 +1537,7 @@ For remote paths (e.g., /ssh:host:/path), the remote connection info
  is extracted.
 For local paths, `default-directory' is used as-is.
 CALLBACK is called with t if the path exists, nil otherwise."
-  (detached-debug-message "async" "check if path exists for for: %s" path)
+  (detached-debug-message 'debug "async" "check if path exists for for: %s" path)
   (let* ((parsed-path (file-remote-p path 'localname 'never))
           (default-directory (if parsed-path
                                (file-remote-p path nil 'never)  ; Extract /ssh:host: part
@@ -1699,6 +1707,15 @@ Works with local and TRAMP paths."
     (apply fn args)))
 
 ;;;;; Other
+
+(defun detached--should-log (level)
+  "Return non-nil if LEVEL is equal or more verbose than `detached-debug-level'."
+  (let ((levels '((error . 1)
+                   (warn . 2)
+                   (info . 3)
+                   (debug . 4))))
+    (<= (or (cdr (assq level levels)) 0)
+      (or (cdr (assq detached-debug-level levels)) 0))))
 
 (defun detached--get-buffer-name (process-or-id mode)
   "Get the buffer-name for PROCESS-OR-ID when in MODE."

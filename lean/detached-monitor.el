@@ -58,7 +58,7 @@
     (setq detached-monitor--update-timer
       (run-with-idle-timer detached-monitor-update-interval t
         #'detached-monitor-update))
-    (message "Detached monitor update (interval: %s seconds)"
+    (detached-debug-message 'info "monitor-setup" "monitor update (interval: %s seconds)"
       detached-monitor-update-interval)))
 
 (defun detached-monitor-update ()
@@ -70,30 +70,30 @@
 
       ;; Stop monitoring unnecessary directories
       (when unnecessary-monitors
-        (detached-debug-message "monitor-update" "unnecessary monitored directories to stop: %s" unnecessary-monitors)
+        (detached-debug-message 'info "monitor-update" "unnecessary monitored directories to stop: %s" unnecessary-monitors)
         (seq-do (lambda (directory)
-                  (detached-debug-message "monitor-update" "stopping monitoring of unnecessary directory: %s" directory)
+                  (detached-debug-message 'debug "monitor-update" "stopping monitoring of unnecessary directory: %s" directory)
                   (detached-monitor-stop directory))
           unnecessary-monitors))
 
       ;; Start monitoring unmonitored directories
       (when unmonitored-directories
-        (detached-debug-message "monitor-update" "unmonitored directories to start: %s" unmonitored-directories)
+        (detached-debug-message 'info "monitor-update" "unmonitored directories to start: %s" unmonitored-directories)
         (seq-do (lambda (directory)
                   (if (string= "localhost" (detached-monitor--get-directory-host directory))
                     (detached-monitor-start directory)
                     (if-let ((is-connected (file-remote-p directory nil 't)))
                       (detached-monitor-start directory)
-                      (detached-debug-message "monitor-update" "no connection to directory %s" directory))))
+                      (detached-debug-message 'debug "monitor-update" "no connection to directory %s" directory))))
           unmonitored-directories))
       (unless (or unmonitored-directories unnecessary-monitors)
-        (detached-debug-message "monitor-update" "nothing to do")))))
+        (detached-debug-message 'info "monitor-update" "nothing to do")))))
 
 (defun detached-monitor-start (directory)
   "Start to monitor the DIRECTORY."
   (if (detached-monitor--directory-watched-p directory)
-    (detached-debug-message "monitor" "directory already monitored: %s" directory)
-    (detached-debug-message "monitor" "start monitor in directory: %s" directory)
+    (detached-debug-message 'info "monitor" "directory already monitored: %s" directory)
+    (detached-debug-message 'info "monitor" "start monitor in directory: %s" directory)
     (detached-monitor--add-directory-watch directory)
     (detached-monitor--sync-directory directory)
     (thread-last (detached-db-get-running-processes-in-directory directory)
@@ -125,7 +125,7 @@ possible to attach to them or not."
                                          "detached"))
                         (comint-exec-hook
                           `(,(lambda ()
-                               (detached-debug-message "monitor-cleanup" "dispatching buffer kill for process: %s" detached-process-id)
+                               (detached-debug-message 'info "monitor-cleanup" "dispatching buffer kill for process: %s" detached-process-id)
                                (run-with-timer termination-delay nil
                                  (lambda ()
                                    ;; Kill buffer
@@ -138,7 +138,7 @@ possible to attach to them or not."
                   (when (string-match-p "^exited abnormally.*" event)
                     ;; Delete socket
                     (let ((socket (detached-process-socket detached-process-id :relative-path nil)))
-                      (detached-debug-message "monitor-cleanup" "deleting dangling socket: %s" socket)
+                      (detached-debug-message 'debug "monitor-cleanup" "deleting dangling socket: %s" socket)
                       (delete-file socket)))))))))
 
 (defun detached-monitor-dispatch-process-validator (process)
@@ -152,18 +152,18 @@ process is missing its deleted from the database."
     nil
     (lambda ()
       (let ((process-id (detached-process-id process)))
-        (detached-debug-message "validator" "running for process: %s" process-id)
+        (detached-debug-message 'info "validator" "running for process: %s" process-id)
         (if (not (detached-db-process-initialized-p process-id))
-          (detached-debug-message "validator" "process already changed from initialized: %s" process-id)
+          (detached-debug-message 'debug "validator" "process already changed from initialized: %s" process-id)
           (detached--async-path-exists-p (detached-process-log process)
             (lambda (log-exists)
               (if-let* ((log-missing-p (not log-exists)))
                 (progn
-                  (detached-debug-message "validator" "deleting process: %s" process-id)
+                  (detached-debug-message 'debug "validator" "deleting process: %s" process-id)
                   (detached-db-delete-process process-id))
                 (detached--async-path-exists-p (detached-process-socket process)
                   (lambda (socket-exists)
-                    (detached-debug-message "validator" "checking if socket exist for process: %s" process-id)
+                    (detached-debug-message 'debug "validator" "checking if socket exist for process: %s" process-id)
                     (let ((has-socket socket-exists)
                            (is-initialized (detached-db-process-initialized-p process-id)))
                       (if (and has-socket is-initialized)
@@ -174,9 +174,9 @@ process is missing its deleted from the database."
                           ;; doesn't sometimes, needs more
                           ;; investigation. This mitigates the issue
                           ;; somewhat.
-                          (detached-debug-message "validator" "updated the status to running for process: %s" process-id)
+                          (detached-debug-message 'debug "validator" "updated the status to running for process: %s" process-id)
                           (detached-db-update-process `(:status "running") process-id))
-                        (detached-debug-message "validator" "didn't update the status for process: %s" process-id)))))))))))))
+                        (detached-debug-message 'debug "validator" "didn't update the status for process: %s" process-id)))))))))))))
 
 ;;;; Support functions
 
@@ -196,7 +196,7 @@ process is missing its deleted from the database."
 
 (defun detached-monitor--remove-directory-watch (directory)
   "Remove the watch for DIRECTORY."
-  (detached-debug-message "monitor-delete" "remove watch of directory: %s" directory)
+  (detached-debug-message 'info "monitor-delete" "remove watch of directory: %s" directory)
   (setq detached-monitor--directories
     (assoc-delete-all directory
       detached-monitor--directories #'string=)))
@@ -206,10 +206,10 @@ process is missing its deleted from the database."
   (if-let ((watch (detached-monitor--get-directory-watch directory)))
     (if (file-notify-valid-p watch)
       (progn
-        (detached-debug-message "monitor-stop" "stop monitor directory: %s" directory)
+        (detached-debug-message 'info "monitor-stop" "stop monitor directory: %s" directory)
         (file-notify-rm-watch watch))
-      (detached-debug-message "monitor-stop" "monitor invalid in directory: %s" directory))
-    (detached-debug-message "monitor-stop" "no monitor to stop in directory: %s" directory)))
+      (detached-debug-message 'error "monitor-stop" "monitor invalid in directory: %s" directory))
+    (detached-debug-message 'error "monitor-stop" "no monitor to stop in directory: %s" directory)))
 
 (defun detached-monitor--directory-watched-p (directory)
   "Return t if DIRECTORY is watched by the monitor."
@@ -224,46 +224,49 @@ process is missing its deleted from the database."
     (pcase action
       ;; The watch is `stopped' which happens when the TRAMP connection dies
       ('stopped
-        (detached-debug-message "monitor-handler" "stopped event occured: %s" event)
+        (detached-debug-message 'info "monitor-handler" "stopped event occured: %s" event)
         (detached-monitor--remove-directory-watch (file-name-as-directory file)))
 
       ;; Process is terminated or deleted
       ('deleted
-        (detached-debug-message "monitor-handler" "deletion event occured: %s" event)
+        (detached-debug-message 'info "monitor-handler" "deletion event occured: %s" event)
         (pcase extension
           ;; Socket deleted - process is terminated
           ("socket"
-            (detached-debug-message "monitor-handler" "socket deleted for process: %s" process-id)
+            (detached-debug-message 'debug "monitor-handler" "socket deleted for process: %s" process-id)
             (if-let ((process (detached-get-process process-id)))
               (progn
-                (detached-debug-message "monitor-handler" "terminated process: %s" process-id)
+                (detached-debug-message 'debug "monitor-handler" "terminated process: %s" process-id)
                 (detached--terminate-process process))
-              (detached-debug-message "monitor-handler" "process %s existence in the database: %s"
+              (detached-debug-message 'error "monitor-handler" "process %s existence in the database: %s"
                 process-id (detached-db-process-exist-p process-id))))
 
           ;; Detached file deleted - (that is us don't act on it)
           ("detached"
-            (detached-debug-message "monitor-handler" "log deleted for process: %s" process-id))
+            (detached-debug-message 'debug "monitor-handler" "log deleted for process: %s" process-id))
 
           ;; Unknown deletion - sync directory
           (_
-            (detached-debug-message "monitor-handler" "unknown file deleted: %s (extension: %s)" file extension)
+            (detached-debug-message 'info "monitor-handler" "unknown file deleted: %s (extension: %s)" file extension)
             (detached-monitor--sync-existing-directory process-directory))))
 
       ('created
         (pcase extension
           ;; Process is started
           ("detached"
-            (detached-debug-message "monitor-handler" "log created for process: %s" process-id)
-            (detached-db-update-process `(:status "running") process-id))
+            (detached-debug-message 'info "monitor-handler" "log created for process: %s" process-id)
+            (unless (detached-process-running-p process-id)
+              (detached-db-update-process `(:status "running") process-id)))
           ("socket"
-            (detached-debug-message "monitor-handler" "socket created for process: %s" process-id))
+            (detached-debug-message 'info "monitor-handler" "socket created for process: %s" process-id)
+            (unless (detached-process-running-p process-id)
+              (detached-db-update-process `(:status "running") process-id)))
           (_
-            (detached-debug-message "monitor-handler" "unknown file created: %s (extension %s)" file extension)))))))
+            (detached-debug-message 'debug "monitor-handler" "unknown file created: %s (extension %s)" file extension)))))))
 
 (defun detached-monitor--sync-directory (directory)
   "Sync all processes in DIRECTORY with the database."
-  (detached-debug-message "sync" "directory: %s" directory)
+  (detached-debug-message 'info "sync" "directory: %s" directory)
   (detached--async-path-exists-p directory
     (lambda (exists)
       (if exists
@@ -272,7 +275,7 @@ process is missing its deleted from the database."
 
 (defun detached-monitor--sync-existing-directory (directory)
   "Sync processes in existing DIRECTORY."
-  (detached-debug-message
+  (detached-debug-message 'debug
     "monitor-sync" " sync all running processes in directory: %s" directory)
   (detached--async-list-files directory
     (lambda (files)
@@ -282,7 +285,7 @@ process is missing its deleted from the database."
 
 (defun detached-monitor--sync-missing-directory (directory)
   "Sync missing DIRECTORY by deleting all its processes."
-  (detached-debug-message
+  (detached-debug-message 'error
     "monitor-sync" "deleting all running processes in missing directory: %s" directory)
   (thread-last (detached-db-get-running-processes-in-directory directory)
     (seq-map #'detached-process-id)
@@ -302,7 +305,7 @@ process is missing its deleted from the database."
     (pcase status
       ('deleted
         (let ((id (detached-process-id process)))
-          (detached-debug-message "monitor-sync" "no files for process, delete it: %s" id)
+          (detached-debug-message 'error "monitor-sync" "no files for process, delete it: %s" id)
           (detached-db-delete-process id)))
       ('running
         (detached-monitor--update-to-running process))
@@ -313,7 +316,7 @@ process is missing its deleted from the database."
   "Update PROCESS status to running if not already."
   (unless (string= "running" (detached-process-status process))
     (let ((id (detached-process-id process)))
-      (detached-debug-message "monitor-update" "update process to running: %s" id)
+      (detached-debug-message 'info "monitor-update" "update process to running: %s" id)
       (detached-db-update-process `(:status "running") id))))
 
 (defun detached-monitor--connect-to-host (host)
