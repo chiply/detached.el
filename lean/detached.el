@@ -419,10 +419,10 @@ Accepts the following ARGS:
         ;; Monitor directory where .socket and .log resides
         (unless (file-exists-p process-directory)
           (make-directory process-directory t))
-        (detached-monitor-directory (expand-file-name process-directory))
+        (detached-monitor-start (expand-file-name process-directory))
 
         ;; Validate the process
-        (detached--create-process-validator process)
+        (detached-monitor-create-process-validator process)
 
         process))))
 
@@ -901,7 +901,7 @@ Optionally if COMPILE is t then mimic compilation mode."
                                          (lambda ()
                                            ;; Kill shell buffer
                                            (detached-debug-message "terminate" "send kill buffer for process: %s" id)
-                                           (detached-maybe-cleanup-socket id)
+                                           (detached-monitor-maybe-cleanup-socket id)
                                            (with-current-buffer buffer
                                              (let ((kill-buffer-query-functions nil))
                                                (kill-buffer)))))))))))))))))
