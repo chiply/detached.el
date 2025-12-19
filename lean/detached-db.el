@@ -25,6 +25,8 @@
 
 ;;;; Requirements
 
+(require 'sqlite)
+
 ;;;; Variables
 
 (defvar detached-db-schema
