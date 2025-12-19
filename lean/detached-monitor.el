@@ -64,18 +64,16 @@
   (let ((all-directories (detached-get-process-directories))
          (monitored-directories (seq-map #'car detached--monitored-directories)))
     (if (<= (length all-directories) (length monitored-directories))
-      (when detached-debug (message "`detached' [monitor] all process directories monitored"))
+      (detached-debug-message "monitor-update" "all process directories monitored")
       (let ((unmonitored-directories (seq-difference all-directories monitored-directories)))
-        (when detached-debug
-          (message "`detached' [monitor] try to monitor unmonitored directories: %s" unmonitored-directories)
-          (seq-do (lambda (directory)
-                    (if (string= "localhost" (detached--get-directory-host directory))
+        (detached-debug-message "monitor-update" "try to monitor unmonitored directories: %s" unmonitored-directories)
+        (seq-do (lambda (directory)
+                  (if (string= "localhost" (detached--get-directory-host directory))
+                    (detached-monitor-directory directory)
+                    (if-let ((is-connected (file-remote-p directory nil 't)))
                       (detached-monitor-directory directory)
-                      (if-let ((is-connected (file-remote-p directory nil 't)))
-                        (detached-monitor-directory directory)
-                        (when detached-debug
-                          (message "`detached' [monitor] no connection to directory: %s" directory)))))
-            unmonitored-directories))))))
+                      (detached-debug-message "monitor-update" "no connection to directory %s" directory))))
+          unmonitored-directories)))))
 
 (defun detached-monitor-directory (directory)
   "Monitor the DIRECTORY where a detached processes socket is stored."
@@ -83,10 +81,8 @@
                         detached--monitored-directories
                         nil nil #'string=)))
     (if is-monitored
-      (when detached-debug
-        (message "`detached' [monitor] directory already monitored: %s" directory))
-      (when detached-debug
-        (message "`detached' [monitor ]start monitor in directory: %s" directory))
+      (detached-debug-message "monitor" "directory already monitored: %s" directory)
+      (detached-debug-message "monitor" "start monitor in directory: %s" directory)
       (push
         `(,directory . ,(file-notify-add-watch directory
                           '(change)
@@ -99,7 +95,7 @@
 
 (defun detached--monitor-handler (event)
   "Act on EVENT in a detached process directory."
-  (when detached-debug (message "`detached' [monitor] entered with event: %s" event))
+  (detached-debug-message "monitor-handler" "entered with event: %s" event)
   (pcase-let* ((`(,_descriptor ,action ,file) event)
                 (extension (file-name-extension file))
                 (process-directory (file-name-directory file))
@@ -107,55 +103,46 @@
     (pcase action
       ;; The watch is `stopped' which happens when the TRAMP connection dies
       ('stopped
-        (when detached-debug
-          (message "`detached' [monitor] stopped event occured: %s" event))
+        (detached-debug-message "monitor-handler" "stopped event occured: %s" event)
         (detached--tramp-connection-closed file))
 
       ;; Process is terminated or deleted
       ('deleted
-        (when detached-debug
-          (message "`detached' [monitor] deletion event occured: %s" event))
+        (detached-debug-message "monitor-handler" "deletion event occured: %s" event)
         (pcase extension
           ;; Socket deleted - process is terminated
           ("socket"
-            (when detached-debug
-              (message "`detached' [monitor] socket deleted for process: %s" process-id))
+            (detached-debug-message "monitor-handler" "socket deleted for process: %s" process-id)
             (if-let ((process (detached-get-process process-id)))
               (progn
-                (when detached-debug
-                  (message "`detached' [monitor] process terminated: %s" process-id))
+                (detached-debug-message "monitor-handler" "terminated process: %s" process-id)
                 (detached--terminate-process process))
-              (when detached-debug
-                (message "`detached' [monitor] process existence in database: %s"
-                  (detached-db-process-exist-p process-id)))))
+              (detached-debug-message "monitor-handler" "process %s existence in the database: %s"
+                process-id (detached-db-process-exist-p process-id))))
 
           ;; Detached file deleted - (that is us don't act on it)
           ("detached"
-            (when detached-debug (message "`detached' [monitor] process log deleted: %s" process-id)))
+            (detached-debug-message "monitor-handler" "log deleted for process: %s" process-id))
 
           ;; Unknown deletion - sync directory
           (_
-            (when detached-debug
-              (message "`detached' [monitor] unknown file deleted: %s (extension: %s)" file extension))
+            (detached-debug-message "monitor-handler" "unknown file deleted: %s (extension: %s)" file extension)
             (detached--sync-existing-directory process-directory))))
 
       ('created
         (pcase extension
           ;; Process is started
           ("detached"
-            (when detached-debug
-              (message "`detached' [monitor] process running: %s" process-id))
+            (detached-debug-message "monitor-handler" "log created for process: %s" process-id)
             (detached-db-update-process `(:status "running") process-id))
           ("socket"
-            (when detached-debug
-              (message "`detached' [monitor] process socket created: %s" process-id)))
+            (detached-debug-message "monitor-handler" "socket created for process: %s" process-id))
           (_
-            (when detached-debug
-              (message "`detached' [monitor] unknown file created: %s (extension %s)" file extension))))))))
+            (detached-debug-message "monitor-handler" "unknown file created: %s (extension %s)" file extension)))))))
 
 (defun detached--sync-directory (directory)
   "Sync all processes in DIRECTORY with the database."
-  (message "`detached' [sync] directory: %s" directory)
+  (detached-debug-message "sync" "directory: %s" directory)
   (detached--async-path-exists-p directory
     (lambda (exists)
       (if exists
@@ -164,8 +151,7 @@
 
 (defun detached--sync-existing-directory (directory)
   "Sync processes in existing DIRECTORY."
-  (when detached-debug
-    (message "`detached' [sync] all processes in directory: %s" directory))
+  (detached-debug-message "monitor-sync" "all processes in directory: %s" directory)
   (detached--async-list-files directory
     (lambda (files)
       (seq-do (lambda (process)
@@ -174,7 +160,7 @@
 
 (defun detached--sync-missing-directory (directory)
   "Sync missing DIRECTORY by deleting all its processes."
-  (when detached-debug (message "`detached' [sync] missing directory: %s" directory))
+  (detached-debug-message "monitor-sync" "missing directory: %s" directory)
   (seq-do (lambda (process)
             (detached-db-delete-process (detached-process-id process)))
     (detached--get-processes-in-process-directory directory)))
@@ -187,9 +173,9 @@
 
 (defun detached--determine-process-status (process files)
   "Determine the status of PROCESS based on FILES in directory."
-  (cond ((member (format "%s.socket" (detached-process-id process)) files)
+  (cond ((member (format "detached_process_%s.socket" (detached-process-id process)) files)
           'running)
-    ((member (format "%s.detached" (detached-process-id process)) files)
+    ((member (format "detached_process_%s.detached" (detached-process-id process)) files)
       'terminated)
     (t 'deleted)))
 
@@ -198,9 +184,9 @@
   (let ((status (detached--determine-process-status process files)))
     (pcase status
       ('deleted
-        (when detached-debug
-          (message "`detached' [sync] no files for process: %s" (detached-process-id process)))
-        (detached-db-delete-process (detached-process-id process)))
+        (let ((id (detached-process-id process)))
+          (detached-debug-message "monitor-sync" "no files for process: %s" id)
+          (detached-db-delete-process id)))
       ('running
         (detached--update-to-running process))
       ('terminated
@@ -209,9 +195,9 @@
 (defun detached--update-to-running (process)
   "Update PROCESS status to running if not already."
   (unless (string= "running" (detached-process-status process))
-    (when detached-debug (message "`detached' [update] to running: %s" (detached-process-id process)))
-    (detached-db-update-process `(:status "running")
-      (detached-process-id process))))
+    (let ((id (detached-process-id process)))
+      (detached-debug-message "monitor-update" "update process to running: %s" id)
+      (detached-db-update-process `(:status "running") id))))
 
 (defun detached--connect-to-host (host)
   "Try to connect to HOST and return status."
@@ -238,7 +224,7 @@
 
 (defun detached--monitor-host (host)
   "Monitor all known process directories on HOST."
-  (when detached-debug (message "`detached' [monitor] host: %s" host))
+  (detached-debug-message "monitor-host" "host: %s" host)
   (seq-do
     (lambda (process-directory)
       (detached--async-path-exists-p process-directory
@@ -264,8 +250,7 @@
                                          "detached"))
                         (comint-exec-hook
                           `(,(lambda ()
-                               (when detached-debug
-                                 (message "`detached' [cleanup] dispatching buffer kill for process: %s" detached-process-id))
+                               (detached-debug-message "monitor-cleanup" "dispatching buffer kill for process: %s" detached-process-id)
                                (run-with-timer termination-delay nil
                                  (lambda ()
                                    ;; Kill buffer
@@ -278,7 +263,7 @@
                   (when (string-match-p "^exited abnormally.*" event)
                     ;; Delete socket
                     (let ((socket (detached-process-socket detached-process-id :relative-path nil)))
-                      (message "Deleting danging socket: %s" socket)
+                      (detached-debug-message "monitor-cleanup" "deleting dangling socket: %s" socket)
                       (delete-file socket)))))))))
 
 (defun detached--cleanup-sockets ()
@@ -325,21 +310,18 @@ process is missing its deleted from the database."
     nil
     (lambda ()
       (let ((process-id (detached-process-id process)))
-        (when detached-debug
-          (message "`detached' [validator] running for process: %s" process-id))
+        (detached-debug-message "validator" "running for process: %s" process-id)
         (if (detached-db-process-terminated-p process-id)
-          (when detached-debug (message "`detached' [validator] process already terminated"))      
+          (detached-debug-message "validator" "process already terminated: %s" process-id)      
           (detached--async-path-exists-p (detached-process-log process)
             (lambda (log-exists)
               (if-let* ((log-missing-p (not log-exists)))
                 (progn
-                  (when detached-debug
-                    (message "`detached' [validator] deleting process: %s" process-id))
+                  (detached-debug-message "validator" "deleting process: %s" process-id)
                   (detached-db-delete-process process-id))
                 (detached--async-path-exists-p (detached-process-socket process)
                   (lambda (socket-exists)
-                    (when detached-debug
-                      (message "`detached' [validator] checking if socket exist for process: %s" process-id))
+                    (detached-debug-message "validator" "checking if socket exist for process: %s" process-id)
                     (let ((has-socket socket-exists)
                            (is-initialized (detached-db-process-initialized-p process-id)))
                       (if (and has-socket is-initialized)
@@ -350,12 +332,9 @@ process is missing its deleted from the database."
                           ;; doesn't sometimes, needs more
                           ;; investigation. This mitigates the issue
                           ;; somewhat.
-                          (when detached-debug
-                            (message "`detached' [validator] updated the status of the process"))
+                          (detached-debug-message "validator" "updated the status to running for process: %s" process-id)
                           (detached-db-update-process `(:status "running") process-id))
-                        (when detached-debug
-                          (message "`detached' [validator] didn't update the status of the process: %s"
-                            process-id))))))))))))))
+                        (detached-debug-message "validator" "didn't update the status for process: %s" process-id)))))))))))))
 
 (defun detached--get-directory-host (directory)
   "Return the host of the DIRECTORY."
