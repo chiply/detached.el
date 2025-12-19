@@ -1,12 +1,12 @@
-;;; detached.el --- A package to launch, and manage, detached processes -*- lexical-binding: t -*-
+;;; detached.el --- A package which implements support for detached processes -*- lexical-binding: t; -*-
 
-;; Copyright (C) 2020-2022  Free Software Foundation, Inc.
+;; Copyright (C) 2020-2025  Free Software Foundation, Inc.
 
 ;; Author: Niklas Eklund <niklas.eklund@posteo.net>
 ;; Maintainer: detached.el Development <~niklaseklund/detached.el@lists.sr.ht>
 ;; URL: https://sr.ht/~niklaseklund/detached.el/
-;; Version: 0.10.1
-;; Package-Requires: ((emacs "27.1"))
+;; Version: 1.0.0
+;; Package-Requires: ((emacs "29.1"))
 ;; Keywords: convenience processes
 
 ;; This file is part of GNU Emacs.
@@ -26,184 +26,93 @@
 
 ;;; Commentary:
 
-;; The detached package allows users to run shell commands detached from
-;; Emacs.  These commands are launched in sessions, using the program
-;; dtach[1].  These sessions can be easily created through the command
-;; `detached-shell-command', or any of the commands provided by the
-;; `detached-shell', `detached-eshell' and `detached-compile' extensions.
-
-;; When a session is created, detached makes sure that Emacs is attached
-;; to it the same time, which makes it a seamless experience for the
-;; users.  The `detached' package internally creates a `detached-session'
-;; for all commands.
-
-;; [1] https://github.com/crigler/dtach
+;; The detached package allows users to run processes detached from
+;; Emacs.
 
 ;;; Code:
 
 ;;;; Requirements
 
+(require 'detached-db)
+(require 'detached-monitor)
+(require 'detached-ui)
 (require 'ansi-color)
-(require 'autorevert)
-(require 'comint)
-(require 'notifications)
 (require 'filenotify)
-(eval-when-compile (require 'rx))
-(require 'simple)
+(require 'notifications)
+(require 'project)
 (require 'subr-x)
-(require 'tramp)
+(require 'sqlite)
+
+;;;; Forward declarations
+
+(declare-function comint-carriage-motion "comint")
+(declare-function comint-clear-buffer "comint")
+(declare-function comint-interrupt-subjob "comint")
+(declare-function comint-send-eof "comint")
+(declare-function comint-send-input "comint")
+(declare-function comint-simple-send "comint")
+(declare-function comint-write-input-ring "comint")
+
+(declare-function compilation-read-command "compile")
+
+(declare-function eshell-send-input "esh-mode")
+(declare-function eshell-kill-input "esh-mode")
+(declare-function eshell-add-to-history "em-hist")
+
+(declare-function ring-ref "ring")
+(declare-function ring-length "ring")
+
+(declare-function tramp-file-name-host "tramp")
+(declare-function tramp-file-name-method "tramp")
+(declare-function tramp-file-name-user "tramp")
+
+(defvar comint-exec-hook)
+(defvar comint-input-ring)
+(defvar comint-input-ring-file-name)
+(defvar comint-input-ring-separator)
+(defvar comint-input-sender)
+(defvar comint-prompt-regexp)
+(defvar comint-process-echoes)
+
+(defvar eshell-last-output-end)
+(defvar eshell-process-list)
+
+(defvar shell-history-file-name)
+
+(defvar tramp-histfile-override)
 
 ;;;; Variables
 
-;;;;; Customizable
-
-(defcustom detached-session-directory
-  (locate-user-emacs-file "detached/sessions")
-  "The directory to store sessions."
-  :type 'string
-  :group 'detached)
-
-(defcustom detached-db-directory
-  (locate-user-emacs-file "detached")
-  "The directory to store the `detached' database."
-  :type 'string
-  :group 'detached)
+;;;;; Custom
 
 (defcustom detached-dtach-program "dtach"
-  "The name of the dtach program."
+  "The program to use for detaching processes."
+  :type 'string
+  :group 'detached)
+
+(defcustom detached-process-shell "bash"
+  "The shell to use for detached processes."
   :type 'string
   :group 'detached)
 
 (defcustom detached-tail-program "tail"
-  "The name of the tail program."
+  "The program to use for tailing detached processes."
   :type 'string
   :group 'detached)
 
-(defcustom detached-grep-program "grep"
-  "The name of the grep program."
+(defcustom detached-cat-program "cat"
+  "The program to use for print output of detached processes."
   :type 'string
   :group 'detached)
 
-(defcustom detached-tee-program "tee"
-  "The name of the tee program."
-  :type 'string
+(defcustom detached-process-directory (expand-file-name "detached" temporary-file-directory)
+  "The directory where detached processes are stored."
+  :type 'directory
   :group 'detached)
 
-(defcustom detached-script-program "script"
-  "The name of the script program."
-  :type 'string
-  :group 'detached)
-
-(defcustom detached-shell-program shell-file-name
-  "Path to the shell to run the dtach command in."
-  :type 'string
-  :group 'detached)
-
-(defcustom detached-session-context-lines 50
-  "Number of context lines to display for a session."
-  :type 'string
-  :group 'detached)
-
-(defcustom detached-show-session-context t
-  "If session context should be shown when attaching."
-  :type 'boolean
-  :group 'detached)
-
-(defcustom detached-terminal-data-command nil
-  "The command for the tool script, which is used to record terminal data.
-The variable needs to be set in order for terminal data to be
-recorded, instead of plain-text data.
-
-Acceptable values are
-- `gnu/linux'
-- `darwin'
-- a custom string
-"
-  :type 'string
-  :group 'detached)
-
-(defcustom detached-plain-text-commands nil
-  "A list of regexps for commands to run in plain-text mode."
-  :type 'list
-  :group 'detached)
-
-(defcustom detached-annotation-format
-  '((:width 3 :padding 2 :function detached--status-str :face detached-failure-face)
-    (:width 3 :padding 4 :function detached--state-str :face detached-state-face)
-    (:width 10 :padding 4 :function detached--host-str :face detached-host-face)
-    (:width 40 :padding 4 :function detached--working-dir-str :face detached-working-dir-face)
-    (:width 40 :padding 4 :function detached--metadata-str :face detached-metadata-face)
-    (:width 10 :padding 4 :function detached--duration-str :face detached-duration-face)
-    (:width 8 :padding 4 :function detached--size-str :face detached-size-face)
-    (:width 12 :padding 4 :function detached--creation-str :face detached-creation-face))
-  "The format of the annotations."
-  :type '(repeat symbol)
-  :group 'detached)
-
-(defcustom detached-command-format
-  '(:width 90 :padding 4 :function detached-command-str)
-  "The format for displaying the command."
-  :type 'integer
-  :group 'detached)
-
-(defcustom detached-shell-command-session-action
-  '(:attach detached-shell-command-attach-session
-            :view detached-view-dwim
-            :run detached-start-shell-command-session)
-  "Actions for a session created with `detached-shell-command'."
-  :type 'plist
-  :group 'detached)
-
-(defcustom detached-session-command
-  nil
-  "Command to run in session."
-  :group 'detached
-  :type 'string)
-
-(defcustom detached-session-environment
-  nil
-  "A property list with variables for session."
-  :group 'detached
-  :type 'plist)
-
-(defcustom detached-shell-command-initial-input t
-  "Variable to control initial command input for `detached-shell-command'.
-If set to a non nil value the latest entry to
-`detached-shell-command-history' will be used as the initial input in
-`detached-shell-command' when it is used as a command."
-  :type 'bool
-  :group 'detached)
-
-(defcustom detached-degraded-commands nil
-  "A list of commands which `detached' should consider degraded."
-  :type '(repeat (regexp :format "%v"))
-  :group 'detached)
-
-(defcustom detached-notification-function #'detached-state-transition-notifications-message
-  "Variable to set which function to use to issue a notification."
-  :type 'function
-  :group 'detached)
-
-(defcustom detached-detach-key "C-c C-d"
-  "Variable to set the keybinding for detaching."
-  :type 'string
-  :group 'detached)
-
-(defcustom detached-filter-ansi-sequences t
-  "Variable to instruct `detached' to use `ansi-filter'."
-  :type 'bool
-  :group 'detached)
-
-(defcustom detached-log-mode-hook '()
-  "Hook for customizing `detached-log' mode."
-  :type 'hook
-  :group 'detached)
-
-(defcustom detached-shell-mode-filter-functions
-  '(detached--env-message-filter
-    detached--dtach-eof-message-filter)
-  "A list of filter functions that are run in `detached-shell-mode'."
-  :type 'list
+(defcustom detached-db-file (expand-file-name "detached.db" user-emacs-directory)
+  "The file where the detached database is stored."
+  :type 'file
   :group 'detached)
 
 (defcustom detached-dtach-socket-creation-delay 1.0
@@ -211,1998 +120,1733 @@ If set to a non nil value the latest entry to
   :type 'float
   :group 'detached)
 
-(defcustom detached-open-session-display-buffer-action
+(defcustom detached-notification-function #'detached-process-terminated-notification
+  "Variable to set which function to use to issue a notification."
+  :type 'function
+  :group 'detached)
+
+(defcustom detached-display-buffer-action
   '(display-buffer-pop-up-window)
   "The action used to display a detached session."
   :group 'detached
   :type 'sexp)
 
-(defcustom detached-session-info-buffer-action
-  '(display-buffer-in-side-window
-    (side . bottom)
-    (dedicated . t))
-  "The action used to display a information about a detached session."
-  :group 'detached
-  :type 'sexp)
+(defcustom detached-shell-enabled nil
+  "If t enabled if nil disabled."
+  :type 'boolean
+  :group 'detached)
 
-(defcustom detached-debug-enabled
-  nil
-  "If t enable debug messages in `detached'."
-  :group 'detached
-  :type 'boolean)
+(defcustom detached-tail-context-limit nil
+  "Number of lines to limit context to when tailing.
+If the value is nil use all of the context."
+  :type 'integer
+  :group 'detached)
+
+(defcustom detached-metadata-annotators nil
+  "An alist of functions to use for annotating metadata."
+  :type '(alist :key-type (string :tag "Key (string)")
+           :value-type (function :tag "Function"))
+  :group 'detached)
+
+(defcustom detached-process-ignored-names
+  '("\\`gio\\'"
+     "\\`detached-core")
+  "List of regular expressions matching process names to ignore.
+
+When the advices runs, process names matching
+any of these patterns will not be detached.  This is useful for internal
+processes that should not be intercepted by detached."
+  :type '(repeat regexp)
+  :group 'detached)
+
+(defcustom detached-debug-level 'error
+  "The current debug verbosity level.
+Possible values are error,  warn,  info, or  debug."
+  :type 'symbol
+  :group 'detached)
+
+(defcustom detached-monitor-update-interval 5
+  "Interval in seconds for the idle timer to monitor update."
+  :type 'number
+  :group 'detached)
+
+(defcustom detached-note-mode 'text-mode
+  "Major mode to use for detached notes."
+  :type 'symbol
+  :group 'detached)
 
 ;;;;; Public
 
-(defvar detached-session-map
-  (let ((map (make-sparse-keymap)))
-    (define-key map "a" #'detached-edit-session-annotation)
-    (define-key map "d" #'detached-detach-session)
-    (define-key map "D" #'detached-describe-duration)
-    (define-key map "e" #'detached-edit-and-run-session)
-    (define-key map "k" #'detached-kill-session)
-    (define-key map "r" #'detached-rerun-session)
-    (define-key map "S" #'detached-describe-session)
-    (define-key map "w" #'detached-copy-session-command)
-    (define-key map "W" #'detached-copy-session-output)
-    map))
+(defvar detached-process-id nil
+  "The value is the id of the detached process.")
 
-(defvar detached-enabled nil)
-
-(defvar detached-session-mode 'attached
-  "Mode of operation for session.
-Valid values are: create, new and attach")
-
-(defvar detached-session-origin nil
-  "Variable to specify the origin of the session.")
-
-(defvar detached-session-action nil
-  "A property list of actions for a session.")
-
-(defvar detached-shell-command-history nil
-  "History of commands run with `detached-shell-command'.")
-
-(defvar detached-local-session nil
-  "If set to t enforces a local session.")
-
-(defvar detached-compile-session-hooks nil
-  "Hooks to run when compiling a session.")
-
-(defvar detached-update-db-hooks nil
-  "Hooks to run when the database is updated.")
-
-(defvar detached-metadata-annotators-alist nil
-  "An alist of annotators for metadata.")
-
-(defvar detached-session-annotation nil
-  "An annotation string.")
-
-(defconst detached-session-version "0.10.1.0"
-  "The version of `detached-session'.
-This version is encoded as [package-version].[revision].")
-
-(defconst detached-minimum-session-version "0.9.2.2"
-  "The version of `detached-session' that the package is compatible with.")
-
-;;;;; Faces
-
-(defgroup detached-faces nil
-  "Faces used by `detached'."
-  :group 'detached
-  :group 'faces)
-
-(defface detached-metadata-face
-  '((t :inherit font-lock-builtin-face))
-  "Face used to highlight metadata in `detached'.")
-
-(defface detached-failure-face
-  '((t :inherit error))
-  "Face used to highlight failure in `detached'.")
-
-(defface detached-state-face
-  '((t :inherit success))
-  "Face used to highlight state in `detached'.")
-
-(defface detached-duration-face
-  '((t :inherit font-lock-builtin-face))
-  "Face used to highlight duration in `detached'.")
-
-(defface detached-size-face
-  '((t :inherit font-lock-function-name-face))
-  "Face used to highlight size in `detached'.")
-
-(defface detached-creation-face
-  '((t :inherit font-lock-comment-face))
-  "Face used to highlight date in `detached'.")
-
-(defface detached-working-dir-face
-  '((t :inherit font-lock-variable-name-face))
-  "Face used to highlight working directory in `detached'.")
-
-(defface detached-host-face
-  '((t :inherit font-lock-constant-face))
-  "Face used to highlight host in `detached'.")
-
-(defface detached-identifier-face
-  '((t :inherit font-lock-comment-face))
-  "Face used to highlight identifier in `detached'.")
-
-(defface detached-mark-face
-  '((t :inherit detached-state-face))
-  "Face used to highlight marked session in `detached-list-mode'.")
-
-(defface detached-annotation-face
-  '((t :inherit font-lock-comment-face))
-  "Face used to highlight the annotation of a session in `eldoc-mode'.")
-
-(defface detached-uninitialized-face
-  '((t :inherit font-lock-comment-face))
-  "Face used to highlight that a session is uninitialized.")
-
+(defvar-local detached-buffer-process nil
+  "If non-nil contains the id of the attached process.")
 
 ;;;;; Private
 
-(defvar detached--sessions-initialized nil
-  "Sessions are initialized.")
+(defvar detached--process-config nil
+  "The configuration for the detached process.")
 
-(defvar detached--sessions nil
-  "A list of sessions.")
-
-(defvar detached--watched-session-directories nil
-  "An alist where values are a (directory . descriptor).")
-
-(defvar detached--hashed-sessions nil
-  "Hashed sessions.")
-
-(defvar detached--unvalidated-session-ids nil
-  "A list of unvalidated session ids.")
-
-(defvar detached--current-emacsen nil
-  "List of current detached Emacsen.")
-
-(defvar detached--db-watch nil
-  "A descriptor to the `detached-db-directory'.")
-
-(defvar-local detached-buffer-session nil
-  "The `detached-session' session in current buffer.")
-
-(defvar detached-current-session nil
-  "The current session.")
-
-(defvar detached--session-candidates nil
-  "An alist of session candidates.")
-
-(defvar detached--annotation-widths nil
-  "An alist of widths to use for annotation.")
-
-(defvar detached--update-database t
-  "Update the database when value is t.")
-
-(defconst detached--shell-command-buffer "*Detached Shell Command*"
-  "Name of the `detached-shell-command' buffer.")
-
-(defconst detached--dtach-eof-message "\\[EOF - dtach terminating\\]"
-  "Message printed when `dtach' terminates.")
-
-(defconst detached--dtach-detached-message "\\[detached\\]\^M"
-  "Message printed when detaching from `dtach'.")
-
-(defconst detached--dtach-detach-character "\C-\\"
-  "Character used to detach from a session.")
-
-;;;; Data structures
-
-(cl-defstruct (detached-session (:constructor detached--session-create)
-                                (:conc-name detached--session-))
-  (id nil :read-only t)
-  (command nil :read-only t)
-  (origin nil :read-only t)
-  (working-directory nil :read-only t)
-  (initial-mode nil)
-  (directory nil :read-only t)
-  (metadata nil :read-only t)
-  (host nil :read-only t)
-  (degraded nil :read-only t)
-  (text-mode nil :read-only t)
-  (env nil :read-only t)
-  (action nil :read-only t)
-  (local nil :read-only t)
-  (annotation)
-  (time nil)
-  (status nil)
-  (size nil)
-  (state nil)
-  (initialized-emacsen nil))
+(defvar-local detached--buffer-history-count 0
+  "The history count in the current buffer.")
 
 ;;;; Macros
 
-(defmacro detached-connection-local-variables (&rest body)
-  "A macro that conditionally use `connection-local-variables' when executing BODY."
-  `(if detached-local-session
+(defmacro with-detached-process (&rest args)
+  "Execute body with detached process configuration ARGS.
+
+Accepts the following ARGS:
+  :origin - The origin of the process (symbol).
+  :name - The name of the process (string).
+  :process-mode - The mode of the process (create, attach or tail).
+  :process-type - The type of the process (command or session).
+  :log-type - The type of the log (terminal or file).
+  :dtach-type - The type of the dtach (command or session).
+  :attach - The attach function of the process (symbol).
+  :command-transformer - The command transformer function.
+  :condition - The condition to evaluate the body (t or nil).
+  :body - The body to evaluate."
+  (let* ((origin (plist-get args :origin))
+          (name (plist-get args :name))
+          (process-mode (or (plist-get args :process-mode) (quote 'create)))
+          (process-type (or (plist-get args :process-type) (quote 'command)))
+          (log-type (or (plist-get args :log-type) (quote 'terminal)))
+          (dtach-type (or (plist-get args :dtach-type) (quote 'command)))
+          (attach (plist-get args :attach))
+          (dispatcher (or (plist-get args :dispatcher) (quote (if (file-remote-p default-directory)
+                                                                'start-file-process
+                                                                'make-process))))
+          (command-transformer (or (plist-get args :command-transformer) (quote #'detached-command-shell-transformer)))
+          (condition (or (plist-get args :condition) t))
+          (body (plist-get args :body)))
+    `(if detached--process-config
+       ;; `detached' already configured, evaluate body
        (progn
-         ,@body)
-     (with-connection-local-variables
-      (progn
-        ,@body))))
+         ,body)
+       ;; configure `detached' before evaluating the body
+       (let* ((detached--process-config nil)
+               (detached-process-id detached-process-id))
+         (if (not ,condition)
+           (progn
+             ,body)
+           (detached--set-process-config :dispatcher ,dispatcher)
+           (detached--set-process-config :origin ,origin)
+           (detached--set-process-config :name ,name)
+           (detached--set-process-config :process-mode ,process-mode)
+           (detached--set-process-config :process-type ,process-type)
+           (detached--set-process-config :log-type ,log-type)
+           (detached--set-process-config :dtach-type ,dtach-type)
+           (detached--set-process-config :attach ,attach)
+           (detached--set-process-config :command-transformer ,command-transformer)
+           (progn
+             ,body))))))
 
-(defmacro detached-with-session (session &rest body)
-  "A macro that set up SESSION's environment before evaluating BODY."
-  (declare (indent 1))
-  `(let ((default-directory (detached-session-working-directory ,session))
-         (detached-session-origin (detached--session-origin ,session))
-         (detached-local-session (detached--session-local-p ,session))
-         (detached-session-mode (detached--session-initial-mode ,session))
-         (detached-session-action (detached--session-action ,session))
-         (detached-session-command (detached-session-command ,session))
-         (detached-session-environment (detached--session-env ,session))
-         (detached-current-session ,session))
-     ,@body))
+(defmacro define-detached-function (fn &rest args)
+  "Define a `detached' advice for the function FN using configuration from ARGS.
 
-;;;; Commands
+The function will generate an advice function and activate it around FN.
+Accepts the following ARGS:
+  :origin - The origin of the process (symbol).
+  :name - The name of the process (string).
+  :process-mode - The mode of the process (create, attach or tail).
+  :process-type - The type of the process (command or session).
+  :log-type - The type of the log (terminal or file).
+  :dtach-type - The type of the dtach (command or session).
+  :attach - The attach function of the process (symbol).
+  :command-transformer - The command transformer function.
+  :condition - The condition to evaluate the body (t or nil).
+  :overrides - The overrides to use in the detached function.
+  :body - The body to evaluate."
+  (let ((advice-name (intern (concat "detached-" (symbol-name fn))))
+         (enabled-name (intern (concat "detached-" (symbol-name fn) "-enabled")))
+         (params (seq-copy args))
+         (overrides (or (plist-get args :overrides) (list (quote (_ignore t)))))
+         (origin (or (plist-get :origin args) fn)))
+    `(progn
+       (defun ,advice-name (adviced-fn &rest adviced-args)
+         "Advice for function ADVICED-FN."
+         (if ,enabled-name
+           (cl-letf* (,@overrides)
+             (with-detached-process ,@params
+               :origin (quote ,origin)
+               :body (apply adviced-fn adviced-args)))
+           (progn
+             (apply adviced-fn adviced-args))))
 
-;;;###autoload
-(defun detached-shell-command (command &optional suppress-output)
-  "Execute COMMAND with `detached'.
+       (defcustom ,enabled-name nil
+         "If t enabled if nil disabled."
+         :type 'boolean
+         :group 'detached)
 
-Optionally SUPPRESS-OUTPUT if prefix-argument is provided."
-  (interactive
-   (list
-    (read-shell-command (if shell-command-prompt-show-cwd
-                            (format-message "Detached shell command in `%s': "
-                                            (abbreviate-file-name
-                                             default-directory))
-                          "Detached shell command: ")
-                        (when detached-shell-command-initial-input
-                          (car detached-shell-command-history))
-                        'detached-shell-command-history)
-    current-prefix-arg))
-  (let* ((detached-session-origin (or detached-session-origin 'shell-command))
-         (detached-session-action (or detached-session-action
-                                      detached-shell-command-session-action))
-         (detached-session-mode (or detached-session-mode
-                                    (if suppress-output 'detached 'attached)))
-         (session (detached-create-session command)))
-    (detached-start-session session)))
+       (advice-add (quote ,fn) :around (function ,advice-name)))))
 
-;;;###autoload
-(defun detached-open-session (session)
-  "Open a `detached' SESSION."
-  (interactive
-   (list (detached-completing-read (detached-get-sessions))))
-  (when (detached-valid-session session)
-    (let ((initialized-session (detached--get-initialized-session session)))
-      (if (detached-session-active-p initialized-session)
-          (detached-attach-session initialized-session)
-        (funcall
-         (detached-session-view-function initialized-session)
-         initialized-session)))))
+(defmacro define-detached-attach-function (fn &rest args)
+  "Define a `detached' attach function for FN based on config in ARGS.
 
-;;;###autoload
-(defun detached-compile-session (session)
-  "Compile SESSION.
-
-The session is compiled by opening its output and enabling
-`compilation-minor-mode'."
-  (interactive
-   (list (detached-completing-read (detached-get-sessions))))
-  (when (detached-valid-session session)
-    (let ((buffer-name "*detached-session-output*")
-          (file
-           (detached--session-file session 'log))
-          (tramp-verbose 1))
-      (when (file-exists-p file)
-        (with-current-buffer (get-buffer-create buffer-name)
-          (let ((inhibit-read-only t))
-            (setq-local buffer-read-only nil)
-            (erase-buffer)
-            (insert (detached-session-output session))
-            (setq-local default-directory
-                        (detached-session-working-directory session))
-            (run-hooks 'detached-compile-session-hooks)
-            (detached-log-mode)
-            (compilation-minor-mode)
-            (setq detached-buffer-session session)
-            (setq-local font-lock-defaults '(compilation-mode-font-lock-keywords t)))
-          (font-lock-mode)
-          (read-only-mode)
-          (goto-char (point-max)))
-        (select-window
-         (display-buffer buffer-name detached-open-session-display-buffer-action))))))
-
-;;;###autoload
-(defun detached-edit-session-annotation (session)
-  "Edit SESSION's annotation."
-  (interactive
-   (list (detached-session-in-context)))
-  (when-let* ((initial-value (or
-                              (detached--session-annotation session)
-                              ""))
-              (annotation (read-string "Annotation: " initial-value)))
-    (setf (detached--session-annotation session) annotation)
-    (detached--db-update-entry session)))
-
-;;;###autoload
-(defun detached-edit-and-run-session (session &optional toggle-session-mode)
-  "Edit and re-run SESSION at point.
-
-Optionally TOGGLE-SESSION-MODE."
-  (interactive
-   (list (detached-session-in-context)
-         current-prefix-arg))
-  (when session
-    (detached-with-session session
-      (when-let* ((detached-session-command
-                   (read-string "Edit command: "
-                                (detached-session-command session)))
-                  (detached-session-mode
-                   (if toggle-session-mode
-                       (if (eq 'detached (detached--session-initial-mode session))
-                           'attached
-                         'detached)
-                     (detached--session-initial-mode session)))
-                  (detached-current-session
-                   (detached-create-session detached-session-command)))
-        (detached-start-session detached-current-session)))))
-
-;;;###autoload
-(defun detached-rerun-session (session &optional toggle-session-mode)
-  "Re-run SESSION at point.
-
-Optionally TOGGLE-SESSION-MODE."
-  (interactive
-   (list (detached-session-in-context)
-         current-prefix-arg))
-  (when session
-    (detached-with-session session
-      (let* ((detached-session-mode
-              (if toggle-session-mode
-                  (if (eq 'detached (detached--session-initial-mode session))
-                      'attached
-                    'detached)
-                (detached--session-initial-mode session)))
-             (detached-current-session (detached-create-session detached-session-command)))
-        (detached-start-session detached-current-session)))))
-
-;;;###autoload
-(defun detached-describe-session ()
-  "Describe current session."
-  (interactive)
-  (when-let* ((session (detached-session-in-context))
-              (buffer (get-buffer-create "*detached-session-info*"))
-              (window (display-buffer buffer detached-session-info-buffer-action)))
-    (select-window window)
-    (with-current-buffer buffer
-      (erase-buffer)
-      (insert
-       (string-trim
-        (detached--session-header session)))
-      (goto-char (point-min)))))
-
-;;;###autoload
-(defun detached-describe-duration (session)
-  "Describe the SESSION's duration statistics."
-  (interactive
-   (list (detached-session-in-context)))
-  (let* ((statistics (detached-session-duration-statistics session)))
-    (message "%s: %s %s: %s"
-             (propertize "μ" 'face 'detached-mark-face)
-             (if-let ((mean (plist-get statistics :mean)))
-                  (detached--duration-str2 (plist-get statistics :mean)) "-")
-             (propertize "σ" 'face 'detached-mark-face)
-             (if-let ((std (plist-get statistics :std)))
-                 (detached--duration-str2 std) "-"))))
-
-;;;###autoload
-(defun detached-attach-session (session)
-  "Attach to SESSION."
-  (interactive
-   (list (detached-session-in-context)))
-  (when (and session
-             (detached--valid-dtach-executable-p session))
-    (let ((initialized-session (detached--get-initialized-session session)))
-      (if (detached-session-inactive-p initialized-session)
-          (detached-open-session initialized-session)
-        (funcall (detached-session-attach-function initialized-session)
-                 initialized-session)))))
-
-;;;###autoload
-(defun detached-copy-session-output (session)
-  "Copy SESSION's output."
-  (interactive
-   (list (detached-session-in-context)))
-  (when session
-    (with-temp-buffer
-      (insert (detached-session-output session))
-      (when (detached-session-terminal-data-p session)
-        ;; Enable `detached-log-mode' to parse ansi-escape sequences
-        (detached-log-mode))
-      (kill-new (buffer-string)))))
-
-;;;###autoload
-(defun detached-copy-session-command (session)
-  "Copy SESSION's command."
-  (interactive
-   (list (detached-session-in-context)))
-  (kill-new (detached-session-command session)))
-
-;;;###autoload
-(defun detached-insert-session-command (session)
-  "Insert SESSION's command."
-  (interactive
-   (list (detached-completing-read (detached-get-sessions))))
-  (when (detached-valid-session session)
-    (insert (detached-session-command session))))
-
-;;;###autoload
-(defun detached-delete-session (session)
-  "Delete SESSION."
-  (interactive
-   (list (detached-session-in-context)))
-  (when session
-    (if (detached-session-active-p session)
-        (message "Kill session first before removing it.")
-      (detached--db-remove-entry session))))
-
-;;;###autoload
-(defun detached-kill-session (session &optional delete)
-  "Send a TERM signal to SESSION.
-
-Optionally DELETE the session if prefix-argument is provided."
-  (interactive
-   (list (detached-session-in-context)
-         current-prefix-arg))
-  (when (detached-valid-session session)
-    (when-let* ((default-directory (detached-session-directory session)))
-      (if (derived-mode-p 'comint-mode)
-          (call-interactively #'comint-interrupt-subjob)
-        (detached-session-kill session)))
-    (when delete
-      (detached--db-remove-entry session))))
-
-;;;###autoload
-(defun detached-view-session (session)
-  "View the SESSION."
-  (interactive
-   (list (detached-completing-read (detached-get-sessions))))
-  (when (detached-valid-session session)
-    (let* ((buffer-name "*detached-session-output*")
-           (file-path
-            (detached--session-file session 'log))
-           (tramp-verbose 1))
-      (if (file-exists-p file-path)
-          (progn
-            (with-current-buffer (get-buffer-create buffer-name)
-              (let ((inhibit-read-only t))
-                (erase-buffer)
-                (insert (detached-session-output session))
-                (setq-local default-directory (detached-session-working-directory session))
-                (detached-log-mode))
-              (setq detached-buffer-session session)
-              (goto-char (point-max)))
-            (select-window
-             (display-buffer buffer-name detached-open-session-display-buffer-action)))
-        (message "Detached can't find file: %s" file-path)))))
-
-;;;###autoload
-(defun detached-diff-session (session1 session2)
-  "Diff SESSION1 with SESSION2."
-  (interactive
-   (let ((sessions (detached-get-sessions)))
-     `(,(detached-completing-read sessions)
-       ,(detached-completing-read sessions))))
-  (when (and (detached-valid-session session1)
-             (detached-valid-session session2))
-    (let ((buffer1 "*detached-session-output-1*")
-          (buffer2 "*detached-session-output-2*"))
-      (with-current-buffer (get-buffer-create buffer1)
-        (let ((inhibit-read-only t))
-          (erase-buffer)
-          (insert (detached--session-header session1))
-          (insert (detached-session-output session1))
-          (when (detached-session-terminal-data-p session1)
-            ;; Enable `detached-log-mode' to parse ansi-escape sequences
-            (detached-log-mode))))
-      (with-current-buffer (get-buffer-create buffer2)
-        (let ((inhibit-read-only t))
-          (erase-buffer)
-          (insert (detached--session-header session2))
-          (insert (detached-session-output session2))
-          (when (detached-session-terminal-data-p session2)
-            ;; Enable `detached-log-mode' to parse ansi-escape sequences
-            (detached-log-mode))))
-      (ediff-buffers buffer1 buffer2))))
-
-;;;###autoload
-(defun detached-open-session-directory (session)
-  "Open SESSION's log directory."
-  (interactive
-   (list (detached-completing-read (detached-get-sessions))))
-  (let* ((file-path
-          (detached--session-file session 'log))
-         (tramp-verbose 1))
-    (when (file-exists-p file-path)
-      (dired-jump-other-window file-path))))
-
-;;;###autoload
-(defun detached-detach-session ()
-  "Detach from session in current buffer.
-
-This command is only activated if `detached-buffer-session' is an
-active session.  For sessions created with `detached-compile' or
-`detached-shell-command', the command will also kill the window."
-  (interactive)
-  (if-let ((has-session (detached-session-p detached-buffer-session)))
-      (detached--detach-session major-mode)
-    (message "No detached-session found in buffer.")))
-
-;;;###autoload
-(defun detached-delete-sessions (&optional all-hosts)
-  "Delete `detached' sessions which belong to the current host, unless ALL-HOSTS."
-  (interactive "P")
-  (let* ((host-name (car (detached--host)))
-         (sessions (if all-hosts
-                       (detached-get-sessions)
-                     (seq-filter (lambda (it)
-                                   (string= (detached-session-host-name it) host-name))
-                                 (detached-get-sessions)))))
-    (seq-do #'detached--db-remove-entry sessions)))
+Accepts the following ARGS:
+  :overrides - The overrides to use in the attach function.
+  :body - The body of the attach function."
+  (let* ((attach-name (intern (concat "detached-" (symbol-name fn) "-attach")))
+          (body (plist-get args :body))
+          (overrides (or (plist-get args :overrides) (list (quote (_ignore t))))))
+    `(progn
+       (defun ,attach-name (process)
+         "Function to attach to PROCESS."
+         (cl-letf* ((default-directory (detached-process-working-directory process))
+                     (detached-process-id (detached-process-id process))
+                     ,@overrides)
+           (with-detached-process :process-mode 'attach :body ,body))))))
 
 ;;;; Functions
 
-;;;;; Session
+;;;; Make processes
 
-(defun detached-create-session (command)
-  "Create a `detached' session from COMMAND."
-  (detached-connection-local-variables
-   (detached--create-session-directory)
-   (let ((session
-          (detached--session-create :id (intern (detached--create-id command))
-                                    :command command
-                                    :origin detached-session-origin
-                                    :action detached-session-action
-                                    :working-directory (detached--get-working-directory)
-                                    :degraded (detached-degraded-command-p command)
-                                    :initial-mode detached-session-mode
-                                    :time `(:start 0.0 :end 0.0 :duration 0.0 :offset 0.0)
-                                    :status '(unknown . 0)
-                                    :annotation detached-session-annotation
-                                    :local detached-local-session
-                                    :size 0
-                                    :directory (detached--get-session-directory)
-                                    :text-mode (detached--text-mode command)
-                                    :env detached-session-environment
-                                    :host (detached--host)
-                                    :metadata (detached-metadata)
-                                    :state 'unknown
-                                    :initialized-emacsen `(,(emacs-pid)))))
-     (detached--db-insert-entry session)
-     session)))
+(defun detached-make-process (fn &rest args)
+  "Advice around `make-process'.
 
-(defun detached--start-session-process (session start-command)
-  "Start SESSION with START-COMMAND."
-  (detached-watch-session session)
-  (if (detached--session-local-p session)
-      (apply #'start-process-shell-command `("detached" nil ,start-command))
-    (apply #'start-file-process-shell-command `("detached" nil ,start-command))))
+  The function will either create or attach to a detached process.  The
+  advice will alter the command accordingly before calling FN with
+  ARGS."
+  (when (and detached--process-config
+          (eq (detached--get-process-config :dispatcher) 'make-process)
+          (not (or
+                 ;; TODO: Include the tramp prefix in `detached-process-ignored-names'
+                 ;; Or is it event needed anymore?
+                 ;;(string-match "tramp" (plist-get args :name))
+                 (seq-some (lambda (pattern)
+                             (string-match-p pattern (plist-get args :name)))
+                   detached-process-ignored-names))))
+    (cond ((eq 'attach (detached--get-process-config :process-mode))
+            (and detached-process-id
+              (let* ((process (detached-get-process detached-process-id))
+                      (dtach-command (detached--process-attach-cmd process)))
+                (detached-debug-message 'debug "make-process" "attach process with args: %s" args)
+                (setq args (plist-put args :command dtach-command)))))
+      ((eq 'create (detached--get-process-config :process-mode))
+        (let* ((command (funcall (detached--get-process-config :command-transformer) (plist-get args :command)))
+                (process (detached-create-process command 'local))
+                (dtach-command (detached--process-create-cmd process)))
+          (setq detached-process-id (detached-process-id process))
+          (detached-debug-message 'debug "make-process" "create process with args: %s" args)
+          (setq args (plist-put args :command dtach-command))))
+      ((eq 'tail (detached--get-process-config :process-mode))
+        (and detached-process-id
+          (let* ((process (detached-get-process detached-process-id))
+                  (tail-command (detached--process-tail-cmd process)))
+            (detached-debug-message 'debug "make-process" "tail process with args: %s" args)
+            (setq args (plist-put args :command tail-command)))))
+      (t (error "Invalid process mode")))
+    (when-let* ((buffer-arg (plist-get args :buffer))
+                 (buffer (get-buffer buffer-arg)))
+      (with-current-buffer buffer
+        (detached--enable-in-buffer))))
+  (apply fn args))
 
-(defun detached-session-candidates (sessions)
-  "Return an alist of SESSIONS candidates."
-  (when sessions
-    (setq detached--annotation-widths
-          (detached--annotation-widths sessions detached-annotation-format))
-    (let ((command-length
-           (thread-last sessions
-                        (seq-map #'detached-session-command)
-                        (seq-map #'length)
-                        (seq-max)
-                        (min (plist-get detached-command-format :width)))))
-      (let ((command-fun (plist-get detached-command-format :function)))
-        (setq detached--session-candidates
-              (thread-last sessions
-                           (seq-map (lambda (it)
-                                      `(,(apply command-fun `(,it ,command-length))
-                                        . ,it)))
-                           (detached--session-deduplicate)
-                           (seq-map (lambda (it)
-                                      `(,(concat (car it)
-                                                 (make-string (plist-get detached-command-format :padding) ?\s))
-                                        . ,(cdr it))))))))))
+(defun detached-start-file-process (fn &rest args)
+  "Advice around `start-file-process'.
 
-(defun detached-session-annotation (item)
-  "Associate ITEM to a session and return ts annotation."
-  (let ((session (cdr (assoc item detached--session-candidates))))
-    (string-join
-     (cl-loop for annotation in detached-annotation-format
-              collect (let ((str (funcall (plist-get annotation :function) session))
-                            (width (alist-get (plist-get annotation :function) detached--annotation-widths)))
-                        (when (> width 0)
-                          (concat
-                           (truncate-string-to-width
-                            (propertize str 'face (plist-get annotation :face))
-                            width
-                            0 ?\s)
-                           (make-string (plist-get annotation :padding) ?\s)))))
-     "")))
-
-;;;###autoload
-(defun detached-initialize-sessions ()
-  "Initialize `detached' sessions from the database."
-
-  ;; Initialize sessions
-  (unless detached--sessions-initialized
-    (unless (file-exists-p detached-db-directory)
-      (make-directory detached-db-directory t))
-    (detached--db-initialize)
-    (detached--register-detached-emacs)
-    (setq detached--db-watch
-          (file-notify-add-watch detached-db-directory
-                                 '(change attribute-change)
-                                 #'detached--db-directory-event))
-
-    (setq detached--sessions-initialized t)
-
-    ;; Hash sessions and set the status for all sessions to uninitialized
-    (setq detached--hashed-sessions
-          (let* ((sessions (detached--db-get-sessions))
-                 (ht (make-hash-table :test #'equal :size (length sessions))))
-            (seq-do (lambda (session)
-                      (puthash (detached-session-id session) 'uninitialized ht))
-                    sessions)
-            ht))
-
-    ;; Initialize accessible sessions
-    (let ((detached--current-emacsen (detached--active-detached-emacsen)))
-      (detached--update-detached-emacsen)
-      (let ((detached--update-database nil))
-        (thread-last (detached--db-get-sessions)
-                     (seq-filter #'detached--session-accessible-p)
-                     (seq-do #'detached--initialize-session)))
-      (detached--db-update-sessions))))
-
-(defun detached-valid-session (session)
-  "Ensure that SESSION is valid.
-
-If session is not valid trigger an automatic cleanup on SESSION's host."
-  (when (detached-session-p session)
-    (if (not (detached--session-missing-p session))
-        t
-      (let ((hostname (detached-session-host-name session)))
-        (message "Session does not exist. Initiate session cleanup on host %s" hostname)
-        (detached--cleanup-host-sessions hostname)
-        nil))))
-
-(defun detached-session-exit-code-status (session)
-  "Return status based on exit-code in SESSION."
-  (let ((detached-env-message
-         (with-temp-buffer
-           (insert-file-contents (detached--session-file session 'log))
-           (goto-char (point-max))
-           (thing-at-point 'line t)))
-        (failure-message (rx "detached-exit-code: " (group (one-or-more digit)))))
-    (cond ((null detached-env-message) `(success . 0))
-          ((string-match failure-message detached-env-message)
-           `(failure . ,(string-to-number (match-string 1 detached-env-message))))
-          (t `(success . 0)))))
-
-(defun detached-state-transitionion-echo-message (session)
-  "Issue a notification when SESSION transitions from active to inactive.
-This function uses the echo area."
-  (let ((status (pcase (detached-session-status session)
-                  ('success "Detached finished")
-                  ('failure "Detached failed"))))
-    (message "%s [%s]: %s" status (detached-session-host-name session) (detached-session-command session))))
-
-(defun detached-state-transition-notifications-message (session)
-  "Issue a notification when SESSION transitions from active to inactive.
-This function uses the `notifications' library."
-  (let ((status (detached-session-status session))
-        (host (detached-session-host-name session)))
-    (notifications-notify
-     :title (pcase status
-              ('success (format "Detached finished [%s]" host))
-              ('failure (format "Detached failed [%s]" host)))
-     :body (detached-session-command session)
-     :urgency (pcase status
-                ('success 'normal)
-                ('failure 'critical)))))
-
-(defun detached-view-dwim (session)
-  "View SESSION in a do what I mean fashion."
-  (let ((status (detached-session-status session)))
-    (cond ((eq 'success status)
-           (detached-view-session session))
-          ((eq 'failure status)
-           (detached-compile-session session))
-          ((eq 'unknown status)
-           (detached-view-session session))
-          (t (message "Detached session is in an unexpected state.")))))
-
-(defun detached-get-sessions ()
-  "Return as initialized sessions as possible."
-  ;; Try to initialize unknown sessions
-  (when-let* ((detached--update-database nil)
-              (initialized-sessions
-               (thread-last (detached--uninitialized-sessions)
-                            (seq-filter #'detached--session-accessible-p)
-                            (seq-do #'detached--initialize-session))))
-    (detached--db-update-sessions))
-  (detached--db-get-sessions))
-
-(defun detached-shell-attach-session (session)
-  "Attach to SESSION.
-
-`comint-add-to-input-history' is temporarily disabled to avoid
-cluttering the `comint-history' with dtach commands."
-  (interactive
-   (list (detached-select-host-session)))
-  (when (detached-valid-session session)
-    (if (detached-session-active-p session)
-        (cl-letf ((detached-current-session session)
-                  (comint-input-sender #'detached-shell--attach-input-sender)
-                  ((symbol-function 'comint-add-to-input-history) (lambda (_) t)))
-          (setq detached-buffer-session session)
-          (let ((kill-ring nil))
-            (comint-kill-input))
-          (insert "[attached]")
-          (comint-send-input))
-      (detached-open-session session))))
-
-(defun detached-shell-command-attach-session (session)
-  "Attach to SESSION with `async-shell-command'."
-  (let* ((inhibit-message t))
-    (detached-with-session session
-      (cl-letf* (((symbol-function #'set-process-sentinel) #'ignore)
-                 (detached-session-mode 'attached)
-                 (buffer (get-buffer-create detached--shell-command-buffer))
-                 (default-directory (detached-session-directory session))
-                 (command (detached-session-attach-command session :type 'string)))
-        (when (get-buffer-process buffer)
-          (setq buffer (generate-new-buffer (buffer-name buffer))))
-        (funcall #'async-shell-command command buffer)
+  The function will either create or attach to a detached process.  The
+  advice will alter the command accordingly before calling FN with
+  ARGS."
+  (when (and detached--process-config
+          (eq (detached--get-process-config :dispatcher) 'start-file-process))
+    (pcase-let* ((`(,name ,buffer . ,program-and-args) args))
+      ;; When monitoring the process-directory using
+      ;; `file-notify-add-watch' it starts a new process, which
+      ;; unintentionally gets detached unless we guard here. There
+      ;; could be other async processes launched that we ignore
+      (unless (seq-some (lambda (pattern)
+                          (string-match-p pattern name))
+                detached-process-ignored-names)
+        (cond ((eq 'attach (detached--get-process-config :process-mode))
+                (and detached-process-id
+                  (let* ((process (detached-get-process detached-process-id))
+                          (dtach-command (detached--process-attach-cmd process)))
+                    (detached-debug-message 'debug "start-file-process" "attach process with args: %s" args)
+                    (setq args `(,name ,buffer ,@dtach-command)))))
+          ((eq 'create (detached--get-process-config :process-mode))
+            (let* ((command (funcall (detached--get-process-config :command-transformer) program-and-args))
+                    (process (detached-create-process command 'remote))
+                    (dtach-command (detached--process-create-cmd process)))
+              (setq detached-process-id (detached-process-id process))
+              (detached-debug-message 'debug "start-file-process" "create process with args: %s" args)
+              (setq args `(,name ,buffer ,@dtach-command))))
+          ((eq 'tail (detached--get-process-config :process-mode))
+            (and detached-process-id
+              (let* ((process (detached-get-process detached-process-id))
+                      (tail-command (detached--process-tail-cmd process)))
+                (detached-debug-message 'debug "start-file-process" "tail process with args: %s" args)
+                (setq args `(,name ,buffer ,@tail-command)))))
+          (t (error "Invalid process mode")))
         (with-current-buffer buffer
-          (setq-local default-directory (detached-session-working-directory session))
-          (setq detached-buffer-session detached-current-session))))))
+          (detached--enable-in-buffer)))))
+  (apply fn args))
 
-(defun detached-start-shell-command-session (session)
-  "Start SESSION as a `shell-command'."
-  (cl-letf* ((inhibit-message t)
-             (default-directory (if (detached--session-local-p session)
-                                    (detached-session-directory session)
-                                  (detached-session-working-directory session)))
-             ((symbol-function #'set-process-sentinel) #'ignore)
-             (buffer (detached--generate-buffer detached--shell-command-buffer
-                                                (lambda (buffer)
-                                                  (not (get-buffer-process buffer)))))
-             (command (detached-session-start-command session
-                                                      :type 'string)))
-    (detached-watch-session session)
-    (funcall #'async-shell-command command buffer)
-    (with-current-buffer buffer
-      (setq detached-buffer-session session))))
+;;;;; Process
 
-(defun detached-start-session (session)
-  "Start SESSION."
-  (when (detached--valid-dtach-executable-p session)
-    (if (eq 'detached (detached--session-initial-mode session))
-        (detached--start-session-process session
-                                         (detached-session-start-command
-                                          session
-                                          :type 'string))
-      (detached-with-session session
-        (funcall (detached-session-run-function session) session)))))
+(defun detached-create-process (command &optional host)
+  "Create a detached process for COMMAND on HOST."
+  (let* ((working-directory (detached--get-process-working-directory host))
+          (process-directory (file-name-as-directory (detached--get-process-directory host))))
+    (with-connection-local-variables
+      (let* ((attach-fn
+               (if-let ((attach (detached--get-process-config :attach)))
+                 (symbol-name attach)
+                 (format "detached-%s-attach" (detached--get-process-config :origin))))
+              (process-id
+                (detached-db-add-process
+                  `(:origin ,(symbol-name (detached--get-process-config :origin))
+                     :type ,(symbol-name (detached--get-process-config :process-type))
+                     :log-type ,(symbol-name (detached--get-process-config :log-type))
+                     :dtach-type ,(symbol-name (detached--get-process-config :dtach-type))
+                     :command ,command
+                     :directory ,(expand-file-name process-directory)
+                     :working-directory ,(expand-file-name working-directory)
+                     :name ,(detached--get-process-config :name)
+                     :attach ,attach-fn
+                     :start-time ,(time-to-seconds)
+                     :status "initialized"
+                     :exit-code 0
+                     :number-of-input 0)))
+              (process (detached-db-get-process process-id)))
 
-(defun detached-watch-session (session)
-  "Start to watch SESSION.
+        ;; TODO: Fix metadata annotation here.
+        ;; (detached--db-add-metadata
+        ;;   (detached--generate-metadata))
 
-If there is no file-notify watch on SESSION's directory it should be
-added.  This watch will ensure that when a socket is created the
-session is set to active and when the socket is deleted it is set to
-inactive.  However there could be situations where the watch creation
-is delayed and takes place after the socket appears.  This is most
-likely to happen on remote hosts.  If so we fallback to a timer for
-session validation."
-  (detached--create-session-validator session)
-  (detached--watch-session-directory (detached-session-directory session)))
+        ;; Monitor directory where .socket and .log resides
+        (unless (file-exists-p process-directory)
+          (make-directory process-directory t))
+        (detached-monitor-start (expand-file-name process-directory))
 
-;;;;; Public session functions
+        ;; Validate the process
+        (detached-monitor-dispatch-process-validator process)
 
-(cl-defun detached-session-start-command (session &key type)
-  "Return command to start SESSION with specified TYPE."
-  (when (detached--valid-dtach-executable-p session)
-    (detached-watch-session session)
-    (detached-connection-local-variables
-     (let* ((socket (detached--session-file session 'socket t))
-            (detached-session-mode (detached--session-initial-mode session))
-            (log (detached--session-file session 'log t))
-            (dtach-arg (if (eq 'detached (detached--session-initial-mode session))
-                           "-n"
-                         "-c"))
-            (dtach-command-fun (lambda (session)
-                                 (let ((detached-session-mode (detached--session-initial-mode session)))
-                                   `(,detached-dtach-program
-                                     ,dtach-arg
-                                     ,socket
-                                     "-z"
-                                     ,detached-shell-program
-                                     "-c"
-                                     ,(if (eq type 'string)
-                                          (shell-quote-argument (detached--detached-command session))
-                                        (detached--detached-command session))))))
-            (command
-             (if (eq 'detached (detached--session-initial-mode session))
-                 (funcall dtach-command-fun session)
-               (if (not (detached-session-degraded-p session))
-                   (funcall dtach-command-fun session)
-                 (detached--start-session-process session
-                                                  (string-join
-                                                   (funcall dtach-command-fun session) " "))
-                 `(,detached-tail-program
-                   "-F"
-                   "-n"
-                   ,(number-to-string detached-session-context-lines)
-                   ,log)))))
-       (pcase type
-         ('string (string-join command " "))
-         ('list command)
-         (_ nil))))))
+        process))))
 
-(cl-defun detached-session-attach-command (session &key type)
-  "Return command to attach SESSION with specified TYPE."
-  (when (detached--valid-dtach-executable-p session)
-    (detached-connection-local-variables
-     (let* ((socket (detached--session-file session 'socket t))
-            (log (detached--session-file session 'log t))
-            (command
-             (if (detached-session-degraded-p session)
-                 `(,detached-tail-program "-F"
-                                          "-n"
-                                          ,(number-to-string detached-session-context-lines)
-                                          ,log)
-               (append
-                (when detached-show-session-context
-                  `(,detached-tail-program "-n"
-                                           ,(number-to-string detached-session-context-lines)
-                                           ,(concat log ";")))
-                `(,detached-dtach-program "-a"
-                                          ,socket
-                                          "-r" "none")))))
-       (pcase type
-         ('string (string-join command " "))
-         ('list command)
-         (_ nil))))))
+(defun detached-process-terminated-notification (process)
+  "Issue a notification when PROCESS is terminated.
+This function uses the `notifications' library."
+  (let ((status (if (= 0 (detached-process-exit-code process))
+                  'success
+                  'failure))
+         (host (detached-process-host process)))
+    (notifications-notify
+      :title (pcase status
+               ('success (format "Detached finished [%s]" host))
+               ('failure (format "Detached failed [%s]" host)))
+      :body (detached-process-identifier process)
+      :urgency (pcase status
+                 ('success 'normal)
+                 ('failure 'critical)))))
 
+;;;;; Getters
 
-(defun detached-session-kill (session)
-  "Kill SESSION."
-  (interactive
-   (list (detached-session-in-context)))
-  (when session
-    (if (detached-session-active-p session)
-        (cl-letf* (((getenv "HISTFILE") "")
-                   (default-directory (detached-session-directory session))
-                   (buffer (get-buffer-create (format "*dtach-%s*" (detached-session-id session))))
-                   (termination-delay 0.5)
-                   (comint-exec-hook
-                    `(,(lambda ()
-                         (when-let ((process (get-buffer-process (current-buffer))))
-                           (run-with-timer termination-delay nil
-                                           (lambda ()
-                                             ;; Attach to session
-                                             (with-current-buffer buffer
-                                               (let ((detached-show-session-context nil))
-                                                 (when detached-debug-enabled
-                                                   (message "Kill function attaching to session %s" (detached-session-id session)))
-                                                 (detached-shell-attach-session session))
-                                               (run-with-timer termination-delay nil
-                                                               (lambda ()
-                                                                 ;; Send termination signal to session
-                                                                 (when detached-debug-enabled
-                                                                   (message "Kill function sending termination signal to session %s" (detached-session-id session)))
-                                                                 (with-current-buffer buffer
-                                                                   (call-interactively #'comint-interrupt-subjob)
-                                                                   (let ((kill-buffer-query-functions nil))
-                                                                     (kill-buffer)))))))))))))
-          (apply #'make-comint-in-buffer `("dtach" ,buffer ,detached-shell-program nil)))
-      (message "Session %s is already inactive." (detached-session-id session)))))
+(defun detached-get-processes ()
+  "Get all the processes in the detached database."
+  (detached-db-get-processes))
 
-(defun detached-session-output (session)
-  "Return content of SESSION's output."
-  (let* ((filename (detached--session-file session 'log))
-         (detached-message
-          (rx (regexp "\\[detached-exit-code: .*\\]"))))
+(defun detached-get-process (id)
+  "Get the process with ID."
+  (detached-db-get-process id))
+
+(defun detached-process-origin (process-or-id)
+  "Return the origin of the PROCESS-OR-ID."
+  (intern
+    (detached--get-process-data process-or-id :origin)))
+
+(defun detached-process-log-type (process-or-id)
+  "Return type of log used to log PROCESS-OR-ID output."
+  (intern
+    (detached--get-process-data process-or-id :log-type)))
+
+(defun detached-process-id (process-or-id)
+  "Return id for PROCESS-OR-ID."
+  (if (numberp process-or-id)
+    process-or-id
+    (detached--get-process-data process-or-id :id)))
+
+(defun detached-process-uuid (process-or-id)
+  "Return the uuid for PROCESS-OR-ID."
+  (detached--get-process-data process-or-id :uuid))
+
+(defun detached-process-exit-code (process-or-id)
+  "Return the exit code for PROCESS-OR-ID."
+  (detached--get-process-data process-or-id :exit-code))
+
+(defun detached-process-history (process-or-id)
+  "Return the recorded history file of PROCESS-OR-ID."
+  (detached--get-process-data process-or-id :history))
+
+(defun detached-process-number-of-input (process-or-id)
+  "Return number of inputs registered to PROCESS-OR-ID."
+  (detached--get-process-data process-or-id :number-of-input))
+
+(defun detached-process-type (process-or-id)
+  "Return the type of PROCESS-OR-ID."
+  (intern
+    (detached--get-process-data process-or-id :type)))
+
+(defun detached-process-identifier (process)
+  "Return identifier for PROCESS."
+  (or (detached-process-name process)
+    (detached-process-command process)))
+
+(defun detached-process-dtach-type (process-or-id)
+  "Return dtach type for PROCESS-OR-ID."
+  (intern
+    (detached--get-process-data process-or-id :dtach-type)))
+
+(defun detached-process-directory (process-or-id)
+  "Return PROCESS-OR-ID directory."
+  (detached--get-process-data process-or-id :directory))
+
+(defun detached-process-command (process-or-id)
+  "Return command running in PROCESS-OR-ID."
+  (detached--get-process-data process-or-id :command))
+
+(defun detached-process-name (process-or-id)
+  "Return name running in PROCESS-OR-ID."
+  (detached--get-process-data process-or-id :name))
+
+(defun detached-process-status (process-or-id)
+  "Return the status of PROCESS-OR-ID."
+  (detached--get-process-data process-or-id :status))
+
+(defun detached-process-start-time (process-or-id)
+  "Return the start time of PROCESS-OR-ID."
+  (detached--get-process-data process-or-id :start-time))
+
+(defun detached-process-end-time (process-or-id)
+  "Return the end time of PROCESS-OR-ID."
+  (detached--get-process-data process-or-id :end-time))
+
+(defun detached-process-working-directory (process-or-id)
+  "Return the working directory of PROCESS-OR-ID."
+  (detached--get-process-data process-or-id :working-directory))
+
+(defun detached-process-attach-fn (process-or-id)
+  "Return the attach function for PROCESS-OR-ID."
+  (intern (detached--get-process-data process-or-id :attach)))
+
+(defun detached-process-duration (process-or-id)
+  "Return duration of PROCESS-OR-ID."
+  ;; TODO: Update to use duration of process once it is implemented
+  (- (or (detached-process-end-time process-or-id)
+       (time-to-seconds))
+    (detached-process-start-time process-or-id)))
+
+(defun detached-process-remote-p (process-or-id)
+  "Return t if PROCESS-OR-ID is running on a remote host."
+  (file-remote-p
+    (detached-process-directory process-or-id)))
+
+(defun detached-process-running-p (process-or-id)
+  "Return t if PROCESS-OR-ID is running."
+  (string= "running" (detached-process-status process-or-id)))
+
+(defun detached-process-session-p (process-or-id)
+  "Return t if PROCESS-OR-ID is of type session."
+  (eq 'session (detached-process-type process-or-id)))
+
+(defun detached-process-command-p (process-or-id)
+  "Return t if PROCESS-OR-ID is of type command."
+  (eq 'command (detached-process-type process-or-id)))
+
+(defun detached-process-current-host-p (process-or-id)
+  "Return t if PROCESS-OR-ID belgongs to the current host."
+  (string= (detached-process-host process-or-id)
+    (detached--get-host)))
+
+(defun detached-process-failed-p (process-or-id)
+  "Return t if PROCESS-OR-ID failed."
+  (not (= 0 (detached-process-exit-code process-or-id))))
+
+(defun detached-process-succeeded-p (process-or-id)
+  "Return t if PROCESS-OR-ID succeeded."
+  (= 0 (detached-process-exit-code process-or-id)))
+
+(cl-defun detached-process-socket (process-or-id &key (relative-path nil))
+  "Return path to socket for PROCESS-OR-ID.
+
+Make the path relative to the process host if RELATIVE-PATH is t."
+  (detached--process-file process-or-id :extension ".socket" :relative-path relative-path))
+
+(cl-defun detached-process-log (process-or-id &key (relative-path nil))
+  "Return path to log for PROCESS-OR-ID.
+
+Make the path relative to the process host if RELATIVE-PATH is t."
+  (detached--process-file process-or-id :extension ".detached" :relative-path relative-path))
+
+(cl-defun detached-process-hist (process-or-id &key (relative-path nil))
+  "Return path to hist file for PROCESS-OR-ID.
+
+Make the path relative to the process host if RELATIVE-PATH is t."
+  (detached--process-file process-or-id :extension ".hist" :relative-path relative-path))
+
+(defun detached-process-buffer (process-or-id &optional mode)
+  "Return the buffer where PROCESS-OR-ID is in the specific MODE.
+
+If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
+  (let* ((id (detached-process-id process-or-id))
+          (process-buffers
+            (seq-filter
+              (lambda (buffer)
+                (with-current-buffer buffer
+                  (and detached-buffer-process
+                    (and (= (detached-buffer-process-id) id)
+                      (if mode
+                        (eq mode (detached-buffer-process-mode))
+                        t)))))
+              (buffer-list))))
+    (if (= 1 (length process-buffers))
+      (car process-buffers)
+      process-buffers)))
+
+(defun detached-process-output (process-or-id)
+  "Return the output of PROCESS."
+  (let ((id (detached-process-id process-or-id)))
     (with-temp-buffer
-      (insert-file-contents filename)
-      (detached--maybe-watch-session session)
-      (goto-char (point-max))
-      (forward-line -1)
-      (let ((beginning (point-min))
-            (end (if (string-match detached-message (thing-at-point 'line t))
-                     (and (forward-line -1) (point))
-                   (point-max))))
-        (buffer-substring beginning end)))))
+      (if-let ((output (detached-db-get-process-output id)))
+        (insert output)
+        (insert-file-contents (detached-process-log id)))
+      (detached-output-mode)
+      (buffer-string))))
 
-(defun detached-session-state (session)
-  "Return SESSION's state."
-  (detached--session-state session))
+(defun detached-process-host (process-or-id)
+  "Return the hostname of PROCESS-OR-ID."
+  (or (file-remote-p
+        (detached-process-directory process-or-id) 'host)
+    (system-name)))
 
-(defun detached-session-status (session)
-  "Return status for SESSION."
-  (pcase-let ((`(,status . ,_exit-code)
-               (detached--session-status session)))
-    status))
+(defun detached-process-note (process-or-id)
+  "Return note about PROCESS-OR-ID."
+  (detached-db-get-process-note
+    (detached-process-id process-or-id)))
 
-(defun detached-session-host-name (session)
-  "Return SESSION's host name."
-  (pcase-let ((`(,name . ,_type)
-               (detached--session-host session)))
-    name))
+(defun detached-process-metadata (process-or-id)
+  "Return metadata for PROCESS-OR-ID."
+  (detached-db-get-process-metadata
+    (detached-process-id process-or-id)))
 
-(defun detached-session-start-time (session)
-  "Return SESSION's start time."
-  (plist-get (detached--session-time session) :start))
+(defun detached-process-project-root (process-or-id)
+  "Return project root of PROCESS-OR-ID."
+  (with-temp-buffer
+    (when-let* ((default-directory
+                  (detached-process-working-directory process-or-id))
+                 (project (project-current)))
+      (project-root project))))
 
-(defun detached-session-end-time (session)
-  "Return SESSION's end time."
-  (plist-get (detached--session-time session) :end))
+(defun detached-buffer-process-id ()
+  "Return the process-id in the current buffer."
+  (plist-get detached-buffer-process :id))
 
-(defun detached-session-duration (session)
-  "Return SESSION's duration."
-  (if (detached-session-inactive-p session)
-      (plist-get
-       (detached--session-time session) :duration)
-    (- (time-to-seconds) (detached-session-start-time session))))
+(defun detached-buffer-process-mode ()
+  "Return the detached process mode in the current buffer."
+  (plist-get detached-buffer-process :mode))
 
-(defun detached-session-host-type (session)
-  "Return the type of SESSION's host."
-  (pcase-let ((`(,_name . ,type)
-               (detached--session-host session)))
-    type))
+(defun detached-note-mode (note)
+  "Return mode of NOTE."
+  (intern (plist-get note :mode)))
 
-(defun detached-session-exit-code (session)
-  "Return exit code for SESSION."
-  (pcase-let ((`(,_status . ,exit-code)
-               (detached--session-status session)))
-    exit-code))
+(defun detached-note-title (note)
+  "Return title of NOTE."
+  (plist-get note :title))
 
-(defun detached-session-id (session)
-  "Return SESSION's id."
-  (detached--session-id session))
+(defun detached-note-content (note)
+  "Return content of NOTE."
+  (plist-get note :content))
 
-(defun detached-session-identifier (session)
-  "Return SESSION's identifier string."
-  (string-join
-   `(,(detached-session-command session)
-     ,(detached--host-str session)
-     ,(detached-session-working-directory session))
-   ", "))
+;;;;; Setup
 
-(defun detached-session-view-function (session)
-  "Return SESSION's view function."
-  (or
-   (plist-get (detached--session-action session) :view)
-   #'detached-view-dwim))
+(defun detached-init ()
+  "Initialize `detached'."
+  ;; 1) Database
+  (detached-db-init detached-db-file)
 
-(defun detached-session-attach-function (session)
-  "Return SESSION's attach function."
-  (or
-   (plist-get (detached--session-action session) :attach)
-   #'detached-shell-command-attach-session))
+  ;; 2) Setup integration
+  (detached-setup-core)
+  (detached-setup-eshell)
+  (detached-setup-async-shell-command)
+  (detached-setup-compile)
+  (detached-setup-shell)
 
-(defun detached-session-run-function (session)
-  "Return SESSION's run function."
-  (or
-   (plist-get (detached--session-action session) :run)
-   #'detached-start-shell-command-session))
+  ;; 3) Enable auto monitoring
+  ;; TODO: Something goes wrong with the first processes launched on an empty database, needs debugging
+  (detached-monitor-setup))
 
-(defun detached-session-callback-function (session)
-  "Return SESSION's callback function."
-  (or
-   (plist-get (detached--session-action session) :callback)
-   #'ignore))
+(defun detached-setup-core ()
+  "Setup core integration of `detached'."
+  ;; Advices
+  (advice-add 'make-process :around #'detached-make-process)
+  (advice-add 'start-file-process :around #'detached-start-file-process)
+  (advice-add 'comint-send-input :around #'detached-comint-send-input))
 
-(defun detached-session-environment-property (session property)
-  "Return PROPERTY from SESSION environment."
-  (plist-get (detached--session-env session) property))
+(defun detached-setup-eshell ()
+  "Setup integration with `eshell'."
+  ;; Advices
+  (advice-add 'eshell-parse-arguments :around #'detached--eshell-parse-arguments))
 
-(defun detached-session-status-function (session)
-  "Return SESSION's status function."
-  (or
-   (plist-get (detached--session-action session) :status)
-   #'detached-session-exit-code-status))
+(defun detached-setup-async-shell-command ()
+  "Setup integration with `async-shell-command'."
+  (eval-when-compile
+    ;; Detached functions
+    (define-detached-function async-shell-command
+      :overrides
+      ;; Avoid having echo of input shown
+      ((comint-process-echoes t)))
 
-(defun detached-session-command (session)
-  "Return command run in SESSION."
-  (detached--session-command session))
+    ;; Attach functions
+    (define-detached-attach-function async-shell-command
+      :body (call-interactively #'async-shell-command)
+      :overrides (((symbol-function #'read-shell-command)
+                    (lambda (&rest _args)
+                      ;; Avoid recording the command when attaching
+                      (detached-process-command process))))))
 
-(defun detached-session-directory (session)
-  "Return directory where SESSION files are located."
-  (detached--session-directory session))
+  ;; Hooks
+  (add-hook 'shell-command-mode-hook #'detached--enable-in-buffer))
 
-(defun detached-session-working-directory (session)
-  "Return SESSION's working directory."
-  (detached--session-working-directory session))
+(defun detached-setup-compile ()
+  "Setup integration with `compile'."
+  (eval-when-compile
+    ;; Detached functions
+    (define-detached-function compile)
+    (define-detached-function recompile
+      :origin 'compile)
 
-(defun detached-session-in-context ()
-  "Return session from current context."
-  (let ((session
-         (or (detached--session-in-context major-mode)
-             (detached-completing-read (detached-get-sessions)))))
-    (when (detached-session-p session)
-      session)))
+    ;; Attach functions
+    (define-detached-attach-function compile
+      :body (call-interactively #'compile)
+      :overrides (((symbol-function #'compilation-read-command)
+                    (lambda (_command)
+                      ;; Avoid recording the command when attaching
+                      (detached-process-command process)))))))
 
-(defun detached-session-duration-statistics (session)
-  "Return duration statistics for SESSION."
-  (when-let* ((identifier (detached-session-identifier session))
-              (sessions (thread-last (detached-get-sessions)
-                                     (seq-filter (lambda (it)
-                                                   (string= identifier (detached-session-identifier it))))
-                                     (seq-remove #'detached-session-failed-p)
-                                     (seq-filter #'detached-session-inactive-p))))
-    (detached--get-duration-statistics sessions)))
+(defun detached-setup-shell ()
+  "Setup integration with `shell'."
+  ;; Attach functions
+  (eval-when-compile
+    (define-detached-attach-function
+      shell
+      :body
+      (let ((buffer
+              (or (detached-process-buffer (detached-process-id process) 'attach)
+                (get-buffer-create (generate-new-buffer-name "*detached shell*")))))
+        (detached-shell buffer))
+      :overrides (((getenv "HISTFILE") "")
+                   (shell-history-file-name (detached-process-hist process :relative-path t)))))
 
-(defun detached-session-validated-p (session)
-  "Return t if SESSION has been validated."
-  (not
-   (member (detached-session-id session)
-           detached--unvalidated-session-ids)))
-
-(defun detached-session-failed-p (session)
-  "Return t if SESSION failed."
-  (eq 'failure (detached-session-status session)))
-
-(defun detached-session-remotehost-p (session)
-  "Return t if SESSION is running on a remote host."
-  (eq 'remotehost (detached-session-host-type session)))
-
-(defun detached-session-localhost-p (session)
-  "Return t if SESSION is running on the local host."
-  (eq 'localhost (detached-session-host-type session)))
-
-(defun detached-session-started-p (session)
-  "Return t if SESSION has been started."
-  (not (eq 'unknown (detached-session-state session))))
-
-(defun detached-session-active-p (session)
-  "Return t if SESSION is active."
-  (eq 'active (detached-session-state session)))
-
-(defun detached-session-inactive-p (session)
-  "Return t if SESSION is inactive."
-  (eq 'inactive (detached-session-state session)))
-
-(defun detached-session-degraded-p (session)
-  "Return t if SESSION is degraded."
-  (detached--session-degraded session))
-
-(defun detached-session-uninitialized-p (session)
-  "Return t if SESSION is uninitialized."
-  (eq 'uninitialized
-      (gethash (detached-session-id session) detached--hashed-sessions)))
-
-(defun detached-session-initialized-p (session)
-  "Return t if SESSION is initialized."
-  (eq 'initialized
-      (gethash (detached-session-id session) detached--hashed-sessions)))
-
-(defun detached-session-terminal-data-p (session)
-  "Return t if SESSION is run with text mode set to terminal data."
-  (eq 'terminal-data
-      (detached--session-text-mode session)))
-
-(defun detached-session-watched-p (session)
-  "Return t if SESSION is being watched."
-  (detached--watched-session-directory-p
-   (detached-session-directory session)))
+  ;; Persistent hooks/advices (these have no effect if `detached' is not enabled in the buffer)
+  (add-hook 'shell-mode-hook #'detached--comint-save-history-on-kill)
+  (add-hook 'shell-mode-hook #'detached--comint-redraw-prompt)
+  (add-hook 'shell-mode-hook #'detached--comint-set-history)
+  (add-hook 'shell-mode-hook #'detached--comint-no-echo)
+  (advice-add 'shell-cd :around #'detached--shell-update-working-directory)
+  (add-hook 'shell-mode-hook #'detached--enable-in-buffer)
+  (advice-add 'shell :around #'detached--shell-override-history))
 
 ;;;;; Other
 
-(defun detached-degraded-command-p (command)
-  "Return t if COMMAND is degraded."
-  (>
-   (thread-last detached-degraded-commands
-                (seq-filter (lambda (regexp)
-                              (string-match-p regexp command)))
-                (length))
-   0))
+(defun detached-command-shell-transformer (input)
+  "Transform shell INPUT to a command."
+  (pcase-let ((`(,_shell ,_shell-flag ,args) input))
+    args))
 
-(defun detached-metadata ()
-  "Return a property list with metadata."
-  (let ((metadata '()))
-    (seq-doseq (annotator detached-metadata-annotators-alist)
-      (push `(,(car annotator) . ,(funcall (cdr annotator))) metadata))
-    metadata))
+(defun detached-command-list-transformer (input)
+  "Transform list INPUT to a string."
+  (string-join input " "))
 
-(defun detached-select-host-session ()
-  "Return selected session."
-  (let* ((host-name (car (detached--host)))
-         (sessions
-          (thread-last (detached-get-sessions)
-                       (seq-filter (lambda (it)
-                                     (string= (detached-session-host-name it) host-name)))
-                       (seq-filter #'detached-session-active-p))))
-    (detached-completing-read sessions)))
+(defun detached-comint-send-input (fn &rest args)
+  "Increase count after calling FN with ARGS."
+  (apply fn args)
 
-(defun detached-completing-read (sessions)
-  "Select a session from SESSIONS through `completing-read'."
-  (let* ((candidates (detached-session-candidates sessions))
-         (metadata `(metadata
-                     (category . detached)
-                     (cycle-sort-function . identity)
-                     (display-sort-function . identity)
-                     (annotation-function . detached-session-annotation)
-                     (affixation-function .
-                                          ,(lambda (cands)
-                                             (seq-map (lambda (s)
-                                                        `(,s nil ,(detached-session-annotation s)))
-                                                      cands)))))
-         (collection (lambda (string predicate action)
-                       (if (eq action 'metadata)
-                           metadata
-                         (complete-with-action action candidates string predicate))))
-         (cand (completing-read "Select session: " collection nil t)))
-    (detached--decode-session cand)))
+  ;; Update session
+  (when-let* ((id (detached-buffer-process-id))
+               (process (detached-get-process id))
+               (is-session (detached-process-session-p process))
+               ;; TODO: Harmonize with other is-allowed
+               (is-allowed (member (detached-process-origin process)
+                             '(shell))))
 
-(defun detached-command-str (session max-length)
-  "Return SESSION's command as a string restrict it to MAX-LENGTH."
-  (let ((command (detached-session-command session)))
-    (if (<= (length command) max-length)
-        (truncate-string-to-width
-         command
-         max-length
-         0 ?\s)
-      (concat (substring (detached-session-command session) 0 (- max-length 3)) "..."))))
+    ;; Only update this if we are running `detached'
+    (setq detached--buffer-history-count (1+ detached--buffer-history-count))
+
+    ;; Write history to file
+    (let ((comint-input-ring-file-name (detached-process-hist process)))
+      (comint-write-input-ring))
+
+    ;; Update process
+    (detached-db-update-process
+      `(:number-of-input ,(1+ (detached-process-number-of-input process)))
+      (detached-process-id process))))
+
+(defun detached-debug-message (level context format &rest args)
+  "Log a debug message at LEVEL with CONTEXT, FORMAT, and ARGS.
+  
+LEVEL is a symbol (error, warn, info, debug) that specifies
+the verbosity of the message. CONTEXT is a string identifier for
+the source of the message. FORMAT and ARGS are passed to
+`format` for the actual debug message."
+  (when (detached--should-log level)
+    (let ((timestamp (format-time-string "%Y-%m-%d %H:%M:%S")))
+      (message "[detached] [%s] [%s] [%s] %s"
+        timestamp
+        (symbol-name level)
+        context
+        (apply #'format format args)))))
+
+;;;; Commands
+
+;;;;; Process
+
+(defun detached-attach-process (process)
+  "Attach to detached PROCESS."
+  (interactive (list
+                 (detached-select-process (lambda (candidate)
+                                            (detached-process-running-p (cdr candidate))))))
+  (if-let ((buffer (detached-process-buffer process 'attach)))
+    (select-window
+      (display-buffer buffer detached-display-buffer-action))
+    (if-let* ((detached-process-id (detached-process-id process))
+               (default-directory (detached-process-working-directory process))
+               (attach-fun (detached-process-attach-fn process)))
+      (if (functionp attach-fun)
+        (funcall attach-fun process)
+        (message "Attach function `%s' doesn't exist" attach-fun))
+      (message "No running process to attach to"))))
+
+(defun detached-tail-process (process)
+  "Tail a detached PROCESS."
+  (interactive (list
+                 (detached-select-process (lambda (candidate)
+                                            (detached-process-running-p (cdr candidate))))))
+  (if-let ((buffer (detached-process-buffer process 'tail)))
+    (select-window
+      (display-buffer buffer detached-display-buffer-action))
+    (if-let* ((detached-process-id (detached-process-id process))
+               (default-directory (detached-process-working-directory process))
+               (buffer (get-buffer-create (detached--get-buffer-name detached-process-id 'tail))))
+      (with-detached-process
+        :process-mode 'tail
+        :body (progn (make-comint-in-buffer (format "detached-tail-%s" detached-process-id)
+                       buffer "detached" nil nil)
+                (select-window
+                  (display-buffer buffer detached-display-buffer-action))
+                (with-current-buffer buffer
+                  (goto-char (point-max)))))
+      (message "No running process to tail"))))
+
+(defun detached-view-process (process &optional compile)
+  "View the output of a detached PROCESS.
+
+Optionally if COMPILE is t then mimic compilation mode."
+  (interactive (list (detached-select-process)))
+  (when-let* ((detached-process-id (detached-process-id process))
+               (detached--process-config `(:process-mode ,(if compile 'compile 'view)))
+               (buffer (get-buffer-create (detached--get-buffer-name detached-process-id
+                                            (if compile 'compile 'view)))))
+    (with-current-buffer buffer
+      (let ((buffer-read-only nil))
+        (erase-buffer)
+        (if-let ((output (detached-db-get-process-output (detached-process-id process))))
+          (insert output)
+          (insert-file-contents (detached-process-log process)))
+        (detached-output-mode)
+        (detached--set-buffer-process)
+        (detached--enable-in-buffer)
+        (setq default-directory (detached-process-working-directory process))
+        (when compile
+          (compilation-minor-mode)
+          (setq-local font-lock-defaults '(compilation-mode-font-lock-keywords t))
+          (font-lock-mode)))
+      (goto-char (point-max))
+      (select-window
+        (display-buffer buffer detached-display-buffer-action)))))
+
+(defun detached-compile-process (process)
+  "View the output of a detached PROCESS in compilation mode."
+  (interactive (list (detached-select-process)))
+  (when process
+    (detached-view-process process 'compile)))
+
+(defun detached-terminate-process (process)
+  "Terminate the detached PROCESS."
+  (interactive (list
+                 (detached-select-process (lambda (candidate)
+                                            (detached-process-running-p (cdr candidate))))))
+  (if-let* ((id (detached-process-id process))
+             (default-directory (detached-process-working-directory id))
+             (buffer (get-buffer-create (detached--get-buffer-name id 'terminate))))
+    (cl-letf* (((getenv "HISTFILE") "")
+                (tramp-histfile-override t)
+                (comint-input-ring-file-name nil)
+                (termination-delay 1.0)
+                (comint-exec-hook
+                  `(,(lambda ()
+                       (run-with-timer termination-delay nil
+                         (lambda ()
+                           ;; Attach process to shell
+                           (detached-debug-message 'info "terminate" "running for process: %s" id)
+                           (with-current-buffer buffer
+                             (cl-letf* ((dtach-command
+                                          (detached--process-attach-cmd
+                                            id :return-type 'string)))
+                               (comint-simple-send (get-buffer-process (current-buffer)) dtach-command)
+                               (detached-debug-message 'debug "terminate" "attach to process: %s" id)
+                               (run-with-timer termination-delay nil
+                                 (lambda ()
+                                   ;; Send interuption
+                                   (with-current-buffer buffer
+                                     (let ((kill-buffer-query-functions nil))
+                                       (if (detached-process-session-p id)
+                                         (call-interactively #'comint-send-eof)
+                                         (call-interactively #'comint-interrupt-subjob))
+                                       (detached-debug-message 'debug "terminate" "send EOF to process: %s" id)
+                                       (run-with-timer termination-delay nil
+                                         (lambda ()
+                                           ;; Kill shell buffer
+                                           (detached-debug-message 'debug "terminate" "send kill buffer for process: %s" id)
+                                           (detached-monitor-cleanup-socket id)
+                                           (with-current-buffer buffer
+                                             (let ((kill-buffer-query-functions nil))
+                                               (kill-buffer)))))))))))))))))
+      ;; Start an interactive shell
+      (make-comint-in-buffer (format "detached-terminate-%s" id) buffer detached-process-shell nil "-i"))
+    (message "No running process to terminate")))
+
+(defun detached-delete-process (process)
+  "Delete PROCESS.
+
+The command does not support deletion of running processes."
+  (interactive (list (detached-select-process)))
+  (when process
+    (if (detached-process-running-p process)
+      (message "Can't delete a running process")
+      ;; TODO: Should trigger deletion of related buffers
+      (detached-db-delete-process (detached-process-id process)))))
+
+(defun detached-update-process-note (process)
+  "Simple interface to update PROCESS note."
+  (interactive (list
+                 (detached-select-process)))
+  (let ((process-id (detached-process-id process)))
+    ;; NOTE: Process not needed for the rest
+    (if-let* ((note (detached-db-get-process-note process-id))
+               (content (read-string "Note: " (detached-note-content note))))
+      (detached-db-update-process-note `(:content ,content
+                                          :title ,(detached--note-title-parser content))
+        process-id)
+      (when-let* ((content (read-string "Note: ")))
+        (detached-db-add-note `(:content ,content
+                                 :title ,(detached--note-title-parser content)
+                                 :mode ,(symbol-name detached-note-mode)
+                                 :process-id ,process-id))))))
+
+(defun detached-edit-process-note (process)
+  "Open a dedicated buffer to update the PROCESS note."
+  (interactive (list
+                 (detached-select-process)))
+  (let ((process-id (detached-process-id process)))
+    ;; NOTE: Process not needed for the rest
+    (when-let* ((buffer (get-buffer-create (detached--get-buffer-name detached-process-id 'note)))
+                 (detached--process-config `(:process-mode note))
+                 (detached-process-id process-id))
+      (let ((note (detached-process-note process)))
+        (with-current-buffer buffer
+          (erase-buffer)
+          (insert (or (detached-note-content note) ""))
+          (funcall (or (detached-note-mode note) detached-note-mode))
+          (detached--set-buffer-process))
+        (pop-to-buffer buffer)))))
+
+(defun detached-save-process-note ()
+  "Save the edited process note."
+  (interactive)
+  (when-let* ((process-id (detached-buffer-process-id))
+               (content (buffer-string)))
+    (if (detached-db-process-has-note-p process-id)
+      (detached-db-update-process-note
+        `(:content ,content
+           :title ,(detached--note-title-parser content))
+        process-id)
+      (detached-db-add-note
+        `(:content ,content
+           :title ,(detached--note-title-parser content)
+           :mode ,(symbol-name major-mode)
+           :process-id ,process-id)))))
+
+(defun detached-copy-process-output (process)
+  "Copy PROCESS output to clipboard."
+  (interactive (list
+                 (detached-select-process)))
+  (when process
+    (with-temp-buffer
+      (insert (detached-process-output process))
+      (kill-new (buffer-string)))))
+
+(defun detached-copy-process-command (process)
+  "Copy PROCESS command to clipboard."
+  (interactive (list
+                 (detached-select-process)))
+  (when process
+    (kill-new (detached-process-command process))))
+
+;;;;; Shell
+
+;;;###autoload
+(defun detached-shell (&optional buffer)
+  "Launch a detached `shell'.
+
+Optionally use provided BUFFER."
+  (interactive)
+  (if detached-shell-enabled
+    (let* ((default-directory (if current-prefix-arg
+                                (read-directory-name
+		                          "Default directory: " default-directory default-directory
+		                          t nil)
+                                default-directory))
+            (buffer (or buffer (if current-prefix-arg
+                                 (get-buffer-create (generate-new-buffer-name "*detached shell*"))
+                                 (get-buffer-create "*detached shell*")))))
+      (with-current-buffer buffer
+        (if (eq major-mode 'shell-mode)
+          (select-window
+            (display-buffer buffer detached-display-buffer-action))
+          (with-detached-process
+            :origin 'shell
+            :process-type 'session
+            :dtach-type 'session
+            :name "detached shell"
+            :command-transformer #'detached-command-list-transformer
+            :body (shell buffer)))))
+    (message "`detached-shell-enabled' is nil")))
+
+(defun detached-shell-send-and-exit ()
+  "Send input and exit once it is complete."
+  (interactive)
+  (let ((comint-input-sender
+          (lambda (proc string)
+            ;; TODO: Understand why this string manipulation gets echoed in the shell
+            ;; when in `detached' shell mode.
+            (let ((new-string (concat string " && exit")))
+              (comint-simple-send proc new-string))))
+         (detached--process-config `(:process-mode exit)))
+    (comint-send-input)))
+
+(defun detached-shell-command ()
+  "Start a detached process in `shell'."
+  (interactive nil shell-mode)
+  (if detached-shell-enabled
+    (with-detached-process
+      :origin 'shell
+      :body (let ((comint-input-sender #'detached--shell-input-sender))
+              (comint-send-input)))
+    (message "`detached-shell-enabled' is nil")))
+
+(defun detached-shell-command-attach (process)
+  "Attach to a detached PROCESS command in `shell'."
+  (interactive (list
+                 (detached-select-process (lambda (candidate)
+                                            (let ((process (cdr candidate)))
+                                              (and (detached-process-running-p process)
+                                                (detached-process-command-p process)
+                                                (detached-process-current-host-p process))))))
+    shell-mode)
+  (if-let* ((detached-process-id (detached-process-id process))
+             (comint-input-sender #'detached--shell-input-sender))
+    (with-detached-process
+      :process-mode 'attach
+      :body (comint-send-input))
+    (message "No active command to attach to on %s" (detached--get-host))))
+
+(defun detached-shell-command-detach ()
+  "Detach current process in `shell'."
+  (interactive nil shell-mode)
+  (when-let* ((is-attached detached-buffer-process)
+               (shell-process (get-buffer-process (current-buffer))))
+    (comint-simple-send shell-process "\C-\\")
+    (detached--disable-in-buffer (detached-get-process
+                                   (detached-buffer-process-id)))))
+
+;;;;; Eshell
+
+(defun detached-eshell-command ()
+  "Start a detached process in `eshell'."
+  (interactive nil eshell-mode)
+  (with-detached-process
+    :origin 'eshell
+    :dispatcher nil
+    :body (call-interactively #'eshell-send-input)))
+
+(defun detached-eshell-attach (process)
+  "Attach to a detached PROCESS command in `eshell'."
+  (interactive (list
+                 (detached-select-process (lambda (candidate)
+                                            (let ((process (cdr candidate)))
+                                              (and (detached-process-running-p process)
+                                                (detached-process-command-p process)
+                                                (detached-process-current-host-p process))))))
+    eshell-mode)
+  (if-let* ((detached-process-id (detached-process-id process))
+             (dtach-command (detached--process-attach-cmd process :return-type 'string)))
+    (cl-letf* (((symbol-function #'eshell-add-to-history) #'ignore))
+      (let ((kill-ring nil))
+        (eshell-kill-input))
+      ;; Hide the input from the user
+      (let ((begin (point))
+             (end))
+        (insert dtach-command)
+        (setq end (point))
+        (put-text-property begin end 'invisible t)
+        (insert "\n"))
+      ;; Enable detached mode
+      (detached--set-buffer-process)
+      (detached-mode)
+      (call-interactively #'eshell-send-input))
+    (message "No active command to attach to on %s" (detached--get-host))))
+
+(defun detached-eshell-detach ()
+  "Detach current `detached' process."
+  (interactive nil eshell-mode)
+  (when detached-buffer-process
+    (when-let* ((process (and eshell-process-list (caar eshell-process-list)))
+                 (dtach-process-p (string= (process-name process) "dtach")))
+      (process-send-string process "\C-\\")
+      (detached--disable-in-buffer (detached-get-process
+                                     (detached-buffer-process-id))))))
+
+;;;;; In buffer commands
+
+(defun detached-edit-note-in-buffer ()
+  "Edit note to process in buffer."
+  (interactive nil detached-mode)
+  (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
+             (process-id (detached-buffer-process-id))
+             (process (detached-get-process process-id)))
+    (detached-edit-process-note process)
+    (message "No detached process in current context")))
+
+(defun detached-copy-output-in-buffer ()
+  "Copy process output in buffer."
+  (interactive nil detached-mode)
+  (if-let* ((process-id (detached-buffer-process-id))
+             (process (detached-get-process process-id)))
+    (detached-copy-process-output process)
+    (message "No detached process in current context")))
+
+(defun detached-copy-command-in-buffer ()
+  "Copy process command in buffer."
+  (interactive nil detached-mode)
+  (if-let* ((process-id (detached-buffer-process-id))
+             (process (detached-get-process process-id)))
+    (detached-copy-process-command process)
+    (message "No detached process in current context")))
+
+(defun detached-switch-to-view ()
+  "Switch to view of the current detached process."
+  (interactive nil detached-mode)
+  (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
+             (process-id (detached-buffer-process-id))
+             (process (detached-get-process process-id)))
+    (if (eq 'view (detached-buffer-process-mode))
+      (message "Already in view")
+      (detached-view-process process))
+    (message "No detached process in current context")))
+
+(defun detached-switch-to-compile ()
+  "Switch to compilation view of the current detached process."
+  (interactive nil detached-mode)
+  (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
+             (process-id (detached-buffer-process-id))
+             (process (detached-get-process process-id)))
+    (if (eq 'compile (detached-buffer-process-mode))
+      (message "Already in compile")
+      (detached-compile-process process))
+    (message "No detached process in current context")))
+
+(defun detached-switch-to-attach ()
+  "Switch to attach of the current detached process."
+  (interactive nil detached-mode)
+  (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
+             (process-id (detached-buffer-process-id))
+             (process (detached-get-process process-id)))
+    (if (eq 'attach (detached-buffer-process-mode))
+      (message "Already in attach")
+      (detached-attach-process process))
+    (message "No detached process in current context")))
+
+(defun detached-switch-to-tail ()
+  "Switch to tail of the current detached process."
+  (interactive nil detached-mode)
+  (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
+             (process-id (detached-buffer-process-id))
+             (process (detached-get-process process-id))
+             (is-not-tail (not (eq 'tail (detached-buffer-process-mode)))))
+    (detached-tail-process process)
+    (message "No detached process in current context")))
 
 ;;;; Support functions
 
-;;;;; Session
+;;;;; Process
 
-(defun detached--determine-session-state (session)
-  "Return t if SESSION is active."
-  (if (file-exists-p
-       (detached--session-file session 'socket))
-      'active
-    'inactive))
+(defun detached--set-buffer-process ()
+  "Set the buffer process variable."
+  (let ((mode (pcase (detached--get-process-config :process-mode)
+                ('create 'attach)
+                ('attach 'attach)
+                ('tail 'tail)
+                ('view 'view)
+                ('compile 'compile)
+                ('note 'note)
+                (_ 'other))))
+    (setq detached-buffer-process `(:id ,detached-process-id :mode ,mode))))
 
+(defun detached--terminate-process (process)
+  "PROCESS has been terminated."
+  (if (detached-db-process-terminated-p (detached-process-id process))
+    (detached-debug-message 'error "terminate" "process already terminated: %s"
+      (detached-process-id process))
 
-(defun detached--valid-dtach-executable-p (session)
-  "Verify that dtach executable is accessible for SESSION."
-  (let ((default-directory (detached-session-directory session)))
-    (detached-connection-local-variables
-     (if (executable-find detached-dtach-program t)
-         t
-       (error "The `detached-dtach-program' doesn't contain a path to a dtach executable")))))
+    ;; Update the process
+    (detached-db-update-process `(:status "terminated") (detached-process-id process))
+    (detached--set-process-exit-code process)
+    (detached--set-process-end-time process)
+    (detached--set-process-output process)
 
-(defun detached--state-transition-p (session)
-  "Return t if SESSION has transitioned from active to inactive."
-  (and
-   (eq 'active (detached--session-state session))
-   (eq 'inactive (detached--determine-session-state session))))
+    ;; Write history
+    (detached--comint-write-history process)
 
-(defun detached--session-accessible-p (session)
-  "Return t if SESSION is accessible."
-  (or (detached-session-localhost-p session)
-      (file-remote-p (detached-session-directory session) nil t)))
+    ;; Shutdown tail processes
+    (detached--terminate-tail-process process)
 
-(defun detached--watched-session-directory-p (directory)
-  "Return t if DIRECTORY is being watched."
-  (alist-get directory
-             detached--watched-session-directories
-             nil nil #'string=))
+    ;; Disable in specific buffers
+    (detached--disable-in-buffer process)
 
-(defun detached--session-local-p (session)
-  "Return t if SESSION is forced to run locally."
-  (detached--session-local session))
+    ;; Notification
+    (funcall detached-notification-function process)))
 
-(defun detached--session-missing-p (session)
-  "Return t if SESSION is missing."
-  (not
-   (file-exists-p
-    (detached--session-file session 'log))))
+(defun detached--terminate-tail-process (process)
+  "Terminate any tail buffer of PROCESS."
+  (when-let ((buffer (detached-process-buffer process 'tail)))
+    (with-current-buffer
+      (kill-process (get-buffer-process (current-buffer))))))
 
-(defun detached--session-header (session)
-  "Return header for SESSION."
-  (string-join
-   `(,(format "Command: %s" (detached-session-command session))
-     ,(format "Working directory: %s" (detached--working-dir-str session))
-     ,(format "Host: %s" (detached-session-host-name session))
-     ,(format "Id: %s" (symbol-name (detached-session-id session)))
-     ,(format "Status: %s" (detached-session-status session))
-     ,(format "Annotation: %s" (if-let ((annotation (detached--session-annotation session))) annotation ""))
-     ,(format "Exit-code: %s" (detached-session-exit-code session))
-     ,(format "Metadata: %s" (detached--metadata-str session))
-     ,(format "Created at: %s" (detached--creation-str session))
-     ,(format "Duration: %s\n" (detached--duration-str session))
-     "")
-   "\n"))
+(cl-defun detached--process-create-cmd (process &key (return-type 'list))
+  "Return command to create a `detached' PROCESS.
 
-(defun detached--session-deduplicate (sessions)
-  "Make car of SESSIONS unique by adding an identifier to it."
-  (let* ((ht (make-hash-table :test #'equal :size (length sessions)))
-         (occurences
-          (thread-last sessions
-                       (seq-group-by #'car)
-                       (seq-map (lambda (it) (seq-length (cdr it))))
-                       (seq-max)))
-         (identifier-width (if (> occurences 1)
-                               (+ (length (number-to-string occurences)) 3)
-                             0))
-         (reverse-sessions (seq-reverse sessions)))
-    (dolist (session reverse-sessions)
-      (if-let (count (gethash (car session) ht))
-          (setcar session (format "%s%s" (car session)
-                                  (truncate-string-to-width
-                                   (propertize (format " (%s)" (puthash (car session) (1+ count) ht)) 'face 'detached-identifier-face)
-                                   identifier-width 0 ?\s)))
-        (puthash (car session) 0 ht)
-        (setcar session (format "%s%s" (car session) (make-string identifier-width ?\s)))))
-    (seq-reverse reverse-sessions)))
+  Optionally specify the RETURN-TYPE."
+  (with-connection-local-variables
+    (let* ((return-string (eq return-type 'string))
+            (command  (if (eq (detached-process-log-type process) 'terminal)
+                        `(,detached-dtach-program
+                           "-c" ,(detached-process-socket process :relative-path t)
+                           "-z" "-r" "none" ,detached-process-shell "-c"
+                           ,(if return-string
+                              (format "\"%s\"" (detached--process-script-cmd process return-string))
+                              (detached--process-script-cmd process return-string)))
+                        `(,detached-dtach-program
+                           "-c" ,(detached-process-socket process :relative-path t)
+                           "-z" "-r" "none" ,detached-process-shell "-c"
+                           ,(if return-string
+                              (format "\"%s\"" (detached--process-tee-cmd process return-string))
+                              (detached--process-tee-cmd process return-string))))))
+      (if return-string
+        (string-join command " ")
+        command))))
 
-(defun detached--decode-session (item)
-  "Return the session associated with ITEM."
-  (cdr (assoc item detached--session-candidates)))
+(defun detached--process-script-cmd (process &optional quote)
+  "Return script command for creating a PROCESS.
 
-(defun detached--create-session-validator (session)
-  "Create a function to validate SESSION.
+  Optionally QUOTE the command."
+  (format "script --quiet --flush --return --log-out %s%s"
+    (detached-process-log process :relative-path t)
+    (if (eq 'command (detached-process-dtach-type process))
+      (if quote
+        (format " --command \\\"%s\\\"" (detached-process-command process))
+        ;; TODO: Is it only quotes that needs to be escape or more is needed here?
+        (format " --command \"%s\"" (string-replace "\"" "\\\"" (detached-process-command process))))
+      "")))
 
-It can take some time for a dtach socket to be created.  Therefore all
-sessions are created with state unknown.  This function creates a
-function to verify that a session was created correctly.  If the
-session is missing its deleted from the database."
-  (let ((session-id (detached-session-id session))
-        (start-time
-         `(:start ,(time-to-seconds (current-time)) :end 0.0 :duration 0.0 :offset 0.0)))
-    (push session-id detached--unvalidated-session-ids)
-    (run-with-timer detached-dtach-socket-creation-delay
-                    nil
-                    (lambda ()
-                      (when (member session-id detached--unvalidated-session-ids)
-                        (when detached-debug-enabled
-                          (message "Session %s is set to active by validator" session-id))
-                        (let ((session (detached--db-get-session session-id)))
-                          (setq detached--unvalidated-session-ids
-                                (delete session-id detached--unvalidated-session-ids))
-                          (setf (detached--session-state session) 'active)
-                          (setf (detached--session-time session) start-time)
-                          (detached--db-update-entry session)))))))
+(defun detached--process-tee-cmd (process &optional quote)
+  "Return tee command for creating a PROCESS.
 
-(defun detached--session-file (session file &optional local)
-  "Return the full path to SESSION's FILE.
+  Optionally QUOTE the command."
+  (format "{ %s; } 2>&1 | tee %s"
+    (if (eq 'command (detached-process-dtach-type process))
+      (if quote
+        (format "%s -c \\\"%s\\\""
+          detached-process-shell
+          (detached-process-command process))
+        (format "%s -c \"%s\""
+          detached-process-shell
+          (detached-process-command process)))
+      (detached-process-command process))
+    (detached-process-log process :relative-path t)))
 
-Optionally make the path LOCAL to host."
-  (let* ((file-name
-          (concat
-           (symbol-name
-            (detached-session-id session))
-           (pcase file
-             ('socket ".socket")
-             ('log ".log"))))
-         (remote-local-path (file-remote-p (expand-file-name file-name (detached-session-directory session)) 'localname))
-         (full-path (expand-file-name file-name (detached-session-directory session))))
-    (if (and local remote-local-path)
-        remote-local-path
-      full-path)))
+(cl-defun detached--process-attach-cmd (process-or-id &key (return-type 'list))
+  "Return command to attach to PROCESS-OR-ID.
 
-(defun detached--cleanup-host-sessions (hostname)
-  "Run cleanup on HOSTNAME sessions."
-  (thread-last (detached--db-get-sessions)
-               (seq-filter (lambda (it) (string= hostname (detached-session-host-name it))))
-               (seq-filter #'detached--session-missing-p)
-               (seq-do #'detached--db-remove-entry)))
+  Optionally specify the RETURN-TYPE."
+  (with-connection-local-variables
+    (let* ((socket (detached-process-socket process-or-id
+                     :relative-path t))
+            (command `(,detached-dtach-program "-a" ,socket)))
+      (if (eq 'list return-type)
+        command
+        (string-join command " ")))))
 
-(defun detached--maybe-watch-session (session)
-  "Maybe watch SESSION."
-  (and (detached-session-active-p session)
-       (not (detached-session-watched-p session))
-       (detached--watch-session-directory
-        (detached-session-directory session))))
+(defun detached--process-tail-cmd (process)
+  "Return tail command for tailing a PROCESS."
+  (let* ((log (detached-process-log process
+                :relative-path t)))
+    (if detached-tail-context-limit
+      `(,detached-tail-program "-F" "-n" ,(number-to-string detached-tail-context-limit) ,log)
+      `(,detached-process-shell "-c" ,(format "%s %s; %s -F -n 0 %s"
+                                        detached-cat-program log
+                                        detached-tail-program log)))))
 
-(defun detached--create-session-directory ()
-  "Create session directory if it doesn't exist."
-  (let ((directory (detached--get-session-directory)))
-    (unless (file-exists-p directory)
-      (make-directory directory t))))
+(defun detached--set-process-config (key value)
+  "Set KEY to VALUE in process config."
+  (setq detached--process-config
+    (plist-put detached--process-config key value)))
 
-(defun detached--get-working-directory ()
-  "Return an abbreviated working directory path."
-  (if-let (remote (file-remote-p default-directory))
-      (replace-regexp-in-string  (expand-file-name remote)
-                                 (concat remote "~/")
-                                 (expand-file-name default-directory))
-    (abbreviate-file-name default-directory)))
+(defun detached--get-process-config (key)
+  "Get value of KEY in process config."
+  (plist-get detached--process-config key))
 
-(defun detached--get-session-directory ()
-  "Return the session directory."
-  (if detached-local-session
-      detached-session-directory
-    (concat (file-remote-p default-directory) detached-session-directory)))
+(cl-defun detached--process-file (process-or-id &key extension (relative-path nil))
+  "Return path to file with EXTENSION for PROCESS-OR-ID.
 
-(cl-defgeneric detached--session-in-context (_mode)
-  "Default implementation."
-  detached-buffer-session)
+Make the path relative to the process host if RELATIVE-PATH is t."
+  (let* ((process (if (numberp process-or-id)
+                    (detached-get-process process-or-id)
+                    process-or-id))
+          (file (expand-file-name (format "detached_process_%s%s" (detached-process-id process) extension)
+                  (detached-process-directory process))))
+    (if (and relative-path (detached-process-remote-p process))
+      (string-remove-prefix (file-remote-p (detached-process-directory process)) file)
+      file)))
 
-(cl-defgeneric detached--detach-session (_mode)
-  "Default implementation."
-  (message "`detached' doesn't know how to detach from a session in this mode"))
+(defun detached--set-process-output (process)
+  "Set the output of PROCESS."
+  (let ((id (detached-process-id process)))
+    (detached-debug-message 'info "set" "output for process %s" id)
+    (detached--async-get-file-content
+      (detached-process-log process)
+      (lambda (content)
+        (detached-db-add-process-output `(:content ,content) id)
+        ;; When the output is in the database we can delete the log
+        (detached--async-delete-file
+          (detached-process-log process)
+          (lambda ()
+            (detached-debug-message 'debug "set" "deleting log was successful for process %s" id)))))))
 
-(cl-defmethod detached--detach-session ((_mode (derived-mode detached-log-mode)))
-  "Detach from session when MODE is `detached-log-mode'."
-  (detached--quit-session-buffer))
+(defun detached--set-process-end-time (process)
+  "Set the PROCESS end-time."
+  (let ((id (detached-process-id process)))
+    (detached--async-file-modification-time
+      (detached-process-log process)
+      (lambda (end-time)
+        (detached-debug-message 'info "set" "end-time for process %s" id)  
+        (detached-db-update-process `(:end-time ,end-time) id)))))
 
-(cl-defmethod detached--detach-session ((_mode (derived-mode shell-mode)))
-  "Detach from session when MODE is `shell-mode'."
-  (if (detached-session-degraded-p detached-buffer-session)
-      (comint-interrupt-subjob)
-    (detached--detach-from-comint-process))
-  (when (string-match detached--shell-command-buffer (buffer-name))
-    (detached--quit-session-buffer)))
+(defun detached--set-process-exit-code (process)
+  "Parse PROCESS log and set its exit code.
 
-(cl-defmethod detached--detach-session ((_mode (derived-mode comint-mode)))
-  "Detach from session when MODE is `comint-mode'."
-  (detached--detach-from-comint-process)
-  (detached--quit-session-buffer))
+The default value is 0 if no exit code is found in the log."
+  (let ((id (detached-process-id process)))
+    (detached-debug-message 'info "set" "exit code for process %s" id)
+    (if (string= "text" (detached-process-log-type process))
+      (detached-db-update-process `(:exit-code 0) id)
+      (detached--async-get-file-content
+        (detached-process-log process)
+        (lambda (content)
+          (let* ((regexp (rx "[COMMAND_EXIT_CODE=\"" (group (one-or-more digit)) "\"]"))
+                  (exit-code
+                    (with-temp-buffer
+                      (insert content)
+                      (goto-char (point-max))
+                      (forward-line -1)
+                      (beginning-of-line)
+                      (if (search-forward-regexp regexp nil t)
+                        (string-to-number (match-string 1))
+                        0))))
+            (detached-db-update-process `(:exit-code ,exit-code) id)))))))
 
-(defun detached--detach-from-comint-process ()
-  "Detach from the underlying `comint' process."
-  (when-let ((active-session (detached-session-active-p
-                              (alist-get (detached-session-id detached-buffer-session)
-                                         detached--sessions)))
-             (dtach-process (get-buffer-process (current-buffer))))
-    (comint-simple-send dtach-process detached--dtach-detach-character)
-    (setq detached-buffer-session nil)))
+(defun detached--get-filename-process (filename)
+  "Return FILENAME's process."
+  (detached-get-process (file-name-base filename)))
 
-(defun detached--quit-session-buffer ()
-  "Quit session buffer."
-  (message "[detached]")
-  (let ((kill-buffer-query-functions nil))
-    (if (= (length (window-list)) 1)
-        (kill-buffer)
-      (kill-buffer-and-window))))
+(defun detached--get-process-data (process-or-id key)
+  "Retrieve the value for KEY from PROCESS-OR-ID."
+  ;; TODO: Move to support section
+  (plist-get
+    (if (numberp process-or-id)
+      (detached-get-process process-or-id)
+      process-or-id)
+    key))
 
-(defun detached--get-duration-statistics (sessions)
-  "Return a plist of duration statistics for SESSIONS."
-  (let* ((durations (seq-map #'detached-session-duration sessions))
-         (mean (/ (seq-reduce #'+ durations 0) (seq-length durations)))
-         (std (sqrt (/ (seq-reduce (lambda (sum duration)
-                                     (+ sum (* (- duration mean)
-                                               (- duration mean))))
-                                   durations
-                                   0.0)
-                       (seq-length durations)))))
-    `(:durations ,durations :mean ,mean :std ,std)))
+;;;;; Comint
 
-(defun detached-shell--attach-input-sender (proc _string)
-  "Attach to `detached--session' and send the attach command to PROC."
-  (let* ((input
-          (detached-session-attach-command detached-current-session
-                                           :type 'string)))
-    (comint-simple-send proc input)))
+(defun detached--comint-redraw-prompt ()
+  "Redraw the prompt if that is the last thing shown in process output."
+  (when-let* ((regexp comint-prompt-regexp)
+               (process-id detached-process-id)
+               (process (detached-get-process process-id))
+               (is-attaching (eq 'attach (plist-get detached--process-config :process-mode)))
+               (is-session (detached-process-session-p process))
+               (buffer (current-buffer)))
+    (with-temp-buffer
+      (insert-file-contents-literally (detached-process-log process))
+      (goto-char (point-max))
+      (when (string-match regexp (car (last (split-string (thing-at-point 'line) "\n"))))
+        (with-current-buffer buffer
+          (comint-send-input nil t)
+          ;; Sleep to make sure the commands are executed in serial
+          (sleep-for 0.1)
+          (comint-clear-buffer))))))
 
-;;;;; Database
+(defun detached--comint-no-echo ()
+  "Avoid having echo of input shown in current comint buffer."
+  (when-let* ((process-id detached-process-id)
+               (process (detached-get-process process-id))
+               (is-session (detached-process-session-p process)))
+    (setq comint-process-echoes t)))
 
-(defun detached--db-initialize ()
-  "Return all sessions stored in database."
-  (let ((db (expand-file-name "detached-sessions.db" detached-db-directory)))
-    (when (file-exists-p db)
-      (with-temp-buffer
-        (insert-file-contents db)
-        (cl-assert (bobp))
-        (if (detached--verify-db-compatibility)
-            (setq detached--sessions
-                  (read (current-buffer)))
-          (warn "Detached database has version %s while minimum version is %s"
-                (detached--db-session-version) detached-minimum-session-version))))))
+(defun detached--comint-save-history-on-kill ()
+  "Add hook to save history when killing current buffer."
+  (add-hook 'kill-buffer-hook #'detached--comint-save-history 0 t))
 
-(defun detached--db-session-version ()
-  "Return `detached-session-version' from database."
-  (let ((header (thing-at-point 'line))
-        (regexp (rx "Detached Session Version: " (group (one-or-more (or digit punct))))))
-    (string-match regexp header)
-    (match-string 1 header)))
+(defun detached--comint-write-history (process)
+  "Write PROCESS history to file."
+  (when-let* ((is-session (detached-process-session-p process))
+               (history-is-set (detached-process-history process))
+               (id (detached-process-id process)))
+    (detached--async-path-exists-p (detached-process-hist process)
+      (lambda (exists)
+        (when exists
+          (detached-debug-message 'info "write-history" "file exists for process %s" id)
+          (when-let* ((count (detached-process-number-of-input process))
+                       (has-input (> count 0))
+                       (separator comint-input-ring-separator))
+            (detached--async-get-file-content (detached-process-hist process)
+              (lambda (content)
+                (when-let* ((full-history (split-string content separator t))
+                             (partial-history (seq-reverse (seq-take (seq-reverse full-history) count))))
+                  (detached-debug-message 'debug "write-history" "partial history extracted for process %s" id)
+                  (detached--async-append-to-file
+                    (format "%s\n" (string-join partial-history separator))
+                    (detached-process-history process)
+                    (lambda (success)
+                      (detached-debug-message 'debug "write-history" "partial history appended with success: %s" success)
+                      (delete-file (detached-process-hist process)))))))))))))
 
-(defun detached--db-insert-entry (session)
-  "Insert SESSION into `detached--sessions' and update database."
-  (push `(,(detached-session-id session) . ,session) detached--sessions)
-  (when detached--update-database
-    (detached--db-update-sessions)))
+(defun detached--comint-save-history ()
+  "Save history from current `comint' process."
+  (let* ((ring comint-input-ring)
+          (index (ring-length ring))
+          (count detached--buffer-history-count)
+          (partial-history-file comint-input-ring-file-name)
+          (process-id (detached-buffer-process-id))
+          (process (and detached-buffer-process (detached-get-process process-id))))
 
-(defun detached--db-remove-entry (session)
-  "Remove SESSION from `detached--sessions', delete log and update database."
-  (let ((log (detached--session-file session 'log)))
-    (when (file-exists-p log)
-      (delete-file log)))
-  (setq detached--sessions
-        (assq-delete-all (detached-session-id session) detached--sessions))
-  (when detached--update-database
-    (detached--db-update-sessions)))
+    ;; Write partial history to comint history file
+    (when (and (or (not process) (not (detached-process-session-p process)))
+            comint-input-ring-file-name)
+      (let ((partial-history
+              (with-temp-buffer
+                (while (> count 0)
+                  (setq count (1- count))
+                  (insert (ring-ref ring (+ index count)) comint-input-ring-separator))
+                (buffer-string))))
+        (detached--async-append-to-file
+          partial-history
+          partial-history-file
+          (lambda (success)
+            (detached-debug-message 'info "save-history"
+              "partial history appended for was succesful %s for process %s" success process-id)))))))
 
-(defun detached--db-update-entry (session)
-  "Update SESSION in `detached--sessions' and the database."
-  (setf (alist-get (detached--session-id session) detached--sessions) session)
-  (when detached--update-database
-    (detached--db-update-sessions)))
+(defun detached--comint-set-history ()
+  "Set process history if process is a session."
+  (when-let* ((process (detached-get-process detached-process-id))
+               (is-session (detached-process-session-p process))
+               ;; TODO: Create a customizable list of allowed origins
+               ;; The reason for this is that we want to avoid
+               ;; processes like ob-shell to write to the history even
+               ;; though that is a session
+               (is-allowed (member (detached-process-origin process)
+                             '(shell))))
+    (detached-db-execute
+      "UPDATE processes SET history = CASE WHEN history IS NULL THEN ? ELSE history END WHERE ID = ?;"
+      `(,(expand-file-name comint-input-ring-file-name) ,(detached-process-id process)))))
 
-(defun detached--db-get-session (id)
-  "Return session with ID."
-  (alist-get id detached--sessions))
+;;;;; Shell
 
-(defun detached--db-get-sessions ()
-  "Return all sessions stored in the database."
-  (seq-map #'cdr detached--sessions))
+(defun detached--shell-input-sender (proc string)
+  "Create a `detached' process based on STRING and send to PROC."
+  (with-connection-local-variables
+    (if (eq 'attach (detached--get-process-config :process-mode))
+      ;; Attach
+      (let* ((process (detached-get-process detached-process-id))
+              (dtach-command (detached--process-attach-cmd process :return-type 'string)))
+        (setq string dtach-command))
+      ;; Create
+      (let* ((process (detached-create-process string))
+              (dtach-command (detached--process-create-cmd process :return-type 'string)))
+        (setq detached-process-id (detached-process-id process))
+        (setq string dtach-command)))
+    (detached--set-buffer-process)
+    (detached-mode)
+    (comint-simple-send proc string)))
 
-(defun detached--db-update-sessions ()
-  "Write `detached--sessions' to database."
-  (run-hooks 'detached-update-db-hooks)
-  (let ((db (expand-file-name "detached-sessions.db" detached-db-directory)))
-    (with-temp-file db
-      (insert (format ";; Detached Session Version: %s\n\n" detached-session-version))
-      (prin1 detached--sessions (current-buffer)))))
+(defun detached--shell-update-working-directory (fn &rest args)
+  "Update working directory if in a detached session before calling FN with ARGS."
+  (when-let* ((process-id (detached-buffer-process-id))
+               (process (detached-get-process process-id))
+               (is-session (detached-process-session-p process)))
+    (detached-db-update-process
+      `(:working-directory ,(expand-file-name
+                              (file-name-as-directory (car args))))
+      process-id))
+  (apply fn args))
 
-(defun detached--read-detached-emacsen ()
-  "Read the PIDs of detached Emacsen."
-  (let ((file (expand-file-name "detached-emacsen" detached-db-directory)))
-    (when (file-exists-p file)
-      (with-temp-buffer
-        (insert-file-contents file)
-        (cl-assert (bobp))
-        (read (current-buffer))))))
+(defun detached--shell-override-history (orig-fun &rest args)
+  "Disable shell history before calling ORIG-FUN with ARGS.
 
-(defun detached--register-detached-emacs ()
-  "Register the Emacs process."
-  (let* ((file (expand-file-name "detached-emacsen" detached-db-directory))
-         (emacs-process (process-attributes (emacs-pid)))
-         (emacsen (detached--read-detached-emacsen)))
-    (setf (alist-get (emacs-pid) emacsen) emacs-process)
-    (with-temp-file file
-      (insert (format ";; Detached Emacsen\n\n"))
-      (prin1 emacsen (current-buffer)))))
+To avoid having the shell history being cluttered with dtach commands
+the `comint-input-ring' is used instead to the record the history."
+  (if detached-shell-enabled
+    (cl-letf (((getenv "HISTFILE") ""))
+      (apply (if (called-interactively-p 'any)
+               #'funcall-interactively #'funcall)
+        orig-fun
+        args))
+    (apply (if (called-interactively-p 'any)
+             #'funcall-interactively #'funcall)
+      orig-fun
+      args)))
 
-(defun detached--primary-detached-emacs-p (session)
-  "Return t if current Emacs is primary Emacs for SESSION."
-  (let ((emacsen (detached--read-detached-emacsen))
-        (initialized-emacsen (detached--session-initialized-emacsen
-                              session)))
-    (thread-last initialized-emacsen
-                 (seq-find (lambda (pid)
-                             (when-let ((emacs-process (alist-get pid emacsen))
-                                        (process-attrs (process-attributes pid)))
-                               (and
-                                ;; Make sure the args are the same
-                                (string= (alist-get 'args emacs-process)
-                                         (alist-get 'args process-attrs))
-                                ;; Make sure process id of the parent is the same
-                                (= (alist-get 'ppid emacs-process)
-                                   (alist-get 'ppid process-attrs))
-                                ;; Make sure current Emacs is the right Emacs
-                                (= pid (emacs-pid)))))))))
+;;;;; Async
 
-(defun detached--update-detached-emacsen ()
-  "Update list of detached Emacsen."
-  (with-temp-file (expand-file-name "detached-emacsen" detached-db-directory)
-    (insert (format ";; Detached Emacsen\n\n"))
-    (prin1 detached--current-emacsen (current-buffer))))
+(defun detached--async-path-exists-p (path callback)
+  "Check if PATH exists asynchronously and call CALLBACK with result.
+PATH should be a full path (local or remote).
+For remote paths (e.g., /ssh:host:/path), the remote connection info
+ is extracted.
+For local paths, `default-directory' is used as-is.
+CALLBACK is called with t if the path exists, nil otherwise."
+  (detached-debug-message 'debug "async" "check if path exists for for: %s" path)
+  (let* ((parsed-path (file-remote-p path 'localname 'never))
+          (default-directory (if parsed-path
+                               (file-remote-p path nil 'never)  ; Extract /ssh:host: part
+                               default-directory))
+          (local-path (or parsed-path path))  ; Use local part for remote, full path for local
+          (process (start-file-process
+                     "detached-core-path-exists-check"
+                     nil
+                     "test" "-e" local-path)))
+    (set-process-sentinel
+      process
+      (lambda (proc _event)
+        (when (memq (process-status proc) '(exit signal))
+          (let ((exit-code (process-exit-status proc)))
+            (funcall callback (zerop exit-code))))))
+    process))
 
-(defun detached--active-detached-emacsen ()
-  "Return a list of active detached Emacsen."
-  (thread-last (detached--read-detached-emacsen)
-               (seq-filter (lambda (emacs-process)
-                             (when-let ((process-attrs (process-attributes (car emacs-process))))
-                               (and
-                                ;; Make sure the args are the same
-                                (string= (alist-get 'args (cdr emacs-process))
-                                         (alist-get 'args process-attrs))
-                                ;; Make sure process id of the parent is the same
-                                (= (alist-get 'ppid (cdr emacs-process))
-                                   (alist-get 'ppid process-attrs))))))))
+(defun detached--async-delete-file (file callback)
+  "Delete FILE asynchronously and call CALLBACK if successful.
+CALLBACK is called with no arguments only if the deletion
+succeeds (exit code 0).
+Works with local and TRAMP paths."
+  (let* ((default-directory (file-name-directory file))
+          (process (start-file-process
+                     "detached-core-delete-file"
+                     nil
+                     "rm"
+                     (if (file-remote-p file)
+                       (file-remote-p file 'localname 'never)
+                       file))))
+    (set-process-sentinel
+      process
+      (lambda (proc _event)
+        (when (memq (process-status proc) '(exit signal))
+          (let ((exit-code (process-exit-status proc)))
+            (when (zerop exit-code)
+              (funcall callback))))))
+    process))
 
-(defun detached--get-initialized-session (session)
-  "Return an initialized copy of SESSION."
-  (if (detached-session-uninitialized-p session)
-      (progn
-        (detached--initialize-session session)
-        (detached--db-update-sessions)
-        (detached--db-get-session (detached-session-id session)))
-    session))
+(defun detached--async-get-file-content (file callback)
+  "Get content of FILE into asynchronously and call CALLBACK.
+CALLBACK is called with the content, or nil on error.
+Works with local and TRAMP paths."
+  (let* ((temp-buffer (generate-new-buffer " *detached-core-insert-file*"))
+          (process (start-file-process
+                     "detached-core-insert-file"
+                     temp-buffer
+                     "cat"
+                     (if (file-remote-p file)
+                       (file-remote-p file 'localname 'never)
+                       file))))
+    (set-process-sentinel
+      process
+      (lambda (proc _event)
+        (when (memq (process-status proc) '(exit signal))
+          (let ((exit-code (process-exit-status proc)))
+            (if (zerop exit-code)
+              (let ((content (with-current-buffer (process-buffer proc)
+                               (buffer-string))))
+                (funcall callback content))
+              (funcall callback nil)))
+          (kill-buffer (process-buffer proc)))))
+    process))
 
-(defun detached--verify-db-compatibility ()
-  "Verify that the database version is compatible with the package."
-  (let ((minimum-version
-         (detached--decode-version-string detached-minimum-session-version))
-        (db-version
-         (detached--decode-version-string (detached--db-session-version))))
-    (if (> (plist-get db-version :major) (plist-get minimum-version :major))
-        t
-      (when (= (plist-get db-version :major) (plist-get minimum-version :major))
-        (if (> (plist-get db-version :minor) (plist-get minimum-version :minor))
-            t
-          (when (= (plist-get db-version :minor) (plist-get minimum-version :minor))
-            (if (> (plist-get db-version :patch) (plist-get minimum-version :patch))
-                t
-              (when (= (plist-get db-version :patch) (plist-get minimum-version :patch))
-                (>= (plist-get db-version :revision) (plist-get minimum-version :revision))))))))))
+(defun detached--async-append-to-file (content file callback)
+  "Append CONTENT to FILE asynchronously and call CALLBACK when done.
+CALLBACK is called with t on success, or nil on error.
+Works with local and TRAMP paths."
+  (let* ((temp-buffer (generate-new-buffer " *detached-core-append-file*"))
+          (default-directory (file-name-directory file))
+          (local-file (if (file-remote-p file)
+                        (file-remote-p file 'localname)
+                        file))
+          ;; Use shell-quote-argument to properly escape all special chars
+          (command (format "printf '%%s' %s >> %s"
+                     (shell-quote-argument content)
+                     (shell-quote-argument local-file)))
+          (process (start-file-process-shell-command
+                     "detached-core-append-file"
+                     temp-buffer
+                     command)))
+    (set-process-sentinel
+      process
+      (lambda (proc _event)
+        (when (memq (process-status proc) '(exit signal))
+          (let ((exit-code (process-exit-status proc)))
+            (funcall callback (zerop exit-code)))
+          (kill-buffer (process-buffer proc)))))
+    process))
+
+(defun detached--async-list-files (directory callback &optional predicate)
+  "List files in DIRECTORY asynchronously and call CALLBACK with results.
+CALLBACK is called with a list of filenames (strings) in the directory.
+PREDICATE is an optional function that takes a filename and returns non-nil
+to include it in the results. If nil, all files are included.
+Works with local and TRAMP paths."
+  (let* ((default-directory (file-name-directory directory))
+          (buffer (generate-new-buffer " *detached-core-list-files*"))
+          (local-directory-name (if (file-remote-p directory)
+                                  (file-remote-p directory 'localname 'never)
+                                  directory))
+          (process (start-file-process
+                     "detached-core-list-files"
+                     buffer
+                     "ls"
+                     "-1"  ; One file per line
+                     local-directory-name)))
+    (set-process-sentinel
+      process
+      (lambda (proc _event)
+        (when (memq (process-status proc) '(exit signal))
+          (let ((exit-code (process-exit-status proc)))
+            (if (zerop exit-code)
+              (with-current-buffer (process-buffer proc)
+                (let* ((all-files (split-string (buffer-string) "\n" t))
+                        (filtered-files (if predicate
+                                          (seq-filter predicate all-files)
+                                          all-files)))
+                  (funcall callback filtered-files)))
+              (funcall callback nil)))
+          (kill-buffer (process-buffer proc)))))
+    process))
+
+(defun detached--async-file-modification-time (filename callback)
+  "Get modification time of FILENAME asynchronously and call CALLBACK with result."
+  (let* ((default-directory (file-name-directory filename))
+          (buffer (generate-new-buffer " *detached-file-modification-time*"))
+          ;; ls -n is more portable
+          (process (start-file-process
+                     "detached-core-file-modification-time"
+                     buffer
+                     "perl" "-e"
+                     (format "print((stat('%s'))[9])"
+                       (or (file-remote-p filename 'localname 'never)
+                         filename)))))
+    (set-process-sentinel
+      process
+      (lambda (proc _event)
+        (when (memq (process-status proc) '(exit signal))
+          (unwind-protect
+            (if (zerop (process-exit-status proc))
+              (with-current-buffer (process-buffer proc)
+                (let ((timestamp-str (string-trim (buffer-string))))
+                  (if (string-match-p "^[0-9]+$" timestamp-str)
+                    (funcall callback (string-to-number timestamp-str))
+                    (funcall callback nil))))
+              (funcall callback nil))
+            (when (buffer-live-p (process-buffer proc))
+              (kill-buffer (process-buffer proc)))))))
+    process))
+
+;;;;; Eshell
+
+(defun detached--eshell-parse-arguments (fn &rest args)
+  "Override FN parser and ARGS.
+
+  Replace the output with `detached' generated command."
+  (if detached--process-config
+    (let* ((command (buffer-substring-no-properties
+			          eshell-last-output-end (1- (point))))
+            (process (detached-create-process command))
+            (detached-process-id (detached-process-id process))
+            (dtach-command (detached--process-create-cmd process :return-type 'list)))
+      (detached--set-buffer-process)
+      (detached-mode)
+      dtach-command)
+    (apply fn args)))
 
 ;;;;; Other
 
-(defun detached--decode-version-string (version)
-  "Return a decode property list of VERSION."
-  (let ((version-regexp
-         (rx (group (one-or-more digit)) "."
-             (group (one-or-more digit)) "."
-             (group (one-or-more digit)) "."
-             (group (one-or-more digit)))))
-    (when (string-match version-regexp version)
-      `(:major ,(string-to-number (match-string 1 version))
-               :minor ,(string-to-number (match-string 2 version))
-               :patch ,(string-to-number (match-string 3 version))
-               :revision ,(string-to-number (match-string 4 version))))))
+(defun detached--should-log (level)
+  "Return non-nil if LEVEL is equal or more verbose than `detached-debug-level'."
+  (let ((levels '((error . 1)
+                   (warn . 2)
+                   (info . 3)
+                   (debug . 4))))
+    (<= (or (cdr (assq level levels)) 0)
+      (or (cdr (assq detached-debug-level levels)) 0))))
 
-(defun detached--dtach-arg ()
-  "Return dtach argument based on `detached-session-mode'."
-  (pcase detached-session-mode
-    ('detached "-n")
-    ('attached "-c")
-    ('attach "-a")
-    (_ (error "`detached-session-mode' has an unknown value"))))
+(defun detached--get-buffer-name (process-or-id mode)
+  "Get the buffer-name for PROCESS-OR-ID when in MODE."
+  (format "detached-process[%s]:%s" mode process-or-id))
 
-(defun detached--session-state-transition-update (session &optional approximate)
-  "Update SESSION due to state transition.
+(defun detached--file-process-id (filename)
+  "Return the process-id from the FILENAME if it matches the expected pattern."
+  (let* ((file (file-name-base filename))
+          (prefix "detached_process_")
+          (regex (concat "^" (regexp-quote prefix) "\\([0-9]+\\)$")))
+    (when (string-match regex file)
+      (string-to-number (match-string 1 file)))))
 
-Optionally specify if the end-time should be APPROXIMATE or not."
-  (let ((session-size (file-attribute-size
-                       (file-attributes
-                        (detached--session-file session 'log))))
-        (session-time (detached--update-session-time session approximate))
-        (status-fun (detached-session-status-function session)))
-    (setf (detached--session-size session) session-size)
-    (setf (detached--session-time session) session-time)
-    (setf (detached--session-state session) 'inactive)
-    (setf (detached--session-status session) (funcall status-fun session)))
+(defun detached--note-title-parser (content)
+  "Return the title of the content."
+  (string-trim
+    (replace-regexp-in-string "^[*#]*\\s-*" ""
+      (car (split-string content "\n")))))
 
-  ;; Send notification
-  (funcall detached-notification-function session)
+(defun detached--enable-in-buffer ()
+  "Function to conditionally enable `detached-mode' in current buffer."
+  (when detached-process-id
+    (detached-mode)
+    (detached--set-buffer-process)))
 
-  ;; Update session in database
-  (detached--db-update-entry session)
+(defun detached--disable-in-buffer (process)
+  "Disable detached in PROCESS's attached buffer."
+  (when-let* ((disable-modes '(shell-mode eshell-mode))
+               (is-command (detached-process-command-p process))
+               (attached-buffer (detached-process-buffer process 'attach)))
+    (with-current-buffer attached-buffer
+      (when (memq major-mode disable-modes)
+        (setq detached-buffer-process nil)
+        (detached-mode -1)))))
 
-  ;; Execute callback
-  (funcall (detached-session-callback-function session)
-           session))
+(defun detached--generate-metadata ()
+  "Return an alist of process's metadata."
+  ;; TODO: Rework this function
+  (seq-map (lambda (annotator)
+             (let ((name (car annotator))
+                    (func (cdr annotator)))
+               `(,name . ,(funcall func))))
+    detached-metadata-annotators))
 
-(defun detached--detached-command (session)
-  "Return the detached command for SESSION.
+(defun detached--get-process-directory (host)
+  "Return process directory for HOST."
+  (cond ((eq host 'local)
+          (if (file-remote-p default-directory)
+            ;; If requested a local directory, but default-directory
+            ;; is on a remote machine fallback to local
+            ;; detached-process-directory
+            detached-process-directory
+            detached-process-directory))
+    ((eq host 'remote)
+      (if-let ((remote-prefix (file-remote-p default-directory)))
+        (with-connection-local-variables
+          (concat remote-prefix detached-process-directory))
+        detached-process-directory))
+    ;; No host specified
+    (t (if-let ((remote-prefix (file-remote-p default-directory)))
+         (with-connection-local-variables
+           (concat remote-prefix detached-process-directory))
+         detached-process-directory))))
 
-If SESSION is degraded fallback to a command that doesn't rely on tee."
-  (let* ((log (detached--session-file session 'log t))
-         (begin-shell-group (if (string= "fish" (file-name-nondirectory detached-shell-program))
-                                "begin;"
-                              "{"))
-         (end-shell-group (if (or (string= "fish" (file-name-nondirectory detached-shell-program)))
-                              "end"
-                            "}"))
-         (redirect
-          (if (detached--session-degraded session)
-              (format "&> %s" log)
-            (format "2>&1 | %s %s" detached-tee-program log)))
-         (shell (format "%s -c" detached-shell-program))
-         (command
-          (shell-quote-argument
-           (format "if %s; then true; else echo \"[detached-exit-code: $?]\"; fi"
-                   (if (and (detached-session-terminal-data-p session)
-                            detached-terminal-data-command)
-                       (format "TERM=eterm-color %s"
-                               (format
-                                (detached--get-terminal-data-command)
-                                (detached-session-command session)))
-                     (detached-session-command session))))))
-    (format "%s %s %s; %s %s" begin-shell-group shell command end-shell-group redirect)))
+(defun detached--get-process-working-directory (host)
+  "Return process working directory for HOST."
+  (cond ((eq host 'local)
+          (if (file-remote-p default-directory)
+            ;; If requested a local directory, but default-directory
+            ;; is on a remote machine fallback to local
+            ;; detached-process-directory
+            detached-process-directory
+            default-directory))
+    ((eq host 'remote)
+      default-directory
+      (if (file-remote-p default-directory)
+        default-directory
+        detached-process-directory))
+    ;; No host specified
+    (t default-directory)))
 
-(defun detached--get-terminal-data-command ()
-  "Return terminal data command."
-  (pcase detached-terminal-data-command
-    ('gnu/linux (concat detached-script-program " --quiet --flush --return --command \"%s\" /dev/null"))
-    ('darwin (concat detached-script-program " -F -q /dev/null %s"))
-    ((and (pred stringp) command) command)
-    (_ (error "Unable to determine script command, set `detached-terminal-data-command' properly"))))
+(defun detached--output-hide-script-output (process)
+  "Hide script output from PROCESS."
+  (when (eq 'terminal (detached-process-log-type process))
+    ;; Remove header
+    (save-excursion
+      (goto-char (point-min))
+      (delete-region (point) (progn (forward-line 1) (point))))
 
-(defun detached--text-mode (command)
-  "Return the text mode to run in COMMAND in."
-  (if (seq-find (lambda (regexp)
-                  (string-match-p regexp command))
-                detached-plain-text-commands)
-      'plain-text
-    'terminal-data))
+    (when (equal "terminated" (detached-process-status process))
+      ;; Remove footer
+      (save-excursion
+        (goto-char (point-max))
+        (delete-region (point) (progn (forward-line -2) (point)))))))
 
-(defun detached--host ()
-  "Return a cons with (host . type)."
-  (let ((remote
-         (and (file-remote-p default-directory)
-              (not detached-local-session))))
-    `(,(if remote (file-remote-p default-directory 'host) (system-name)) . ,(if remote 'remotehost 'localhost))))
+(defun detached--get-host ()
+  "Return the name of the host."
+  (or (file-remote-p default-directory 'host)
+    (system-name)))
 
-(defun detached--update-session-time (session &optional approximate)
-  "Update SESSION's time property.
+;;;; Modes
 
-If APPROXIMATE, use latest modification time of SESSION's
-log to deduce the end time."
-  (let* ((start-time (plist-get (detached--session-time session) :start))
-         (end-time))
-    (if approximate
-        (setq end-time
-              (time-to-seconds
-               (file-attribute-modification-time
-                (file-attributes
-                 (detached--session-file session 'log)))))
-      (setq end-time (time-to-seconds)))
-    `(:start ,start-time :end ,end-time :duration ,(- end-time start-time))))
-
-(defun detached--create-id (command)
-  "Return a hash identifier for COMMAND."
-  (let ((current-time (number-to-string (time-to-seconds))))
-    (secure-hash 'md5 (concat command current-time))))
-
-(defun detached--env-message-filter (str)
-  "Remove `detached-env' message in STR."
-  (replace-regexp-in-string "\n?.*detached-exit-code:.*\n?" "" str))
-
-(defun detached--dtach-eof-message-filter (str)
-  "Remove `detached--dtach-eof-message' in STR."
-  (replace-regexp-in-string (format "\n?%s\^M\n" detached--dtach-eof-message) "" str))
-
-(defun detached--dtach-detached-message-filter (str)
-  "Remove `detached--dtach-detached-message' in STR."
-  (replace-regexp-in-string (format "\n?%s\n" detached--dtach-detached-message) "" str))
-
-(defun detached--watch-session-directory (session-directory)
-  "Watch for events in SESSION-DIRECTORY."
-  (unless (detached--watched-session-directory-p session-directory)
-    (push
-     `(,session-directory . ,(file-notify-add-watch
-                              session-directory
-                              '(change)
-                              #'detached-session-directory-event))
-     detached--watched-session-directories)))
-
-(defun detached-session-directory-event (event)
-  "Act on an EVENT in a directory in `detached--watched-session-directories'.
-
-If event is caused by the deletion of a socket, locate the related
-session and trigger a state transition."
-  (pcase-let* ((`(,_ ,action ,file) event))
-    ;; Session becomes inactive
-    (when (and (eq action 'deleted)
-               (string= "socket" (file-name-extension file)))
-
-      (when-let* ((id (intern (file-name-base file)))
-                  (session (detached--db-get-session id))
-                  (session-directory (detached-session-directory session))
-                  (is-primary
-                   (detached--primary-detached-emacs-p session)))
-        (when detached-debug-enabled
-          (message "Session %s is set to inactive by notify-watch event" (detached-session-id session)))
-
-        ;; Remove from un-validated sessions
-        (setq detached--unvalidated-session-ids
-              (delete id detached--unvalidated-session-ids))
-
-        ;; Update session
-        (detached--session-state-transition-update session)
-
-        ;; Remove session directory from `detached--watch-session-directory'
-        ;; if there is no active session associated with the directory
-        (unless
-            (thread-last (detached--db-get-sessions)
-                         (seq-filter #'detached-session-active-p)
-                         (seq-map #'detached-session-directory)
-                         (seq-uniq)
-                         (seq-filter (lambda (it) (string= it session-directory))))
-          (file-notify-rm-watch
-           (alist-get session-directory detached--watched-session-directories nil nil #'string=))
-          (setq detached--watched-session-directories
-                (assoc-delete-all session-directory detached--watched-session-directories)))))
-
-    ;; Session becomes active
-    (when (and (eq action 'created)
-               (string= "log" (file-name-extension file)))
-      (when-let* ((id (intern (file-name-base file)))
-                  (session (detached--db-get-session id))
-                  (session-directory (detached-session-directory session))
-                  (is-primary (detached--primary-detached-emacs-p session)))
-        (when detached-debug-enabled
-          (message "Session %s is set to active by notify-watch event" (detached-session-id session)))
-        (setq detached--unvalidated-session-ids
-              (delete (detached-session-id session) detached--unvalidated-session-ids))
-        (setf (detached--session-state session) 'active)
-        (setf (detached--session-time session) `(:start ,(time-to-seconds (current-time)) :end 0.0 :duration 0.0 :offset 0.0))
-        (detached--db-update-entry session)))))
-
-(defun detached--initialize-session (session)
-  "Initialize SESSION."
-  (puthash (detached-session-id session) 'initialized detached--hashed-sessions)
-
-  (let* ((emacsen
-          (thread-last `(,(emacs-pid) ,@(detached--session-initialized-emacsen session))
-                       (seq-filter (lambda (it)
-                                     (alist-get it detached--current-emacsen)))
-                       (seq-uniq))))
-    (setf (detached--session-initialized-emacsen session) emacsen))
-
-  (if (detached-session-active-p session)
-      (if (detached--state-transition-p session)
-          (detached--session-state-transition-update session 'approximate)
-        (detached--db-update-entry session)
-        (detached--watch-session-directory (detached-session-directory session)))))
-
-(defun detached--uninitialized-sessions ()
-  "Return a list of uninitialized sessions."
-  (seq-filter #'detached-session-uninitialized-p
-              (detached--db-get-sessions)))
-
-(defun detached--db-directory-event (event)
-  "Act on EVENT in `detached-db-directory'.
-
-If event is cased by an update to the `detached' database, re-initialize
-`detached--sessions'."
-  (pcase-let* ((`(,_descriptor ,action ,file) event)
-               (database-updated (and (string-match "detached-sessions.db$" file)
-                                      (or (eq 'attribute-changed action)
-                                          (eq 'changed action))))
-               (detached--current-emacsen (detached--active-detached-emacsen)))
-    (when database-updated
-      ;; Re-initialize the sessions
-      (detached--db-initialize)
-      ;; Initialize unknown sessions
-      (seq-do (lambda (session)
-                (unless (gethash (detached-session-id session) detached--hashed-sessions)
-                  (if (not (detached--session-accessible-p session))
-                      (puthash (detached-session-id session) 'uninitialized detached--hashed-sessions)
-                    (detached--initialize-session session))))
-              (detached--db-get-sessions)))))
-
-(defun detached--annotation-widths (sessions annotation-format)
-  "Return widths for ANNOTATION-FORMAT based on SESSIONS."
-  (seq-map (lambda (it) (detached--annotation-width sessions it)) annotation-format))
-
-(defun detached--annotation-width (sessions annotation)
-  "Determine width for ANNOTATION based on SESSIONS."
-  (let ((annotation-fun (plist-get annotation :function))
-        (width (plist-get annotation :width)))
-    `(,annotation-fun .
-                      ,(thread-last sessions
-                                    (seq-map annotation-fun)
-                                    (seq-map #'length)
-                                    (seq-max)
-                                    (min width)))))
-
-(defun detached--generate-buffer (name reuse-p &optional number)
-  "Reuse or generate new buffer like built-in function `generate-new-buffer'.
-NAME is used the same way as `generate-new-buffer' but if a buffer which
-REUSE-P for buffer returns nil, return buffer instead.
-
-NUMBER is used internally for recursive calls, but can be used to
-start searching at NUMBER offset."
-  (let* ((buffer-name (if number
-                          (format "%s<%d>" name number)
-                        name))
-         (buffer (get-buffer buffer-name))
-         (number (or number 1)))
-    (if (and buffer (not (funcall reuse-p buffer)))
-        (detached--generate-buffer name reuse-p (1+ number))
-      (get-buffer-create buffer-name))))
-
-(defun detached--metadata-git-branch ()
-  "Return current git branch."
-  (let ((args '("symbolic-ref" "HEAD" "--short")))
-    (with-temp-buffer
-      (when (= 0 (apply #'process-file `("git" nil t nil ,@args)))
-        (unless (bobp)
-          (goto-char (point-min))
-          (buffer-substring-no-properties (point) (line-end-position)))))))
-
-;;;;; UI
-
-(defun detached--metadata-str (session)
-  "Return SESSION's metadata as a string."
-  (string-join
-   (thread-last (detached--session-metadata session)
-                (seq-filter (lambda (it) (cdr it)))
-                (seq-map
-                 (lambda (it)
-                   (concat (symbol-name (car it)) ": " (cdr it)))))
-   ""))
-
-(defun detached--duration-str (session)
-  "Return SESSION's duration time."
-  (if (detached-session-started-p session)
-      (detached--duration-str2 (detached-session-duration session))
-    ""))
-
-(defun detached--duration-str2 (duration)
-  "Return propertized DURATION."
-  (let* ((duration (round duration))
-         (hours (/ duration 3600))
-         (minutes (/ (mod duration 3600) 60))
-         (seconds (mod duration 60)))
-    (cond ((> duration (* 60 60)) (format "%sh %sm %ss" hours minutes seconds))
-          ((> duration 60) (format "%sm %ss" minutes seconds))
-          (t (format "%ss" seconds)))))
-
-(defun detached--creation-str (session)
-  "Return SESSION's creation time."
-  (if (detached-session-started-p session)
-      (format-time-string
-       "%b %d %H:%M"
-       (detached-session-start-time session))
-    ""))
-
-(defun detached--size-str (session)
-  "Return the size of SESSION's output."
-  (if (detached-session-active-p session)
-      ""
-    (file-size-human-readable
-     (detached--session-size session))))
-
-(defun detached--status-str (session)
-  "Return string if SESSION has failed."
-  (pcase (detached-session-status session)
-    ('failure "!")
-    ('success "")
-    ('unknown "")))
-
-(defun detached--state-str (session)
-  "Return string based on SESSION state."
-  (pcase (detached-session-state session)
-    ('active (if (detached--session-accessible-p session)
-                 "*"
-               "?"))
-    ('inactive "")
-    ('unknown "?")))
-
-(defun detached--working-dir-str (session)
-  "Return working directory of SESSION."
-  (let ((working-directory
-         (detached-session-working-directory session)))
-    (if-let ((remote (file-remote-p working-directory)))
-        (string-remove-prefix remote working-directory)
-      working-directory)))
-
-(defun detached--host-str (session)
-  "Return host name of SESSION."
-  (detached-session-host-name session))
-
-;;;; Minor modes
-
-(defvar detached-shell-mode-map
-  (let ((map (make-sparse-keymap)))
-    (define-key map (kbd detached-detach-key) #'detached-detach-session)
-    (define-key map (kbd "C-c C-.") #'detached-describe-session)
-    map)
-  "Keymap for `detached-shell-mode'.")
+;;;;; Major modes
 
 ;;;###autoload
-(define-minor-mode detached-shell-mode
-  "Integrate `detached' in `shell-mode'."
-  :lighter " detached-shell"
-  :keymap (let ((map (make-sparse-keymap)))
-            map)
-  (if detached-shell-mode
-      (dolist (filter detached-shell-mode-filter-functions)
-        (add-hook 'comint-preoutput-filter-functions filter 0 t))
-    (dolist (filter detached-shell-mode-filter-functions)
-      (remove-hook 'comint-preoutput-filter-functions filter t))))
-
-;;;; Major modes
-
-(defvar detached-log-mode-map
-  (let ((map (make-sparse-keymap)))
-    (define-key map (kbd detached-detach-key) #'detached-detach-session)
-    (define-key map (kbd "C-c C-.") #'detached-describe-session)
-    map)
-  "Keymap for `detached-log-mode'.")
-
-;;;###autoload
-(define-derived-mode detached-log-mode nil "Detached Log"
-  "Major mode for `detached' logs."
-  (when detached-filter-ansi-sequences
+(define-derived-mode detached-output-mode special-mode "Detached"
+  "Major mode for detached process output."
+  (let ((buffer-read-only nil))
     (comint-carriage-motion (point-min) (point-max))
-    (set-buffer-modified-p nil)
-    (ansi-color-apply-on-region (point-min) (point-max)))
-  (read-only-mode t))
+    (ansi-color-apply-on-region (point-min) (point-max))
+    (when-let* ((process (or (when-let* ((id detached-process-id))
+                               (detached-get-process id))
+                           (detached--get-filename-process
+                             (buffer-file-name)))))
+      (detached--output-hide-script-output process))
+    (set-buffer-modified-p nil))
+  (setq buffer-read-only t))
 
-;; TODO Deprecate the following functions:
+;;;;; Minor modes
 
-(cl-defgeneric detached--shell-command (entity &optional concat)
-  "Return shell command for ENTITY optionally CONCAT.")
+(defvar detached-mode-map
+  (let ((map (make-sparse-keymap)))
+	map)
+  "Keymap for `detached-mode'.")
 
-(cl-defmethod detached--shell-command ((command string) &optional concat)
-  "Return shell command for COMMAND.
-
-Optionally CONCAT the command return command into a string."
-  (detached--shell-command (detached-create-session command) concat))
-
-(cl-defmethod detached--shell-command ((session detached-session) &optional concat)
-  "Return shell command for SESSION.
-
-Optionally CONCAT the command return command into a string."
-  (if (detached--session-degraded session)
-      (detached--tail-command session concat)
-    (detached--dtach-command session concat)))
-
-(cl-defgeneric detached--tail-command (entity &optional concat)
-  "Return tail command for ENTITY optionally CONCAT.")
-
-(cl-defmethod detached--tail-command ((command string) &optional concat)
-  "Return tail command for COMMAND.
-
-Optionally CONCAT the command return command into a string."
-  (detached--tail-command (detached-create-session command) concat))
-
-(cl-defmethod detached--tail-command ((session detached-session) &optional concat)
-  "Return tail command for SESSION.
-
-Optionally CONCAT the command return command into a string."
-  (detached-connection-local-variables
-   (let* ((log (detached--session-file session 'log t))
-          (tail-command `(,detached-tail-program "-F"
-                                                 "-n"
-                                                 ,(number-to-string detached-session-context-lines)
-                                                 ,log)))
-     (cond ((eq 'detached detached-session-mode)
-            (detached--dtach-command session))
-           ((eq 'attached detached-session-mode)
-            (let ((detached-session-mode 'detached)
-                  (detached-current-session session))
-              (detached-start-session (detached-session-command session))
-              (if concat
-                  (string-join tail-command " ")
-                tail-command)))
-           ((eq 'attach detached-session-mode)
-            (if concat
-                (string-join tail-command " ")
-              tail-command))))))
-
-(cl-defgeneric detached--dtach-command (entity &optional concat)
-  "Return dtach command for ENTITY optionally CONCAT.")
-
-(cl-defmethod detached--dtach-command ((command string) &optional concat)
-  "Return dtach command for COMMAND.
-
-Optionally CONCAT the command return command into a string."
-  (detached--dtach-command (detached-create-session command) concat))
-
-(cl-defmethod detached--dtach-command ((session detached-session) &optional concat)
-  "Return dtach command for SESSION.
-
-Optionally CONCAT the command return command into a string."
-  (detached-connection-local-variables
-   (let* ((socket (detached--session-file session 'socket t))
-          (log (detached--session-file session 'log t))
-          (dtach-arg (detached--dtach-arg)))
-     (if (eq detached-session-mode 'attach)
-         (if concat
-             (string-join
-              `(,(when detached-show-session-context
-                   (format  "%s -n %s %s;" detached-tail-program detached-session-context-lines log))
-                ,detached-dtach-program
-                ,dtach-arg
-                ,socket
-                "-r none")
-              " ")
-           (append
-            (when detached-show-session-context
-              `(,detached-tail-program "-n"
-                                       ,(number-to-string detached-session-context-lines)
-                                       ,(concat log ";")))
-            `(,detached-dtach-program ,dtach-arg ,socket "-r" "none")))
-       (if concat
-           (string-join
-            `(,detached-dtach-program
-              ,dtach-arg
-              ,socket "-z"
-              ,detached-shell-program "-c"
-              ,(shell-quote-argument (detached--detached-command session)))
-            " ")
-         `(,detached-dtach-program
-           ,dtach-arg ,socket "-z"
-           ,detached-shell-program "-c"
-           ,(detached--detached-command session)))))))
+;;;###autoload
+(define-minor-mode detached-mode
+  "Minor mode which is enabled when the process is `detached'."
+  :lighter " Detached"
+  :keymap (let ((map (make-sparse-keymap)))
+			map))
 
 (provide 'detached)
 

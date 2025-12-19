@@ -1,6 +1,6 @@
 ;;; detached-consult.el --- Detached interface using Consult multi sources -*- lexical-binding: t -*-
 
-;; Copyright (C) 2021-2022  Free Software Foundation, Inc.
+;; Copyright (C) 2021-2024  Free Software Foundation, Inc.
 
 ;; This file is part of GNU Emacs.
 
@@ -20,7 +20,7 @@
 ;;; Commentary:
 
 ;; This package integrates `detached' with `consult'[1].  The package
-;; provides a command `detached-consult-session' which provides multiple session sources.
+;; provides a command `detached-consult-process' which provides multiple process sources.
 ;;
 ;; [1] https://github.com/minad/consult
 
@@ -35,30 +35,27 @@
 ;;;; Variables
 
 (defcustom detached-consult-hidden-predicates nil
-  "Predicates for sessions that should be hidden."
+  "Predicates for processs that should be hidden."
   :type '(repeat function)
   :group 'detached)
 
 (defcustom detached-consult-sources
-  '(detached-consult--source-session
-	detached-consult--source-active-session
-	detached-consult--source-inactive-session
-	detached-consult--source-hidden-session
-	detached-consult--source-success-session
-	detached-consult--source-failure-session
-	detached-consult--source-local-session
-	detached-consult--source-remote-session
-	detached-consult--source-current-session)
-  "Sources used by `detached-consult-session'.
+  '(detached-consult--source-process
+	detached-consult--source-running-process
+	detached-consult--source-terminated-process
+    detached-consult--source-failed-process
+    detached-consult--source-succeeded-process
+    detached-consult--source-remote-process)
+  "Sources used by `detached-consult-process'.
 
 See `consult-multi' for a description of the source values."
   :type '(repeat symbol)
   :group 'detached)
 
-(defvar detached-consult--source-session
+(defvar detached-consult--source-process
   `(:category detached
-			  :annotate detached-session-annotation
-			  :action (lambda (x) (detached-open-session (detached--decode-session x)))
+			  :annotate detached--process-annotation-info
+			  :action (lambda (x) (detached-view-process (detached--decode-process x)))
 			  :items
 			  ,(lambda ()
 				 (mapcar #'car
@@ -67,137 +64,90 @@ See `consult-multi' for a description of the source values."
 							(seq-find (lambda (predicate)
 										(apply predicate `(,(cdr x))))
 									  detached-consult-hidden-predicates))
-						  (detached-session-candidates (detached-get-sessions))))))
-  "All `detached' sessions as a source for `consult'.")
+                          (detached--process-candidates
+                           (seq-sort-by #'detached-process-start-time #'> (detached-get-processes)))))))
+  "All `detached' processs as a source for `consult'.")
 
-(defvar detached-consult--source-hidden-session
-  `(:narrow (?\s . "Hidden")
-			:hidden t
-			:category detached
-			:annotate detached-session-annotation
-			:action (lambda (x) (detached-open-session (detached--decode-session x)))
-			:items
-			,(lambda ()
-			   (mapcar #'car
-					   (seq-filter
-						(lambda (x)
-						  (seq-find (lambda (predicate)
-									  (apply predicate `(,(cdr x))))
-									detached-consult-hidden-predicates))
-						(detached-session-candidates (detached-get-sessions))))))
-  "Active `detached' sessions as a source for `consult'.")
-
-(defvar detached-consult--source-active-session
-  `(:narrow (?a . "Active")
+(defvar detached-consult--source-running-process
+  `(:narrow (?r . "Running")
             :hidden t
             :category detached
-            :annotate detached-session-annotation
-            :action (lambda (x) (detached-open-session (detached--decode-session x)))
+            :annotate detached--process-annotation-info
+            :action (lambda (x) (detached-view-process (detached--decode-process x)))
             :items
             ,(lambda ()
                (mapcar #'car
-                       (thread-last (detached-session-candidates (detached-get-sessions))
-                                    (seq-map #'cdr)
-                                    (seq-filter #'detached-session-active-p)))))
-  "Active `detached' sessions as a source for `consult'.")
+                       (thread-last (detached--process-candidates
+                                     (seq-sort-by #'detached-process-start-time #'> (detached-get-processes)))
+                                    (seq-filter (lambda (it) (detached-process-running-p (cdr it))))))))
+  "Running `detached' processs as a source for `consult'.")
 
-(defvar detached-consult--source-inactive-session
-  `(:narrow (?i . "Inactive")
+(defvar detached-consult--source-terminated-process
+  `(:narrow (?t . "Terminated")
             :hidden t
             :category detached
-            :annotate detached-session-annotation
-            :action (lambda (x) (detached-open-session (detached--decode-session x)))
+            :annotate detached--process-annotation-info
+            :action (lambda (x) (detached-view-process (detached--decode-process x)))
             :items
             ,(lambda ()
                (mapcar #'car
-                       (thread-last (detached-session-candidates (detached-get-sessions))
-                                    (seq-map #'cdr)
-                                    (seq-filter #'detached-session-inactive-p)))))
-  "Inactive `detached' sessions as a source for `consult'.")
+                       (thread-last (detached--process-candidates
+                                     (seq-sort-by #'detached-process-start-time #'> (detached-get-processes)))
+                                    (seq-remove (lambda (it) (detached-process-running-p (cdr it))))))))
+  "Terminated `detached' processs as a source for `consult'.")
 
-(defvar detached-consult--source-failure-session
-  `(:narrow (?f . "Failure")
+(defvar detached-consult--source-failed-process
+  `(:narrow (?f . "Failed")
             :hidden t
             :category detached
-            :annotate detached-session-annotation
-            :action (lambda (x) (detached-open-session (detached--decode-session x)))
+            :annotate detached--process-annotation-info
+            :action (lambda (x) (detached-view-process (detached--decode-process x)))
             :items
             ,(lambda ()
                (mapcar #'car
-                       (thread-last (detached-session-candidates (detached-get-sessions))
-                                    (seq-map #'cdr)
-                                    (seq-filter #'detached-session-failed-p)))))
-  "Failed `detached' sessions as a source for `consult'.")
+                       (thread-last (detached--process-candidates
+                                     (seq-sort-by #'detached-process-start-time #'> (detached-get-processes)))
+                                    (seq-filter (lambda (it) (detached-process-failed-p (cdr it))))))))
+  "Failed `detached' processs as a source for `consult'.")
 
-(defvar detached-consult--source-success-session
-  `(:narrow (?s . "Success")
+(defvar detached-consult--source-succeeded-process
+  `(:narrow (?s . "Succeeded")
             :hidden t
             :category detached
-            :annotate detached-session-annotation
-            :action (lambda (x) (detached-open-session (detached--decode-session x)))
+            :annotate detached--process-annotation-info
+            :action (lambda (x) (detached-view-process (detached--decode-process x)))
             :items
             ,(lambda ()
                (mapcar #'car
-                       (thread-last (detached-session-candidates (detached-get-sessions))
-                                    (seq-map #'cdr)
-                                    (seq-remove #'detached-session-failed-p)))))
-  "Successful `detached' sessions as a source for `consult'.")
+                       (thread-last (detached--process-candidates
+                                     (seq-sort-by #'detached-process-start-time #'> (detached-get-processes)))
+                                    (seq-filter (lambda (it) (detached-process-succeeded-p (cdr it))))))))
+  "Succeeded `detached' processs as a source for `consult'.")
 
-(defvar detached-consult--source-local-session
-  `(:narrow (?l . "Local Host")
+(defvar detached-consult--source-remote-process
+  `(:narrow (?e . "External Host")
             :hidden t
             :category detached
-            :annotate detached-session-annotation
-            :action (lambda (x) (detached-open-session (detached--decode-session x)))
+            :annotate detached--process-annotation-info
+            :action (lambda (x) (detached-view-process (detached--decode-process x)))
             :items
             ,(lambda ()
                (mapcar #'car
-                       (thread-last (detached-session-candidates (detached-get-sessions))
-                                    (seq-map #'cdr)
-                                    (seq-filter #'detached-session-localhost-p))))
-            "Local host `detached' sessions as a source for `consult'."))
-
-(defvar detached-consult--source-remote-session
-  `(:narrow (?r . "Remote Host")
-            :hidden t
-            :category detached
-            :annotate detached-session-annotation
-            :action (lambda (x) (detached-open-session (detached--decode-session x)))
-            :items
-            ,(lambda ()
-               (mapcar #'car
-                       (thread-last (detached-session-candidates (detached-get-sessions))
-                                    (seq-map #'cdr)
-                                    (seq-filter #'detached-session-remotehost-p)))))
+                       (thread-last (detached--process-candidates
+                                     (seq-sort-by #'detached-process-start-time #'> (detached-get-processes)))
+                                    (seq-filter (lambda (it) (detached-process-remote-p (cdr it))))))))
   "Remote host `detached' sessions as a source for `consult'.")
-
-(defvar detached-consult--source-current-session
-  `(:narrow (?c . "Current Host")
-            :hidden t
-            :category detached
-            :annotate detached-session-annotation
-            :action (lambda (x) (detached-open-session (detached--decode-session x)))
-            :items
-            ,(lambda ()
-               (let ((host-name (car (detached--host))))
-                 (mapcar #'car
-                         (thread-last (detached-session-candidates (detached-get-sessions))
-                                      (seq-map #'cdr)
-                                      (seq-filter
-                                       (lambda (x)
-                                         (string= (detached-session-host-name x) host-name))))))))
-  "Current host `detached' sessions as a source for `consult'.")
 
 ;;;; Commands
 
 ;;;###autoload
-(defun detached-consult-session ()
-  "Enhanced `detached-open-session' command."
+(defun detached-consult-process ()
+  "Enhanced `detached-view-process' command."
   (interactive)
   (unless (require 'consult nil 'noerror)
 	(error "Install Consult to use detached-consult"))
   (consult--multi detached-consult-sources
-				  :prompt "Select session: "
+				  :prompt "Select process: "
 				  :require-match t
 				  :sort nil))
 
