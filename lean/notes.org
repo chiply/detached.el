@@ -402,7 +402,6 @@ xdg-runtime-dir
 
 ** Database
 
-
 *** Helper functions
 
 Load dependencies.
@@ -412,14 +411,17 @@ Load dependencies.
   (load-file "test/detached-db-test.el")
 #+end_src
 
+#+RESULTS:
+: t
+
 *** Process
 
 #+begin_src emacs-lisp
   (detached-db-test-with-temp-database  
       ;; Add processes
-      (should (equal 1 (detached-db-insert "processes" '(:origin "shell" :note-id 0))))
-      (should (equal 2 (detached-db-insert "processes" '(:origin "shell" :note-id 1))))
-      (should (equal 3 (detached-db-insert "processes" '(:origin "shell" :note-id 2))))
+      (should (equal 1 (detached-db-insert "processes" '(:origin "shell"))))
+      (should (equal 2 (detached-db-insert "processes" '(:origin "shell"))))
+      (should (equal 3 (detached-db-insert "processes" '(:origin "shell"))))
 
       ;; Update a process
       (detached-db-update "processes" 2 `(:origin "compile"))
@@ -429,9 +431,9 @@ Load dependencies.
 #+end_src
 
 #+RESULTS:
-| :id | 1 | :origin | shell   | :output-id | nil | :note-id | 0 | :metadata-id | nil |
-| :id | 2 | :origin | compile | :output-id | nil | :note-id | 1 | :metadata-id | nil |
-| :id | 3 | :origin | shell   | :output-id | nil | :note-id | 2 | :metadata-id | nil |
+| :id | 1 | :origin | shell   |
+| :id | 2 | :origin | compile |
+| :id | 3 | :origin | shell   |
 
 *** Metadata
 
@@ -445,10 +447,10 @@ Load dependencies.
       (detached-db-insert "processes" '(:origin "shell" :note-id 0))
 
       ;; Add metadata
-      (detached-db-insert-process-metadata commit1 1)
-      (detached-db-insert-process-metadata commit1 1)
-      (detached-db-insert-process-metadata commit2 1)
-      (detached-db-insert-process-metadata fun 1)
+      (detached-db-add-process-metadata commit1 1)
+      (detached-db-add-process-metadata commit1 1)
+      (detached-db-add-process-metadata commit2 1)
+      (detached-db-add-process-metadata fun 1)
 
       ;; Retrieve all metadata for process (notice how it deduplicates commit1)
       (detached-db-get-process-metadata 1)))
@@ -541,7 +543,76 @@ Load dependencies.
   :header-args: mermaid :puppeteer-config-file "~/.config/emacs/var/ob-mermaid/puppeteer-config.json" :scale 2
   :END:
 
+Fix, doesn't compile.
+
 #+begin_src mermaid :file /tmp/detached-db.png
+erDiagram
+    PROCESSES {
+        INTEGER id PRIMARY KEY
+        TEXT origin
+    }
+    INPUTS {
+        INTEGER id PRIMARY KEY
+        TEXT content
+        REAL start_time
+        INTEGER process_id FK "REFERENCES PROCESSES(id) ON DELETE CASCADE"
+        INTEGER output_id FK "REFERENCES OUTPUTS(id) ON DELETE CASCADE"
+        TEXT working_directory
+    }
+    OUTPUTS {
+        INTEGER id PRIMARY KEY
+        TEXT content
+    }
+    METADATAS {
+        INTEGER id PRIMARY KEY
+        BOOLEAN is_displayable
+        BLOB content
+        TEXT hash
+    }
+    NOTES {
+        INTEGER id PRIMARY KEY
+        INTEGER process_id FK "REFERENCES PROCESSES(id) ON DELETE CASCADE"
+        TEXT title
+        TEXT content
+        TEXT mode
+    }
+    PROCESS_OUTPUTS {
+        INTEGER process_id FK "REFERENCES PROCESSES(id) ON DELETE CASCADE"
+        INTEGER output_id FK "REFERENCES OUTPUTS(id)"
+        PRIMARY_KEY process_id-output_id
+    }
+    INPUT_OUTPUTS {
+        INTEGER input_id FK "REFERENCES INPUTS(id) ON DELETE CASCADE"
+        INTEGER output_id FK "REFERENCES OUTPUTS(id)"
+        PRIMARY KEY input_id-output_id
+    }
+    PROCESS_METADATAS {
+        INTEGER process_id FK "REFERENCES PROCESSES(id) ON DELETE CASCADE"
+        INTEGER metadata_id FK "REFERENCES METADATAS(id)"
+        PRIMARY KEY process_id-metadata_id
+    }
+    INPUT_METADATAS {
+        INTEGER input_id FK "REFERENCES INPUTS(id) ON DELETE CASCADE"
+        INTEGER metadata_id FK "REFERENCES METADATAS(id)"
+        PRIMARY KEY input_id-metadata_id
+    }
+
+    PROCESSES ||--o{ INPUTS : "has many"
+    PROCESSES ||--o{ NOTES : "has many"
+    OUTPUTS ||--o| INPUTS : "linked to"
+    OUTPUTS ||--o{ PROCESS_OUTPUTS : "participates in"
+    INPUTS ||--o{ INPUT_OUTPUTS : "mapped to"
+    INPUTS ||--o{ INPUT_METADATAS : "linked with"
+    METADATAS ||--o{ PROCESS_METADATAS : "involved in"
+    METADATAS ||--o{ INPUT_METADATAS : "associated with"
+#+end_src
+
+#+RESULTS:
+[[file:/tmp/detached-db.png]]
+
+Compile but is outdated.
+
+#+begin_src mermaid
 erDiagram
     PROCESSES {
         INTEGER id PK
@@ -628,3 +699,42 @@ report_base--hypothesis_speed_difference--0.html
 .bashrc
 #+end_example
 
+** Completion
+*** Adding identification data the new way
+
+Example on how to use =minibuffer-allow-text-properties= to store data in completing-read.
+
+#+begin_src emacs-lisp
+  (let ((minibuffer-allow-text-properties t))
+    ;; Create strings with associated metadata using text properties
+    (let* ((choices
+            (list (propertize "Option 1" 'metadata '("Description" "Data 1"))
+                  (propertize "Option 2" 'metadata '("Description" "Data 2"))
+                  (propertize "Option 3" 'metadata '("Description" "Data 3"))))
+           ;; Prompt completion with text properties intact
+           (selected (completing-read "Choose an option: " choices)))
+      ;; Extract and display the preserved metadata
+      (message "You chose: %s, Metadata: %s"
+               selected
+               (get-text-property 0 'metadata selected))))
+#+end_src
+
+#+RESULTS:
+: You chose: Option 2, Metadata: (Description Data 2)
+
+*** Annotations
+
+#+begin_src elisp
+(defun my-completion--annotation-function (candidate)
+  "Add annotation to CANDIDATE for display."
+  (format " [Length: %d]" (length candidate)))
+
+(defun my-completion-example ()
+  "Example completion with annotation function for compatibility with Vertico."
+  (interactive)
+  (let ((completion-extra-properties
+         '((annotation-function . my-completion--annotation-function))))
+    (completing-read "Choose fruit: "
+                     '("apple" "banana" "cherry" "date"
+                       "elderberry" "fig" "grape"))))
+#+end_src
