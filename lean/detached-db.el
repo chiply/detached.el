@@ -328,7 +328,7 @@
       (caar results))))
 
 (defun detached-db-get-running-processes-in-directory (directory)
-  "Return all the running processes."
+  "Return all the running processes in DIRECTORY."
   ;; TODO: Add test
   (detached-db-get "SELECT *
                    FROM processes

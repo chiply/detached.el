@@ -25,15 +25,16 @@
 
 ;;;; Requirements
 
+(require 'detached-db)
+
 ;;;; Forward declarations
 
-(declare-function detached-get-processes "detached")
 (declare-function detached-debug-message "detached")
 
 (defvar comint-exec-hook)
 (defvar comint-input-ring-file-name)
 
-(defvar detached-auto-monitor-interval)
+(defvar detached-monitor-update-interval)
 (defvar detached-dtach-socket-creation-delay)
 
 (defvar tramp-histfile-override)
@@ -54,14 +55,14 @@
   "Enable an idle timer which triggers `detached-monitor-update'."
   (unless detached-monitor--update-timer
     (setq detached-monitor--update-timer
-      (run-with-idle-timer detached-auto-monitor-interval t
+      (run-with-idle-timer detached-monitor-update-interval t
         #'detached-monitor-update))
-    (message "Detached auto-monitor enabled (interval: %s seconds)"
-      detached-auto-monitor-interval)))
+    (message "Detached monitor update (interval: %s seconds)"
+      detached-monitor-update-interval)))
 
 (defun detached-monitor-update ()
   "Start/stop monitoring directories with processes."
-  (let ((all-directories (detached-monitor--get-directories-with-running-processes))
+  (let ((all-directories (detached-db-get-running-process-directories))
          (monitored-directories (seq-map #'car detached-monitor--directories)))
     (let* ((unmonitored-directories (seq-difference all-directories monitored-directories))
             (unnecessary-monitors (seq-difference monitored-directories all-directories)))
@@ -94,14 +95,20 @@
     (detached-debug-message "monitor" "start monitor in directory: %s" directory)
     (detached-monitor--add-directory-watch directory)
     (detached-monitor--sync-directory directory)
-    (detached-monitor--cleanup-sockets)))
+    (thread-last (detached-db-get-running-processes-in-directory directory)
+      (seq-do #'detached-monitor-cleanup-socket))))
 
 (defun detached-monitor-stop (directory)
   "Stop to monitor DIRECTORY."
   (detached-monitor--stop-directory-watch directory))
 
-(defun detached-monitor-maybe-cleanup-socket (process-or-id)
-  "Remove PROCESS's dtach socket if it is not possible to connect to."
+(defun detached-monitor-cleanup-socket (process-or-id)
+  "Delete socket of PROCESS-OR-ID if it is not possible to connect to it.
+
+The reason that this function is needed is that some `detached'
+processes can leave a dangling socket behind on system reboot, and
+therefore incorrectly is considered running unless we test if it is
+possible to attach to them or not."  
   (cl-letf* ((detached-process-id (detached-process-id process-or-id))
               (default-directory (detached-process-directory detached-process-id))
               (buffer (get-buffer-create
@@ -133,8 +140,8 @@
                       (detached-debug-message "monitor-cleanup" "deleting dangling socket: %s" socket)
                       (delete-file socket)))))))))
 
-(defun detached-monitor-create-process-validator (process)
-  "Create a function to validate PROCESS.
+(defun detached-monitor-dispatch-process-validator (process)
+  "Dispatch a function to validate PROCESS.
 
 It can take some time for a dtach socket to be created.  Therefore all
 processes are created with status initialized.  This function creates a
@@ -183,7 +190,7 @@ process is missing its deleted from the database."
   (push
     `(,directory . ,(file-notify-add-watch directory
                       '(change)
-                      #'detached-monitor--handler))
+                      #'detached-monitor--event-handler))
     detached-monitor--directories))
 
 (defun detached-monitor--remove-directory-watch (directory)
@@ -207,7 +214,7 @@ process is missing its deleted from the database."
   "Return t if DIRECTORY is watched by the monitor."
   (not (null (detached-monitor--get-directory-watch directory))))
 
-(defun detached-monitor--handler (event)
+(defun detached-monitor--event-handler (event)
   "Act on EVENT in a detached process directory."
   (pcase-let* ((`(,_descriptor ,action ,file) event)
                 (extension (file-name-extension file))
@@ -269,14 +276,14 @@ process is missing its deleted from the database."
     (lambda (files)
       (seq-do (lambda (process)
                 (detached-monitor--sync-single-process process files))
-        (detached-monitor--get-processes-in-process-directory directory)))))
+        (detached-db-get-running-processes-in-directory directory)))))
 
 (defun detached-monitor--sync-missing-directory (directory)
   "Sync missing DIRECTORY by deleting all its processes."
   (detached-debug-message "monitor-sync" "missing directory: %s" directory)
   (seq-do (lambda (process)
             (detached-db-delete-process (detached-process-id process)))
-    (detached-monitor--get-processes-in-process-directory directory)))
+    (detached-db-get-running-processes-in-directory directory)))
 
 (defun detached-monitor--determine-process-status (process files)
   "Determine the status of PROCESS based on FILES in directory."
@@ -308,6 +315,7 @@ process is missing its deleted from the database."
 
 (defun detached-monitor--connect-to-host (host)
   "Try to connect to HOST and return status."
+  ;; TODO: Actually use this function
   (let ((tramp-histfile-override t)
          (status nil))
     (condition-case nil
@@ -320,40 +328,9 @@ process is missing its deleted from the database."
         (setq status 'failure)))
     status))
 
-(defun detached-monitor--cleanup-sockets ()
-  "Delete sockets which are not possible to connect to.
-
-The reason that this function is needed is that some `detached'
-processes can leave dangling sockets behind on system reboot, and
-therefore incorrectly is considered running unless we test if it is
-possible to attach to them or not."
-  ;; TODO: Move this to the correct place
-  ;; NOTE: Notice that we depend on detached-monitor--directories
-  ;; here so we require that to be set before this function is called
-  (thread-last (detached-get-processes)
-    (seq-filter #'detached-process-running-p)
-    ;; Group processes by their process directory
-    (seq-group-by #'detached-process-directory)
-    ;; Keep groups with connected process directories
-    (seq-filter (lambda (process-group)
-                  (member (car process-group)
-                    (thread-last detached-monitor--directories (seq-map #'car)))))
-    ;; Remove group identifier
-    (seq-mapcat #'cdr)
-    ;; Cleanup sockets if necessary
-    (seq-do #'detached-monitor-maybe-cleanup-socket)))
-
-(defun detached-monitor--get-processes-in-process-directory (process-directory)
-  "Return all the processes in PROCESS-DIRECTORY."
-  (detached-db-get-running-processes-in-directory process-directory))
-
 (defun detached-monitor--get-directory-host (directory)
   "Return the host of the DIRECTORY."
   (or (file-remote-p directory) "localhost"))
-
-(defun detached-monitor--get-directories-with-running-processes ()
-  "Return a list of all process directories."
-  (detached-db-get-running-process-directories))
 
 (provide 'detached-monitor)
 

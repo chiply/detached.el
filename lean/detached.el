@@ -165,9 +165,8 @@ When non-nil, additional debug information will be logged."
   :type 'boolean
   :group 'detached)
 
-(defcustom detached-auto-monitor-interval 5
-  "Interval in seconds for the idle timer to establish directory monitors.
-This timer is used when `detached-toggle-auto-monitor' is enabled."
+(defcustom detached-monitor-update-interval 5
+  "Interval in seconds for the idle timer to monitor update."
   :type 'number
   :group 'detached)
 
@@ -422,7 +421,7 @@ Accepts the following ARGS:
         (detached-monitor-start (expand-file-name process-directory))
 
         ;; Validate the process
-        (detached-monitor-create-process-validator process)
+        (detached-monitor-dispatch-process-validator process)
 
         process))))
 
@@ -901,7 +900,7 @@ Optionally if COMPILE is t then mimic compilation mode."
                                          (lambda ()
                                            ;; Kill shell buffer
                                            (detached-debug-message "terminate" "send kill buffer for process: %s" id)
-                                           (detached-monitor-maybe-cleanup-socket id)
+                                           (detached-monitor-cleanup-socket id)
                                            (with-current-buffer buffer
                                              (let ((kill-buffer-query-functions nil))
                                                (kill-buffer)))))))))))))))))
