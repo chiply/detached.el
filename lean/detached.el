@@ -419,7 +419,7 @@ Accepts the following ARGS:
         ;; Monitor directory where .socket and .log resides
         (unless (file-exists-p process-directory)
           (make-directory process-directory t))
-        (detached--monitor-directory (expand-file-name process-directory))
+        (detached-monitor-directory (expand-file-name process-directory))
 
         ;; Validate the process
         (detached--create-process-validator process)
@@ -675,7 +675,7 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
 
   ;; 3) Enable auto monitoring
   ;; TODO: Something goes wrong with the first processes launched on an empty database, needs debugging
-  (detached-enable-auto-monitor))
+  (detached-monitor-setup))
 
 (defun detached-setup-core ()
   "Setup core integration of `detached'."
@@ -782,6 +782,13 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
     (detached-db-update-process
       `(:number-of-input ,(1+ (detached-process-number-of-input process)))
       (detached-process-id process))))
+
+(defun detached-debug-message (location format-string &rest args)
+  "Print debug messages conditionally based on `detached-debug`.
+LOCATION specifies the context of the message, shown in square brackets.
+FORMAT-STRING and ARGS are used to format the message."
+  (when detached-debug
+    (apply #'message (concat "[detached][" location "] " format-string) args)))
 
 ;;;; Commands
 

@@ -28,13 +28,13 @@
 ;;;; Forward declarations
 
 (declare-function detached-get-processes "detached")
+(declare-function detached-debug-message "detached")
 
 (defvar comint-exec-hook)
 (defvar comint-input-ring-file-name)
 
 (defvar detached-auto-monitor-interval)
 (defvar detached-dtach-socket-creation-delay)
-(defvar detached-debug)
 
 (defvar tramp-histfile-override)
 
@@ -45,10 +45,55 @@
 (defvar detached--monitored-directories nil
   "The file notification handle for monitored detached process directories.")
 
-(defvar detached--auto-monitor-timer nil
-  "The idle timer for automatically establishing directory monitors.")
+(defvar detached-monitor--update-timer nil
+  "The idle timer for updating the monitors.")
 
 ;;;; Functions
+
+(defun detached-monitor-setup ()
+  "Enable an idle timer which triggers `detached-monitor-update'."
+  (unless detached-monitor--update-timer
+    (setq detached-monitor--update-timer
+      (run-with-idle-timer detached-auto-monitor-interval t
+        #'detached-monitor-update))
+    (message "Detached auto-monitor enabled (interval: %s seconds)"
+      detached-auto-monitor-interval)))
+
+(defun detached-monitor-update ()
+  "Starting or stopping monitors based on running processes."
+  (let ((all-directories (detached-get-process-directories))
+         (monitored-directories (seq-map #'car detached--monitored-directories)))
+    (if (<= (length all-directories) (length monitored-directories))
+      (when detached-debug (message "`detached' [monitor] all process directories monitored"))
+      (let ((unmonitored-directories (seq-difference all-directories monitored-directories)))
+        (when detached-debug
+          (message "`detached' [monitor] try to monitor unmonitored directories: %s" unmonitored-directories)
+          (seq-do (lambda (directory)
+                    (if (string= "localhost" (detached--get-directory-host directory))
+                      (detached-monitor-directory directory)
+                      (if-let ((is-connected (file-remote-p directory nil 't)))
+                        (detached-monitor-directory directory)
+                        (when detached-debug
+                          (message "`detached' [monitor] no connection to directory: %s" directory)))))
+            unmonitored-directories))))))
+
+(defun detached-monitor-directory (directory)
+  "Monitor the DIRECTORY where a detached processes socket is stored."
+  (let ((is-monitored (alist-get directory
+                        detached--monitored-directories
+                        nil nil #'string=)))
+    (if is-monitored
+      (when detached-debug
+        (message "`detached' [monitor] directory already monitored: %s" directory))
+      (when detached-debug
+        (message "`detached' [monitor ]start monitor in directory: %s" directory))
+      (push
+        `(,directory . ,(file-notify-add-watch directory
+                          '(change)
+                          #'detached--monitor-handler))
+        detached--monitored-directories)
+      (detached--sync-directory directory)
+      (detached--cleanup-sockets))))
 
 ;;;; Support functions
 
@@ -182,42 +227,12 @@
         (setq status 'failure)))
     status))
 
-(defun detached--try-monitor-directories ()
-  "A function that tries to monitor the unmonitored directories."
-  (let ((all-directories (detached-get-process-directories))
-         (monitored-directories (seq-map #'car detached--monitored-directories)))
-    (if (<= (length all-directories) (length monitored-directories))
-      (when detached-debug (message "`detached' [monitor] all process directories monitored"))
-      (let ((unmonitored-directories (seq-difference all-directories monitored-directories)))
-        (when detached-debug
-          (message "`detached' [monitor] try to monitor unmonitored directories: %s" unmonitored-directories)
-          (seq-do (lambda (directory)
-                    (if (string= "localhost" (detached--get-directory-host directory))
-                      (detached--monitor-directory directory)
-                      (if-let ((is-connected (file-remote-p directory nil 't)))
-                        (detached--monitor-directory directory)
-                        (when detached-debug
-                          (message "`detached' [monitor] no connection to directory: %s" directory)))))
-            unmonitored-directories))))))
-
-(defun detached-enable-auto-monitor ()
-  "Enable the idle timer for automatically establishing directory monitors.
-The timer will call `detached--try-monitor-directories' every
-`detached-auto-monitor-interval' seconds while Emacs is idle."
-  (if detached--auto-monitor-timer
-    (message "Detached auto-monitor is already enabled")
-    (setq detached--auto-monitor-timer
-      (run-with-idle-timer detached-auto-monitor-interval t
-        #'detached--try-monitor-directories))
-    (message "Detached auto-monitor enabled (interval: %s seconds)"
-      detached-auto-monitor-interval)))
-
 (defun detached-disable-auto-monitor ()
   "Disable the idle timer for automatically establishing directory monitors."
-  (if detached--auto-monitor-timer
+  (if detached-monitor--update-timer
     (progn
-      (cancel-timer detached--auto-monitor-timer)
-      (setq detached--auto-monitor-timer nil)
+      (cancel-timer detached-monitor--update-timer)
+      (setq detached-monitor--update-timer nil)
       (message "Detached auto-monitor disabled"))
     (message "Detached auto-monitor is already disabled")))
 
@@ -229,26 +244,8 @@ The timer will call `detached--try-monitor-directories' every
       (detached--async-path-exists-p process-directory
         (lambda (exists)
           (when exists
-            (detached--monitor-directory process-directory)))))
+            (detached-monitor-directory process-directory)))))
     (detached--get-host-process-directories host)))
-
-(defun detached--monitor-directory (directory)
-  "Monitor the DIRECTORY where a detached processes socket is stored."
-  (let ((is-monitored (alist-get directory
-                        detached--monitored-directories
-                        nil nil #'string=)))
-    (if is-monitored
-      (when detached-debug
-        (message "`detached' [monitor] directory already monitored: %s" directory))
-      (when detached-debug
-        (message "`detached' [monitor ]start monitor in directory: %s" directory))
-      (push
-        `(,directory . ,(file-notify-add-watch directory
-                          '(change)
-                          #'detached--monitor-handler))
-        detached--monitored-directories)
-      (detached--sync-directory directory)
-      (detached--cleanup-sockets))))
 
 (defun detached-maybe-cleanup-socket (process-or-id)
   "Remove PROCESS's dtach socket if it is not possible to connect to."
