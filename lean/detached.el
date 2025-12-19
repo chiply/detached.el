@@ -813,8 +813,7 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
       (display-buffer buffer detached-display-buffer-action))
     (if-let* ((detached-process-id (detached-process-id process))
                (default-directory (detached-process-working-directory process))
-               ;; TODO: Implement buffer name generation
-               (buffer (get-buffer-create (format "*detached-tail:%s*" detached-process-id))))
+               (buffer (get-buffer-create (detached--get-buffer-name detached-process-id 'tail))))
       (with-detached-process
         :process-mode 'tail
         :body (progn (make-comint-in-buffer (format "detached-tail-%s" detached-process-id)
@@ -832,9 +831,8 @@ Optionally if COMPILE is t then mimic compilation mode."
   (interactive (list (detached-select-process)))
   (when-let* ((detached-process-id (detached-process-id process))
                (detached--process-config `(:process-mode ,(if compile 'compile 'view)))
-               (buffer (get-buffer-create (format "*detached-%s:%s*"
-                                            (if compile 'compile 'view)
-                                            detached-process-id))))
+               (buffer (get-buffer-create (detached--get-buffer-name detached-process-id
+                                            (if compile 'compile 'view)))))
     (with-current-buffer buffer
       (let ((buffer-read-only nil))
         (erase-buffer)
@@ -866,7 +864,7 @@ Optionally if COMPILE is t then mimic compilation mode."
                                             (detached-process-running-p (cdr candidate))))))
   (if-let* ((id (detached-process-id process))
              (default-directory (detached-process-working-directory id))
-             (buffer (get-buffer-create (format "*detached-terminate:%s*" id))))
+             (buffer (get-buffer-create (detached--get-buffer-name id 'terminate))))
     (cl-letf* (((getenv "HISTFILE") "")
                 (tramp-histfile-override t)
                 (comint-input-ring-file-name nil)
@@ -939,8 +937,7 @@ The command does not support deletion of running processes."
                  (detached-select-process)))
   (let ((process-id (detached-process-id process)))
     ;; NOTE: Process not needed for the rest
-    ;; TODO: Update name of the buffer
-    (when-let* ((buffer (get-buffer-create "*Edit Process Note*"))
+    (when-let* ((buffer (get-buffer-create (detached--get-buffer-name detached-process-id 'note)))
                  (detached--process-config `(:process-mode note))
                  (detached-process-id process-id))
       (let ((note (detached-process-note process)))
@@ -1701,6 +1698,10 @@ Works with local and TRAMP paths."
     (apply fn args)))
 
 ;;;;; Other
+
+(defun detached--get-buffer-name (process-or-id mode)
+  "Get the buffer-name for PROCESS-OR-ID when in MODE."
+  (format "detached-process[%s]:%s" mode process-or-id))
 
 (defun detached--file-process-id (filename)
   "Return the process-id from the FILENAME if it matches the expected pattern."
