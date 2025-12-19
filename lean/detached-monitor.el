@@ -30,6 +30,7 @@
 ;;;; Forward declarations
 
 (declare-function detached-debug-message "detached")
+(declare-function detached--terminate-process "detached")
 
 (defvar comint-exec-hook)
 (defvar comint-input-ring-file-name)
@@ -271,7 +272,8 @@ process is missing its deleted from the database."
 
 (defun detached-monitor--sync-existing-directory (directory)
   "Sync processes in existing DIRECTORY."
-  (detached-debug-message "monitor-sync" "all processes in directory: %s" directory)
+  (detached-debug-message
+    "monitor-sync" " sync all running processes in directory: %s" directory)
   (detached--async-list-files directory
     (lambda (files)
       (seq-do (lambda (process)
@@ -280,10 +282,11 @@ process is missing its deleted from the database."
 
 (defun detached-monitor--sync-missing-directory (directory)
   "Sync missing DIRECTORY by deleting all its processes."
-  (detached-debug-message "monitor-sync" "missing directory: %s" directory)
-  (seq-do (lambda (process)
-            (detached-db-delete-process (detached-process-id process)))
-    (detached-db-get-running-processes-in-directory directory)))
+  (detached-debug-message
+    "monitor-sync" "deleting all running processes in missing directory: %s" directory)
+  (thread-last (detached-db-get-running-processes-in-directory directory)
+    (seq-map #'detached-process-id)
+    (seq-do #'detached-db-delete-process)))
 
 (defun detached-monitor--determine-process-status (process files)
   "Determine the status of PROCESS based on FILES in directory."
@@ -299,7 +302,7 @@ process is missing its deleted from the database."
     (pcase status
       ('deleted
         (let ((id (detached-process-id process)))
-          (detached-debug-message "monitor-sync" "no files for process: %s" id)
+          (detached-debug-message "monitor-sync" "no files for process, delete it: %s" id)
           (detached-db-delete-process id)))
       ('running
         (detached-monitor--update-to-running process))
