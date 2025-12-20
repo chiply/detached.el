@@ -30,14 +30,11 @@
 ;;;; Requirements
 
 (require 'detached-db)
+(require 'comint)
 
 ;;;; Forward declarations
 
 (declare-function detached-debug-message "detached")
-
-(defvar comint-exec-hook)
-(defvar comint-input-ring-file-name)
-(defvar comint-input-ring-separator)
 
 (defvar detached-monitor-update-interval)
 (defvar detached-dtach-socket-creation-delay)
