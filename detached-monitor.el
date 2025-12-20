@@ -2,6 +2,10 @@
 
 ;; Copyright (C) 2025  Free Software Foundation, Inc.
 
+;; URL: https://sr.ht/~niklaseklund/detached.el/
+;; Version: 1.0.0
+;; Package-Requires: ((emacs "29.1"))
+
 ;; This file is part of GNU Emacs.
 
 ;; This program is free software; you can redistribute it and/or modify
