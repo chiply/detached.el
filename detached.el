@@ -37,8 +37,6 @@
 (require 'detached-monitor)
 (require 'detached-ui)
 (require 'ansi-color)
-(require 'filenotify)
-(require 'notifications)
 (require 'project)
 (require 'subr-x)
 (require 'sqlite)
@@ -118,11 +116,6 @@
 (defcustom detached-dtach-socket-creation-delay 1.0
   "A maximum delay, in seconds, that is reasonable for dtach socket creation."
   :type 'float
-  :group 'detached)
-
-(defcustom detached-notification-function #'detached-process-terminated-notification
-  "Variable to set which function to use to issue a notification."
-  :type 'function
   :group 'detached)
 
 (defcustom detached-display-buffer-action
@@ -424,22 +417,6 @@ Accepts the following ARGS:
         (detached-monitor-validate-process process)
 
         process))))
-
-(defun detached-process-terminated-notification (process)
-  "Issue a notification when PROCESS is terminated.
-This function uses the `notifications' library."
-  (let ((status (if (= 0 (detached-process-exit-code process))
-                  'success
-                  'failure))
-         (host (detached-process-host process)))
-    (notifications-notify
-      :title (pcase status
-               ('success (format "Detached finished [%s]" host))
-               ('failure (format "Detached failed [%s]" host)))
-      :body (detached-process-identifier process)
-      :urgency (pcase status
-                 ('success 'normal)
-                 ('failure 'critical)))))
 
 ;;;;; Getters
 

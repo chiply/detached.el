@@ -31,6 +31,8 @@
 
 (require 'detached-db)
 (require 'comint)
+(require 'filenotify)
+(require 'notifications)
 
 ;;;; Forward declarations
 
@@ -42,6 +44,11 @@
 (defvar tramp-histfile-override)
 
 ;;;; Variables
+
+(defcustom detached-monitor-notification-function #'detached-monitor-process-terminated-notification
+  "Variable to set which function to use to issue a notification."
+  :type 'function
+  :group 'detached)
 
 ;;;;; Private
 
@@ -178,6 +185,22 @@ process is missing its deleted from the database."
                           (detached-debug-message 'debug "validator" "updated the status to running for process: %s" process-id)
                           (detached-db-update-process `(:status "running") process-id))
                         (detached-debug-message 'debug "validator" "didn't update the status for process: %s" process-id)))))))))))))
+
+(defun detached-monitor-process-terminated-notification (process)
+  "Issue a notification when PROCESS is terminated.
+This function uses the `notifications' library."
+  (let ((status (if (= 0 (detached-process-exit-code process))
+                  'success
+                  'failure))
+         (host (detached-process-host process)))
+    (notifications-notify
+      :title (pcase status
+               ('success (format "Detached finished [%s]" host))
+               ('failure (format "Detached failed [%s]" host)))
+      :body (detached-process-identifier process)
+      :urgency (pcase status
+                 ('success 'normal)
+                 ('failure 'critical)))))
 
 ;;;; Support functions
 
