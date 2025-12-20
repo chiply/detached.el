@@ -150,7 +150,7 @@ If the value is nil use all of the context."
 
 (defcustom detached-process-ignored-names
   '("\\`gio\\'"
-     "\\`detached-core")
+     "\\`detached-monitor")
   "List of regular expressions matching process names to ignore.
 
 When the advices runs, process names matching

@@ -453,7 +453,7 @@ CALLBACK is called with t if the path exists, nil otherwise."
                                default-directory))
           (local-path (or parsed-path path))  ; Use local part for remote, full path for local
           (process (start-file-process
-                     "detached-core-path-exists-check"
+                     "detached-monitor-path-exists-check"
                      nil
                      "test" "-e" local-path)))
     (set-process-sentinel
@@ -471,7 +471,7 @@ succeeds (exit code 0).
 Works with local and TRAMP paths."
   (let* ((default-directory (file-name-directory file))
           (process (start-file-process
-                     "detached-core-delete-file"
+                     "detached-monitor-delete-file"
                      nil
                      "rm"
                      (if (file-remote-p file)
@@ -490,9 +490,9 @@ Works with local and TRAMP paths."
   "Get content of FILE into asynchronously and call CALLBACK.
 CALLBACK is called with the content, or nil on error.
 Works with local and TRAMP paths."
-  (let* ((temp-buffer (generate-new-buffer " *detached-core-insert-file*"))
+  (let* ((temp-buffer (generate-new-buffer " *detached-monitor-insert-file*"))
           (process (start-file-process
-                     "detached-core-insert-file"
+                     "detached-monitor-insert-file"
                      temp-buffer
                      "cat"
                      (if (file-remote-p file)
@@ -515,7 +515,7 @@ Works with local and TRAMP paths."
   "Append CONTENT to FILE asynchronously and call CALLBACK when done.
 CALLBACK is called with t on success, or nil on error.
 Works with local and TRAMP paths."
-  (let* ((temp-buffer (generate-new-buffer " *detached-core-append-file*"))
+  (let* ((temp-buffer (generate-new-buffer " *detached-monitor-append-file*"))
           (default-directory (file-name-directory file))
           (local-file (if (file-remote-p file)
                         (file-remote-p file 'localname)
@@ -525,7 +525,7 @@ Works with local and TRAMP paths."
                      (shell-quote-argument content)
                      (shell-quote-argument local-file)))
           (process (start-file-process-shell-command
-                     "detached-core-append-file"
+                     "detached-monitor-append-file"
                      temp-buffer
                      command)))
     (set-process-sentinel
@@ -544,12 +544,12 @@ PREDICATE is an optional function that takes a filename and returns non-nil
 to include it in the results. If nil, all files are included.
 Works with local and TRAMP paths."
   (let* ((default-directory (file-name-directory directory))
-          (buffer (generate-new-buffer " *detached-core-list-files*"))
+          (buffer (generate-new-buffer " *detached-monitor-list-files*"))
           (local-directory-name (if (file-remote-p directory)
                                   (file-remote-p directory 'localname 'never)
                                   directory))
           (process (start-file-process
-                     "detached-core-list-files"
+                     "detached-monitor-list-files"
                      buffer
                      "ls"
                      "-1"  ; One file per line
@@ -576,7 +576,7 @@ Works with local and TRAMP paths."
           (buffer (generate-new-buffer " *detached-file-modification-time*"))
           ;; ls -n is more portable
           (process (start-file-process
-                     "detached-core-file-modification-time"
+                     "detached-monitor-file-modification-time"
                      buffer
                      "perl" "-e"
                      (format "print((stat('%s'))[9])"
