@@ -431,7 +431,7 @@ The default value is 0 if no exit code is found in the log."
     (detached--disable-in-buffer process)
 
     ;; Notification
-    (funcall detached-notification-function process)))
+    (funcall detached-monitor-notification-function process)))
 
 (defun detached-monitor--write-comint-history (process)
   "Write PROCESS `comint' history to file."
