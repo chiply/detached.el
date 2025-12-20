@@ -804,8 +804,8 @@ the source of the message. FORMAT and ARGS are passed to
 (defun detached-attach-process (process)
   "Attach to detached PROCESS."
   (interactive (list
-                 (detached-select-process (lambda (candidate)
-                                            (detached-process-running-p (cdr candidate))))))
+                 (detached-ui-select-process (lambda (candidate)
+                                               (detached-process-running-p (cdr candidate))))))
   (if-let ((buffer (detached-process-buffer process 'attach)))
     (select-window
       (display-buffer buffer detached-display-buffer-action))
@@ -820,8 +820,8 @@ the source of the message. FORMAT and ARGS are passed to
 (defun detached-tail-process (process)
   "Tail a detached PROCESS."
   (interactive (list
-                 (detached-select-process (lambda (candidate)
-                                            (detached-process-running-p (cdr candidate))))))
+                 (detached-ui-select-process (lambda (candidate)
+                                               (detached-process-running-p (cdr candidate))))))
   (if-let ((buffer (detached-process-buffer process 'tail)))
     (select-window
       (display-buffer buffer detached-display-buffer-action))
@@ -842,7 +842,7 @@ the source of the message. FORMAT and ARGS are passed to
   "View the output of a detached PROCESS.
 
 Optionally if COMPILE is t then mimic compilation mode."
-  (interactive (list (detached-select-process)))
+  (interactive (list (detached-ui-select-process)))
   (when-let* ((detached-process-id (detached-process-id process))
                (detached--process-config `(:process-mode ,(if compile 'compile 'view)))
                (buffer (get-buffer-create (detached--get-buffer-name detached-process-id
@@ -867,15 +867,15 @@ Optionally if COMPILE is t then mimic compilation mode."
 
 (defun detached-compile-process (process)
   "View the output of a detached PROCESS in compilation mode."
-  (interactive (list (detached-select-process)))
+  (interactive (list (detached-ui-select-process)))
   (when process
     (detached-view-process process 'compile)))
 
 (defun detached-terminate-process (process)
   "Terminate the detached PROCESS."
   (interactive (list
-                 (detached-select-process (lambda (candidate)
-                                            (detached-process-running-p (cdr candidate))))))
+                 (detached-ui-select-process (lambda (candidate)
+                                               (detached-process-running-p (cdr candidate))))))
   (if-let* ((id (detached-process-id process))
              (default-directory (detached-process-working-directory id))
              (buffer (get-buffer-create (detached--get-buffer-name id 'terminate))))
@@ -920,7 +920,7 @@ Optionally if COMPILE is t then mimic compilation mode."
   "Delete PROCESS.
 
 The command does not support deletion of running processes."
-  (interactive (list (detached-select-process)))
+  (interactive (list (detached-ui-select-process)))
   (when process
     (if (detached-process-running-p process)
       (message "Can't delete a running process")
@@ -930,7 +930,7 @@ The command does not support deletion of running processes."
 (defun detached-update-process-note (process)
   "Simple interface to update PROCESS note."
   (interactive (list
-                 (detached-select-process)))
+                 (detached-ui-select-process)))
   (let ((process-id (detached-process-id process)))
     ;; NOTE: Process not needed for the rest
     (if-let* ((note (detached-db-get-process-note process-id))
@@ -947,7 +947,7 @@ The command does not support deletion of running processes."
 (defun detached-edit-process-note (process)
   "Open a dedicated buffer to update the PROCESS note."
   (interactive (list
-                 (detached-select-process)))
+                 (detached-ui-select-process)))
   (let ((process-id (detached-process-id process)))
     ;; NOTE: Process not needed for the rest
     (when-let* ((buffer (get-buffer-create (detached--get-buffer-name detached-process-id 'note)))
@@ -980,7 +980,7 @@ The command does not support deletion of running processes."
 (defun detached-copy-process-output (process)
   "Copy PROCESS output to clipboard."
   (interactive (list
-                 (detached-select-process)))
+                 (detached-ui-select-process)))
   (when process
     (with-temp-buffer
       (insert (detached-process-output process))
@@ -989,7 +989,7 @@ The command does not support deletion of running processes."
 (defun detached-copy-process-command (process)
   "Copy PROCESS command to clipboard."
   (interactive (list
-                 (detached-select-process)))
+                 (detached-ui-select-process)))
   (when process
     (kill-new (detached-process-command process))))
 
@@ -1048,11 +1048,11 @@ Optionally use provided BUFFER."
 (defun detached-shell-command-attach (process)
   "Attach to a detached PROCESS command in `shell'."
   (interactive (list
-                 (detached-select-process (lambda (candidate)
-                                            (let ((process (cdr candidate)))
-                                              (and (detached-process-running-p process)
-                                                (detached-process-command-p process)
-                                                (detached-process-current-host-p process))))))
+                 (detached-ui-select-process (lambda (candidate)
+                                               (let ((process (cdr candidate)))
+                                                 (and (detached-process-running-p process)
+                                                   (detached-process-command-p process)
+                                                   (detached-process-current-host-p process))))))
     shell-mode)
   (if-let* ((detached-process-id (detached-process-id process))
              (comint-input-sender #'detached--shell-input-sender))
@@ -1083,11 +1083,11 @@ Optionally use provided BUFFER."
 (defun detached-eshell-attach (process)
   "Attach to a detached PROCESS command in `eshell'."
   (interactive (list
-                 (detached-select-process (lambda (candidate)
-                                            (let ((process (cdr candidate)))
-                                              (and (detached-process-running-p process)
-                                                (detached-process-command-p process)
-                                                (detached-process-current-host-p process))))))
+                 (detached-ui-select-process (lambda (candidate)
+                                               (let ((process (cdr candidate)))
+                                                 (and (detached-process-running-p process)
+                                                   (detached-process-command-p process)
+                                                   (detached-process-current-host-p process))))))
     eshell-mode)
   (if-let* ((detached-process-id (detached-process-id process))
              (dtach-command (detached--process-attach-cmd process :return-type 'string)))
