@@ -50,11 +50,6 @@
   :type '(repeat symbol)
   :group 'detached)
 
-;;;;; Private
-
-(defvar detached-ui--process-table nil
-  "Hash table mapping candidate strings to process objects.")
-
 ;;;;; Faces
 
 (defface detached-ui-failure-face
@@ -92,18 +87,29 @@ Optionally provide a PREDICATE to filter the candidates with."
           (filtered-processes (if predicate
                                 (seq-filter predicate sorted-processes)
                                 sorted-processes))
-          (candidates (detached-ui--create-candidates filtered-processes))
+          (process-table (make-hash-table :test #'equal :size (length filtered-processes)))
+          (candidates (seq-map
+                        (lambda (process)
+                          (let* ((command (detached-process-identifier process))
+                                  (process-id (plist-get process :id))
+                                  (candidate (format "%s %s" command
+                                               (propertize (format "[%s]" process-id)
+                                                 'face 'detached-ui-identifier-face))))
+                            (puthash candidate process process-table)
+                            candidate))
+                        filtered-processes))
           (metadata `(metadata
                        (category . detached)
                        (cycle-sort-function . identity)
                        (display-sort-function . identity)
-                       (affixation-function . detached-ui--affixation-function)))
+                       (affixation-function . ,(lambda (cands)
+                                                 (detached-ui--affixation-function cands process-table)))))
           (collection (lambda (string predicate action)
                         (if (eq action 'metadata)
                           metadata
                           (complete-with-action action candidates string predicate))))
           (cand (completing-read "Select process: " collection nil t)))
-    (gethash cand detached-ui--process-table)))
+    (gethash cand process-table)))
 
 ;;;;; Strings
 
@@ -135,23 +141,26 @@ Optionally provide a PREDICATE to filter the candidates with."
 ;;;; Support functions
 
 (defun detached-ui--create-candidates (processes)
-  "Create candidate strings from PROCESSES and populate the process table."
-  (setq detached-ui--process-table (make-hash-table :test #'equal :size (length processes)))
-  (seq-map
-    (lambda (process)
-      (let* ((command (detached-process-identifier process))
-              (process-id (plist-get process :id))
-              (candidate (format "%s %s" command
-                           (propertize (format "[%s]" process-id)
-                             'face 'detached-ui-identifier-face))))
-        (puthash candidate process detached-ui--process-table)
-        candidate))
-    processes))
+  "Create candidate strings from PROCESSES and populate PROCESS-TABLE.
+Returns a cons of (candidates . process-table)."
+  (let ((process-table (make-hash-table :test #'equal :size (length processes))))
+    (cons
+      (seq-map
+        (lambda (process)
+          (let* ((command (detached-process-identifier process))
+                  (process-id (plist-get process :id))
+                  (candidate (format "%s %s" command
+                               (propertize (format "[%s]" process-id)
+                                 'face 'detached-ui-identifier-face))))
+            (puthash candidate process process-table)
+            candidate))
+        processes)
+      process-table)))
 
-(defun detached-ui--affixation-function (candidates)
-  "Return affixations for CANDIDATES.
+(defun detached-ui--affixation-function (candidates process-table)
+  "Return affixations for CANDIDATES using PROCESS-TABLE for lookup.
 Each candidate is transformed to (candidate prefix suffix) format."
-  (let* ((processes (seq-map (lambda (cand) (gethash cand detached-ui--process-table))
+  (let* ((processes (seq-map (lambda (cand) (gethash cand process-table))
                       candidates))
           (max-length (if candidates
                         (seq-max (seq-map #'length candidates))
