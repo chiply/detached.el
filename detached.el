@@ -781,8 +781,9 @@ the source of the message. FORMAT and ARGS are passed to
 (defun detached-attach-process (process)
   "Attach to detached PROCESS."
   (interactive (list
-                 (detached-ui-select-process (lambda (candidate)
-                                               (detached-process-running-p (cdr candidate))))))
+                 (detached-ui-select-process
+                   (lambda (candidate)
+                     (detached-process-running-p candidate)))))
   (if-let ((buffer (detached-process-buffer process 'attach)))
     (select-window
       (display-buffer buffer detached-display-buffer-action))
@@ -797,8 +798,8 @@ the source of the message. FORMAT and ARGS are passed to
 (defun detached-tail-process (process)
   "Tail a detached PROCESS."
   (interactive (list
-                 (detached-ui-select-process (lambda (candidate)
-                                               (detached-process-running-p (cdr candidate))))))
+                 (detached-ui-select-process (lambda (process)
+                                               (detached-process-running-p process)))))
   (if-let ((buffer (detached-process-buffer process 'tail)))
     (select-window
       (display-buffer buffer detached-display-buffer-action))
@@ -851,8 +852,8 @@ Optionally if COMPILE is t then mimic compilation mode."
 (defun detached-terminate-process (process)
   "Terminate the detached PROCESS."
   (interactive (list
-                 (detached-ui-select-process (lambda (candidate)
-                                               (detached-process-running-p (cdr candidate))))))
+                 (detached-ui-select-process (lambda (process)
+                                               (detached-process-running-p process)))))
   (if-let* ((id (detached-process-id process))
              (default-directory (detached-process-working-directory id))
              (buffer (get-buffer-create (detached--get-buffer-name id 'terminate))))
@@ -1025,11 +1026,10 @@ Optionally use provided BUFFER."
 (defun detached-shell-command-attach (process)
   "Attach to a detached PROCESS command in `shell'."
   (interactive (list
-                 (detached-ui-select-process (lambda (candidate)
-                                               (let ((process (cdr candidate)))
-                                                 (and (detached-process-running-p process)
-                                                   (detached-process-command-p process)
-                                                   (detached-process-current-host-p process))))))
+                 (detached-ui-select-process (lambda (process)
+                                               (and (detached-process-running-p process)
+                                                 (detached-process-command-p process)
+                                                 (detached-process-current-host-p process)))))
     shell-mode)
   (if-let* ((detached-process-id (detached-process-id process))
              (comint-input-sender #'detached--shell-input-sender))
@@ -1060,11 +1060,11 @@ Optionally use provided BUFFER."
 (defun detached-eshell-attach (process)
   "Attach to a detached PROCESS command in `eshell'."
   (interactive (list
-                 (detached-ui-select-process (lambda (candidate)
-                                               (let ((process (cdr candidate)))
-                                                 (and (detached-process-running-p process)
-                                                   (detached-process-command-p process)
-                                                   (detached-process-current-host-p process))))))
+                 (detached-ui-select-process
+                   (lambda (process)
+                     (and (detached-process-running-p process)
+                       (detached-process-command-p process)
+                       (detached-process-current-host-p process)))))
     eshell-mode)
   (if-let* ((detached-process-id (detached-process-id process))
              (dtach-command (detached--process-attach-cmd process :return-type 'string)))
