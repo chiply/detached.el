@@ -33,20 +33,21 @@
 ;;;; Requirements
 
 (require 'detached)
+(require 'detached-ui)
 
 (declare-function consult--multi "consult")
 
 ;;;; Variables
 
 (defcustom detached-consult-hidden-predicates nil
-  "Predicates for processs that should be hidden."
+  "Predicates for processes that should be hidden."
   :type '(repeat function)
   :group 'detached)
 
 (defcustom detached-consult-sources
   '(detached-consult--source-process
-	 detached-consult--source-running-process
-	 detached-consult--source-terminated-process
+     detached-consult--source-running-process
+     detached-consult--source-terminated-process
      detached-consult--source-failed-process
      detached-consult--source-succeeded-process
      detached-consult--source-remote-process)
@@ -58,88 +59,88 @@ See `consult-multi' for a description of the source values."
 
 (defvar detached-consult--source-process
   `(:category detached
-	 :annotate detached-ui--process-annotation-info
-	 :action (lambda (x) (detached-view-process (detached-ui--decode-process x)))
-	 :items
-	 ,(lambda ()
-		(mapcar #'car
-		  (seq-remove
-			(lambda (x)
-			  (seq-find (lambda (predicate)
-						  (apply predicate `(,(cdr x))))
-				detached-consult-hidden-predicates))
-            (detached-ui--process-candidates
-              (seq-sort-by #'detached-process-start-time #'> (detached-get-processes)))))))
-  "All `detached' processs as a source for `consult'.")
+     :annotate ,#'detached-ui--affixation-function
+     :action (lambda (x) (detached-view-process (gethash x detached-ui--process-table)))
+     :items
+     ,(lambda ()
+        (let* ((processes (detached-get-processes))
+                (sorted (seq-sort-by #'detached-process-start-time #'> processes))
+                (filtered (seq-remove
+                            (lambda (process)
+                              (seq-find (lambda (predicate) (funcall predicate process))
+                                detached-consult-hidden-predicates))
+                            sorted)))
+          (detached-ui--create-candidates filtered))))
+  "All `detached' processes as a source for `consult'.")
 
 (defvar detached-consult--source-running-process
   `(:narrow (?r . "Running")
      :hidden t
      :category detached
-     :annotate detached-ui--process-annotation-info
-     :action (lambda (x) (detached-view-process (detached-ui--decode-process x)))
+     :annotate ,#'detached-ui--affixation-function
+     :action (lambda (x) (detached-view-process (gethash x detached-ui--process-table)))
      :items
      ,(lambda ()
-        (mapcar #'car
-          (thread-last (detached-ui--process-candidates
-                         (seq-sort-by #'detached-process-start-time #'> (detached-get-processes)))
-            (seq-filter (lambda (it) (detached-process-running-p (cdr it))))))))
-  "Running `detached' processs as a source for `consult'.")
+        (let* ((processes (detached-get-processes))
+                (sorted (seq-sort-by #'detached-process-start-time #'> processes))
+                (filtered (seq-filter #'detached-process-running-p sorted)))
+          (detached-ui--create-candidates filtered))))
+  "Running `detached' processes as a source for `consult'.")
 
 (defvar detached-consult--source-terminated-process
   `(:narrow (?t . "Terminated")
      :hidden t
      :category detached
-     :annotate detached-ui--process-annotation-info
-     :action (lambda (x) (detached-view-process (detached-ui--decode-process x)))
+     :annotate ,#'detached-ui--affixation-function
+     :action (lambda (x) (detached-view-process (gethash x detached-ui--process-table)))
      :items
      ,(lambda ()
-        (mapcar #'car
-          (thread-last (detached-ui--process-candidates
-                         (seq-sort-by #'detached-process-start-time #'> (detached-get-processes)))
-            (seq-remove (lambda (it) (detached-process-running-p (cdr it))))))))
-  "Terminated `detached' processs as a source for `consult'.")
+        (let* ((processes (detached-get-processes))
+                (sorted (seq-sort-by #'detached-process-start-time #'> processes))
+                (filtered (seq-remove #'detached-process-running-p sorted)))
+          (detached-ui--create-candidates filtered))))
+  "Terminated `detached' processes as a source for `consult'.")
 
 (defvar detached-consult--source-failed-process
   `(:narrow (?f . "Failed")
      :hidden t
      :category detached
-     :annotate detached-ui--process-annotation-info
-     :action (lambda (x) (detached-view-process (detached-ui--decode-process x)))
+     :annotate ,#'detached-ui--affixation-function
+     :action (lambda (x) (detached-view-process (gethash x detached-ui--process-table)))
      :items
      ,(lambda ()
-        (mapcar #'car
-          (thread-last (detached-ui--process-candidates
-                         (seq-sort-by #'detached-process-start-time #'> (detached-get-processes)))
-            (seq-filter (lambda (it) (detached-process-failed-p (cdr it))))))))
-  "Failed `detached' processs as a source for `consult'.")
+        (let* ((processes (detached-get-processes))
+                (sorted (seq-sort-by #'detached-process-start-time #'> processes))
+                (filtered (seq-filter #'detached-process-failed-p sorted)))
+          (detached-ui--create-candidates filtered))))
+  "Failed `detached' processes as a source for `consult'.")
 
 (defvar detached-consult--source-succeeded-process
   `(:narrow (?s . "Succeeded")
      :hidden t
      :category detached
-     :annotate detached-ui--process-annotation-info
-     :action (lambda (x) (detached-view-process (detached-ui--decode-process x)))
+     :annotate ,#'detached-ui--affixation-function
+     :action (lambda (x) (detached-view-process (gethash x detached-ui--process-table)))
      :items
      ,(lambda ()
-        (mapcar #'car
-          (thread-last (detached-ui--process-candidates
-                         (seq-sort-by #'detached-process-start-time #'> (detached-get-processes)))
-            (seq-filter (lambda (it) (detached-process-succeeded-p (cdr it))))))))
-  "Succeeded `detached' processs as a source for `consult'.")
+        (let* ((processes (detached-get-processes))
+                (sorted (seq-sort-by #'detached-process-start-time #'> processes))
+                (filtered (seq-filter #'detached-process-succeeded-p sorted)))
+          (detached-ui--create-candidates filtered))))
+  "Succeeded `detached' processes as a source for `consult'.")
 
 (defvar detached-consult--source-remote-process
   `(:narrow (?e . "External Host")
      :hidden t
      :category detached
-     :annotate detached-ui--process-annotation-info
-     :action (lambda (x) (detached-view-process (detached-ui--decode-process x)))
+     :annotate ,#'detached-ui--affixation-function
+     :action (lambda (x) (detached-view-process (gethash x detached-ui--process-table)))
      :items
      ,(lambda ()
-        (mapcar #'car
-          (thread-last (detached-ui--process-candidates
-                         (seq-sort-by #'detached-process-start-time #'> (detached-get-processes)))
-            (seq-filter (lambda (it) (detached-process-remote-p (cdr it))))))))
+        (let* ((processes (detached-get-processes))
+                (sorted (seq-sort-by #'detached-process-start-time #'> processes))
+                (filtered (seq-filter #'detached-process-remote-p sorted)))
+          (detached-ui--create-candidates filtered))))
   "Remote host `detached' sessions as a source for `consult'.")
 
 ;;;; Commands
@@ -149,11 +150,11 @@ See `consult-multi' for a description of the source values."
   "Enhanced `detached-view-process' command."
   (interactive)
   (unless (require 'consult nil 'noerror)
-	(error "Install Consult to use detached-consult"))
+    (error "Install Consult to use detached-consult"))
   (consult--multi detached-consult-sources
-	:prompt "Select process: "
-	:require-match t
-	:sort nil))
+    :prompt "Select process: "
+    :require-match t
+    :sort nil))
 
 (provide 'detached-consult)
 
