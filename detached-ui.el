@@ -50,19 +50,10 @@
   :type '(repeat symbol)
   :group 'detached)
 
-(defcustom detached-ui-command-format
-  '(:width 70 :padding 4 :function detached-ui-command-str)
-  "The format for displaying the command."
-  :type 'integer
-  :group 'detached)
-
 ;;;;; Private
 
-(defvar detached-ui--annotation-widths nil
-  "An alist of widths to use for annotation.")
-
-(defvar detached-ui--process-candidates nil
-  "An alist of process candidates.")
+(defvar detached-ui--process-table nil
+  "Hash table mapping candidate strings to process objects.")
 
 ;;;;; Faces
 
@@ -87,7 +78,7 @@
   "Face used to highlight working directory in `detached'.")
 
 (defface detached-ui-identifier-face
-  '((t :inherit font-lock-variable-name-face))
+  '((t :inherit font-lock-comment-face))
   "Face used to highlight identifier in `detached'.")
 
 ;;;; Functions
@@ -98,46 +89,38 @@
 Optionally provide a PREDICATE to filter the candidates with."
   (let* ((processes (detached-get-processes))
           (sorted-processes (seq-sort-by #'detached-process-start-time #'> processes))
-          (candidates (detached-ui--process-candidates sorted-processes))
-          (filtered-candidates (if predicate (seq-filter predicate candidates) candidates))
+          (filtered-processes (if predicate
+                                (seq-filter predicate sorted-processes)
+                                sorted-processes))
+          (candidates (detached-ui--create-candidates filtered-processes))
           (metadata `(metadata
                        (category . detached)
                        (cycle-sort-function . identity)
                        (display-sort-function . identity)
-                       (annotation-function . detached-ui--process-annotation-info)
-                       (affixation-function .
-                         ,(lambda (cands)
-                            (seq-map (lambda (s)
-                                       `(,s nil ,(detached-ui--process-annotation-info s)))
-                              cands)))))
+                       (affixation-function . detached-ui--affixation-function)))
           (collection (lambda (string predicate action)
                         (if (eq action 'metadata)
                           metadata
-                          (complete-with-action action filtered-candidates string predicate))))
+                          (complete-with-action action candidates string predicate))))
           (cand (completing-read "Select process: " collection nil t)))
-    (detached-ui--decode-process cand)))
+    (gethash cand detached-ui--process-table)))
 
 ;;;;; Strings
 
 (defun detached-ui-note-title-str (process)
-  "Return string for the PROCESS note title.
-Removes leading '*' or '#' characters followed by spaces."
+  "Return string for the PROCESS note title."
   (or (plist-get process :note-title) ""))
 
 (defun detached-ui-status-str (process)
   "Return string if PROCESS has failed."
   (pcase (detached-process-status process)
-    ("terminated" (if (= (detached-process-exit-code process) 0)
-                    ""
-                    "!"))
+    ("terminated" (if (= (detached-process-exit-code process) 0) "" "!"))
     ("running" "*")
     (_ "")))
 
 (defun detached-ui-creation-str (process)
   "Return PROCESS's creation time."
-  (format-time-string
-    "%b %d %H:%M"
-    (detached-process-start-time process)))
+  (format-time-string "%b %d %H:%M" (detached-process-start-time process)))
 
 (defun detached-ui-duration-str (process)
   "Return PROCESS's duration time."
@@ -145,102 +128,70 @@ Removes leading '*' or '#' characters followed by spaces."
           (hours (/ duration 3600))
           (minutes (/ (mod duration 3600) 60))
           (seconds (mod duration 60)))
-    (cond ((> duration (* 60 60)) (format "%sh %sm %ss" hours minutes seconds))
+    (cond ((> duration 3600) (format "%sh %sm %ss" hours minutes seconds))
       ((> duration 60) (format "%sm %ss" minutes seconds))
       (t (format "%ss" seconds)))))
 
-(defun detached-ui-command-str (process max-length)
-  "Return PROCESS's command as a string restrict it to MAX-LENGTH."
-  (let ((command (detached-process-identifier process)))
-    (if (<= (length command) max-length)
-      (truncate-string-to-width
-        command
-        max-length
-        0 ?\s)
-      (concat (substring (detached-process-identifier process) 0 (- max-length 3)) "..."))))
-
 ;;;; Support functions
 
-(defun detached-ui--process-candidates (processes)
-  "Return an alist of PROCESSES candidates."
-  (when processes
-    (setq detached-ui--annotation-widths
-      (detached-ui--annotation-widths processes detached-ui-annotation-format))
-    (let ((command-length
-            (thread-last processes
-              (seq-map #'detached-process-identifier)
-              (seq-map #'length)
-              (seq-max)
-              (min (plist-get detached-ui-command-format :width)))))
-      (let ((command-fun (plist-get detached-ui-command-format :function)))
-        (setq detached-ui--process-candidates
-          (thread-last processes
-            (seq-map (lambda (it)
-                       `(,(apply command-fun `(,it ,command-length))
-                          . ,it)))
-            (detached-ui--process-deduplicate)
-            (seq-map (lambda (it)
-                       `(,(concat (car it)
-                            (make-string (plist-get detached-ui-command-format :padding) ?\s))
-                          . ,(cdr it))))))))))
+(defun detached-ui--create-candidates (processes)
+  "Create candidate strings from PROCESSES and populate the process table."
+  (setq detached-ui--process-table (make-hash-table :test #'equal :size (length processes)))
+  (seq-map
+    (lambda (process)
+      (let* ((command (detached-process-identifier process))
+              (process-id (plist-get process :id))
+              (candidate (format "%s %s" command
+                           (propertize (format "[%s]" process-id)
+                             'face 'detached-ui-identifier-face))))
+        (puthash candidate process detached-ui--process-table)
+        candidate))
+    processes))
 
-(defun detached-ui--process-annotation-info (item)
-  "Associate ITEM to a process and return ts annotation."
-  (let ((process (cdr (assoc item detached-ui--process-candidates))))
-    (string-join
-      (cl-loop for annotation in detached-ui-annotation-format
-        collect (let ((str (funcall (plist-get annotation :function) process))
-                       (width (alist-get (plist-get annotation :function) detached-ui--annotation-widths)))
-                  (when (> width 0)
-                    (concat
-                      (truncate-string-to-width
-                        (propertize str 'face (plist-get annotation :face))
-                        width
-                        0 ?\s)
-                      (make-string (plist-get annotation :padding) ?\s)))))
-      "")))
+(defun detached-ui--affixation-function (candidates)
+  "Return affixations for CANDIDATES.
+Each candidate is transformed to (candidate prefix suffix) format."
+  (let* ((processes (seq-map (lambda (cand) (gethash cand detached-ui--process-table))
+                      candidates))
+          (max-length (if candidates
+                        (seq-max (seq-map #'length candidates))
+                        0))
+          (widths (detached-ui--compute-annotation-widths processes)))
+    (seq-map-indexed
+      (lambda (candidate idx)
+        (let* ((process (nth idx processes))
+                (padding (make-string (- max-length (length candidate)) ?\s))
+                (suffix (concat padding "  " (detached-ui--format-annotation process widths))))
+          (list candidate "" suffix)))
+      candidates)))
 
-(defun detached-ui--decode-process (item)
-  "Return the process associated with ITEM."
-  (cdr (assoc item detached-ui--process-candidates)))
+(defun detached-ui--compute-annotation-widths (processes)
+  "Compute optimal widths for annotations based on PROCESSES."
+  (seq-map
+    (lambda (annotation)
+      (let ((fun (plist-get annotation :function))
+             (max-width (plist-get annotation :width)))
+        (cons fun
+          (if processes
+            (min max-width (seq-max (seq-map (lambda (p) (length (funcall fun p))) processes)))
+            0))))
+    detached-ui-annotation-format))
 
-(defun detached-ui--process-deduplicate (processes)
-  "Make car of PROCESSES unique by adding an identifier to it."
-  (let* ((ht (make-hash-table :test #'equal :size (length processes)))
-          (occurences
-            (thread-last processes
-              (seq-group-by #'car)
-              (seq-map (lambda (it) (seq-length (cdr it))))
-              (seq-max)))
-          (identifier-width (if (> occurences 1)
-                              (+ (length (number-to-string occurences)) 3)
-                              0))
-          (reverse-processes (seq-reverse processes)))
-    (dolist (process reverse-processes)
-      (if-let (count (gethash (car process) ht))
-        (setcar process (format "%s%s" (car process)
-                          (truncate-string-to-width
-                            (propertize (format " (%s)" (puthash (car process) (1+ count) ht))
-                              'face 'detached-ui-identifier-face)
-                            identifier-width 0 ?\s)))
-        (puthash (car process) 0 ht)
-        (setcar process (format "%s%s" (car process) (make-string identifier-width ?\s)))))
-    (seq-reverse reverse-processes)))
-
-(defun detached-ui--annotation-widths (processes annotation-format)
-  "Return widths for ANNOTATION-FORMAT based on PROCESSES."
-  (seq-map (lambda (it) (detached-ui--annotation-width processes it)) annotation-format))
-
-(defun detached-ui--annotation-width (processes annotation)
-  "Determine width for ANNOTATION based on PROCESSES."
-  (let ((annotation-fun (plist-get annotation :function))
-         (width (plist-get annotation :width)))
-    `(,annotation-fun .
-       ,(thread-last processes
-          (seq-map annotation-fun)
-          (seq-map #'length)
-          (seq-max)
-          (min width)))))
+(defun detached-ui--format-annotation (process widths)
+  "Format annotation for PROCESS using WIDTHS."
+  (mapconcat
+    (lambda (annotation)
+      (let* ((fun (plist-get annotation :function))
+              (width (alist-get fun widths))
+              (str (funcall fun process))
+              (face (plist-get annotation :face))
+              (padding (plist-get annotation :padding)))
+        (when (> width 0)
+          (concat
+            (truncate-string-to-width (propertize str 'face face) width 0 ?\s)
+            (make-string padding ?\s)))))
+    detached-ui-annotation-format
+    ""))
 
 (provide 'detached-ui)
 
