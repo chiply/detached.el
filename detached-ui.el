@@ -137,9 +137,7 @@ Optionally provide a PREDICATE to filter the candidates with."
                              (list-format detached-ui-process-list-format)
                              (buffer "*Detached Processes*")
                              (mode #'detached-ui-process-mode))
-  "Display a tabulated list of items in BUFFER.
-Configures the buffer to support refreshing (via 'g') by saving the 
-provided arguments as buffer-local variables."
+  "Display a tabulated list of items in BUFFER."
   (let ((buffer (get-buffer-create buffer)))
     (with-current-buffer buffer
       ;; 1. Initialize the mode
