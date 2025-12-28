@@ -583,11 +583,13 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
 
 (defun detached-process-output (process-or-id)
   "Return the output of PROCESS."
-  (let ((id (detached-process-id process-or-id)))
+  (let ((detached-process-id (detached-process-id process-or-id)))
     (with-temp-buffer
-      (if-let ((output (detached-db-get-process-output id)))
+      (if-let ((output (detached-db-get-process-output
+                         detached-process-id)))
         (insert output)
-        (insert-file-contents (detached-process-log id)))
+        (insert-file-contents (detached-process-log
+                                detached-process-id)))
       (detached-output-mode)
       (buffer-string))))
 
@@ -975,7 +977,6 @@ The command does not support deletion of running processes."
 
 (defun detached-copy-process-output (process)
   "Copy PROCESS output to clipboard."
-  ;; TODO: Needs debugging
   (interactive (list
                  (if (eq major-mode 'detached-ui-process-mode)
                    (detached-db-get-process (tabulated-list-get-id))
