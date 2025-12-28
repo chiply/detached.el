@@ -1307,7 +1307,6 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 
 (defun detached--get-process-data (process-or-id key)
   "Retrieve the value for KEY from PROCESS-OR-ID."
-  ;; TODO: Move to support section
   (plist-get
     (if (numberp process-or-id)
       (detached-get-process process-or-id)
@@ -1357,19 +1356,13 @@ Make the path relative to the process host if RELATIVE-PATH is t."
     ;; Write partial history to comint history file
     (when (and (or (not process) (not (detached-process-session-p process)))
             comint-input-ring-file-name)
-      (let ((partial-history
-              (with-temp-buffer
-                (while (> count 0)
-                  (setq count (1- count))
-                  (insert (ring-ref ring (+ index count)) comint-input-ring-separator))
-                (buffer-string))))
-        ;; TODO: Should not need async capability here
-        (detached-monitor--async-append-to-file
-          partial-history
-          partial-history-file
-          (lambda (success)
-            (detached-debug-message 'info "save-history"
-              "partial history appended for was succesful %s for process %s" success process-id)))))))
+      (with-temp-buffer
+        (while (> count 0)
+          (setq count (1- count))
+          (insert (ring-ref ring (+ index count)) comint-input-ring-separator))
+        (detached-debug-message 'debug "save-history"
+          "partial history: %s to file: %s" (buffer-string) partial-history-file)
+        (append-to-file (point-min) (point-max) partial-history-file)))))
 
 (defun detached--comint-set-history ()
   "Set process history if process is a session."
