@@ -40,13 +40,24 @@
 
 ;;;; Variables
 
-(defcustom detached-ui-annotation-format
+(defcustom detached-ui-completing-read-annotation-format
   '((:width 3 :padding 2 :function detached-ui-status-str :face detached-ui-failure-face)
      (:width 40 :padding 4 :function detached-ui-note-title-str :face detached-ui-note-face)
      (:width 40 :padding 4 :function detached-process-working-directory :face detached-ui-working-dir-face)
      (:width 10 :padding 4 :function detached-ui-duration-str :face detached-ui-duration-face)
      (:width 12 :padding 4 :function detached-ui-creation-str :face detached-ui-creation-face))
-  "The format of the annotations."
+  "The format of the annotations for completing-read interface."
+  :type '(repeat symbol)
+  :group 'detached)
+
+(defcustom detached-ui-process-list-format
+  '((:name "Command" :width 50 :function detached-process-identifier :face nil)
+     (:name "Status" :width 8 :function detached-ui-status-str :face detached-ui-failure-face)
+     (:name "Note" :width 30 :function detached-ui-note-title-str :face detached-ui-note-face)
+     (:name "Working Dir" :width 35 :function detached-process-working-directory :face detached-ui-working-dir-face)
+     (:name "Duration" :width 12 :function detached-ui-duration-str :face detached-ui-duration-face)
+     (:name "Created" :width 15 :function detached-ui-creation-str :face detached-ui-creation-face))
+  "The format of the columns for the tabulated list interface."
   :type '(repeat symbol)
   :group 'detached)
 
@@ -76,7 +87,15 @@
   '((t :inherit font-lock-comment-face))
   "Face used to highlight identifier in `detached'.")
 
+;;;;; Private
+
+(defvar-local detached-ui--items-fn nil)
+(defvar-local detached-ui--id-fn nil)
+(defvar-local detached-ui--list-format nil)
+
 ;;;; Functions
+
+;;;;; Completing-Read
 
 (defun detached-ui-select-process (&optional predicate)
   "Select a process through `completing-read'.
@@ -111,6 +130,34 @@ Optionally provide a PREDICATE to filter the candidates with."
           (cand (completing-read "Select process: " collection nil t)))
     (gethash cand process-table)))
 
+;;;;; Tabulated List Interface
+
+(cl-defun detached-ui-list (&key (items-fn #'detached-db-get-processes)
+                             (id-fn #'detached-process-id)
+                             (list-format detached-ui-tabulated-list-format)
+                             (buffer "*Detached Processes*")
+                             (mode #'detached-ui-process-mode))
+  "Display a tabulated list of items in BUFFER.
+Configures the buffer to support refreshing (via 'g') by saving the 
+provided arguments as buffer-local variables."
+  (let ((buffer (get-buffer-create buffer)))
+    (with-current-buffer buffer
+      ;; 1. Initialize the mode (clears previous locals)
+      (funcall mode)
+
+      ;; 2. Save the configuration "ingredients" locally
+      (setq-local detached-ui--items-fn items-fn
+        detached-ui--id-fn id-fn
+        detached-ui--list-format list-format)
+
+      ;; 3. Hook into Emacs' standard revert mechanism (binds 'g')
+      (setq-local revert-buffer-function #'detached-ui--revert-buffer)
+
+      ;; 4. Populate the buffer for the first time
+      (detached-ui--revert-buffer))
+
+    (switch-to-buffer buffer)))
+
 ;;;;; Strings
 
 (defun detached-ui-note-title-str (process)
@@ -137,6 +184,13 @@ Optionally provide a PREDICATE to filter the candidates with."
     (cond ((> duration 3600) (format "%sh %sm %ss" hours minutes seconds))
       ((> duration 60) (format "%sm %ss" minutes seconds))
       (t (format "%ss" seconds)))))
+
+;;;; Commands
+
+(defun detached-ui-list-processes ()
+  "Display detached processes in a tabulated list."
+  (interactive)
+  (detached-ui-list))
 
 ;;;; Support functions
 
@@ -184,7 +238,7 @@ Each candidate is transformed to (candidate prefix suffix) format."
           (if processes
             (min max-width (seq-max (seq-map (lambda (p) (length (funcall fun p))) processes)))
             0))))
-    detached-ui-annotation-format))
+    detached-ui-completing-read-annotation-format))
 
 (defun detached-ui--format-annotation (process widths)
   "Format annotation for PROCESS using WIDTHS."
@@ -199,8 +253,80 @@ Each candidate is transformed to (candidate prefix suffix) format."
           (concat
             (truncate-string-to-width (propertize str 'face face) width 0 ?\s)
             (make-string padding ?\s)))))
-    detached-ui-annotation-format
+    detached-ui-completing-read-annotation-format
     ""))
+
+;;;;; Tabulated list
+
+(defun detached-ui--revert-buffer (&rest _args)
+  "Refresh the buffer by re-fetching items and re-computing the layout.
+_ARGS are ignored, but required for `revert-buffer-function' compatibility."
+  (let ((items (funcall detached-ui--items-fn)))
+
+    ;; 1. Re-compute column widths based on the new content
+    ;;    (We must do this every time because new data might be wider)
+    (setq tabulated-list-format
+      (detached-ui--compute-tabulated-format items detached-ui--list-format))
+
+    ;; 2. Re-initialize the header to reflect potentially new widths
+    (tabulated-list-init-header)
+
+    ;; 3. generate the entries
+    (setq tabulated-list-entries
+      (seq-map
+        (lambda (item)
+          (list (funcall detached-ui--id-fn item)
+            (detached-ui--item-to-columns item detached-ui--list-format)))
+        items))
+
+    ;; 4. Print the table (t = attempt to preserve cursor position)
+    (tabulated-list-print t)))
+
+(defun detached-ui--compute-tabulated-format (items list-format)
+  "Compute the `tabulated-list-format` vector based on ITEMS and LIST-FORMAT.
+Calculates the width for each column by finding the maximum length of
+the data in that column (or the header name), capped by the :width
+property in LIST-FORMAT."
+  (vconcat
+    (seq-map
+      (lambda (col-config)
+        (let* ((name (plist-get col-config :name))
+                (fun (plist-get col-config :function))
+                (max-allowed (plist-get col-config :width))
+                ;; 1. Measure the length of the column header
+                (header-width (length name))
+                ;; 2. Measure the max length of the content for this column
+                (content-width (if items
+                                 (seq-max (seq-map
+                                            (lambda (item) (length (funcall fun item)))
+                                            items))
+                                 0))
+                ;; 3. Determine optimal width:
+                (calculated-width (max header-width content-width))
+                (final-width (if max-allowed
+                               (min calculated-width max-allowed)
+                               calculated-width)))
+          (list name final-width t))) ;; t enables sorting by this column
+      list-format)))
+
+(defun detached-ui--item-to-columns (item list-format)
+  "Convert ITEM to a vector of column values based on LIST-FORMAT."
+  (vconcat
+    (seq-map
+      (lambda (col)
+        (let* ((fun (plist-get col :function))
+                (str (funcall fun item))
+                (face (plist-get col :face)))
+          (if face
+            (propertize str 'face face)
+            str)))
+      list-format)))
+
+;;;; Major modes
+
+(define-derived-mode detached-ui-process-mode tabulated-list-mode "Detached"
+  "Major mode for browsing detached processes in a table."
+  (setq tabulated-list-padding 2))
 
 (provide 'detached-ui)
 

@@ -699,42 +699,22 @@ report_base--hypothesis_speed_difference--0.html
 .bashrc
 #+end_example
 
-** Completion
-*** Adding identification data the new way
+** Interfaces
+*** Tabulated list
 
-Example on how to use =minibuffer-allow-text-properties= to store data in completing-read.
+Create a =custom= tabulaed list interface.
 
 #+begin_src emacs-lisp
-  (let ((minibuffer-allow-text-properties t))
-    ;; Create strings with associated metadata using text properties
-    (let* ((choices
-            (list (propertize "Option 1" 'metadata '("Description" "Data 1"))
-                  (propertize "Option 2" 'metadata '("Description" "Data 2"))
-                  (propertize "Option 3" 'metadata '("Description" "Data 3"))))
-           ;; Prompt completion with text properties intact
-           (selected (completing-read "Choose an option: " choices)))
-      ;; Extract and display the preserved metadata
-      (message "You chose: %s, Metadata: %s"
-               selected
-               (get-text-property 0 'metadata selected))))
+  (detached-ui-list
+    :items-fn
+    (lambda ()
+      (detached-db-get "SELECT * FROM processes WHERE status = 'running'"))
+    :list-format
+    '((:name "Command" :function detached-process-identifier)
+       (:name "Working Dir" :function detached-process-working-directory :face detached-ui-working-dir-face)
+       (:name "Duration" :function detached-ui-duration-str :face detached-ui-duration-face))
+    :buffer "Detached Running Processes")
 #+end_src
 
 #+RESULTS:
-: You chose: Option 2, Metadata: (Description Data 2)
-
-*** Annotations
-
-#+begin_src elisp
-(defun my-completion--annotation-function (candidate)
-  "Add annotation to CANDIDATE for display."
-  (format " [Length: %d]" (length candidate)))
-
-(defun my-completion-example ()
-  "Example completion with annotation function for compatibility with Vertico."
-  (interactive)
-  (let ((completion-extra-properties
-         '((annotation-function . my-completion--annotation-function))))
-    (completing-read "Choose fruit: "
-                     '("apple" "banana" "cherry" "date"
-                       "elderberry" "fig" "grape"))))
-#+end_src
+: #<buffer Detached Running Processes>
