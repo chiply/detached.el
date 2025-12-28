@@ -134,7 +134,7 @@ Optionally provide a PREDICATE to filter the candidates with."
 
 (cl-defun detached-ui-list (&key (items-fn #'detached-db-get-processes)
                              (id-fn #'detached-process-id)
-                             (list-format detached-ui-tabulated-list-format)
+                             (list-format detached-ui-process-list-format)
                              (buffer "*Detached Processes*")
                              (mode #'detached-ui-process-mode))
   "Display a tabulated list of items in BUFFER.
@@ -142,18 +142,18 @@ Configures the buffer to support refreshing (via 'g') by saving the
 provided arguments as buffer-local variables."
   (let ((buffer (get-buffer-create buffer)))
     (with-current-buffer buffer
-      ;; 1. Initialize the mode (clears previous locals)
+      ;; 1. Initialize the mode
       (funcall mode)
 
-      ;; 2. Save the configuration "ingredients" locally
+      ;; 2. Save the configuration
       (setq-local detached-ui--items-fn items-fn
         detached-ui--id-fn id-fn
         detached-ui--list-format list-format)
 
-      ;; 3. Hook into Emacs' standard revert mechanism (binds 'g')
+      ;; 3. Configure revert
       (setq-local revert-buffer-function #'detached-ui--revert-buffer)
 
-      ;; 4. Populate the buffer for the first time
+      ;; 4. Populate the buffer
       (detached-ui--revert-buffer))
 
     (switch-to-buffer buffer)))
@@ -279,7 +279,7 @@ _ARGS are ignored, but required for `revert-buffer-function' compatibility."
             (detached-ui--item-to-columns item detached-ui--list-format)))
         items))
 
-    ;; 4. Print the table (t = attempt to preserve cursor position)
+    ;; 4. Print the table
     (tabulated-list-print t)))
 
 (defun detached-ui--compute-tabulated-format (items list-format)
