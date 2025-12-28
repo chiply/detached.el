@@ -145,7 +145,7 @@ possible to attach to them or not."
                 (lambda (_proc event)
                   (when (string-match-p "^exited abnormally.*" event)
                     ;; Delete socket
-                    (let ((socket (detached-process-socket detached-process-id :relative-path nil)))
+                    (let ((socket (detached-process-socket (detached-process-id process-or-id) :relative-path nil)))
                       (detached-debug-message 'debug "monitor-cleanup" "deleting dangling socket: %s" socket)
                       (delete-file socket)))))))))
 
@@ -300,7 +300,7 @@ This function uses the `notifications' library."
 (defun detached-monitor--sync-existing-directory (directory)
   "Sync processes in existing DIRECTORY."
   (detached-debug-message 'debug
-    "monitor-sync" " sync all running processes in directory: %s" directory)
+    "monitor-sync" "sync all running processes in directory: %s" directory)
   (detached-monitor--async-list-files directory
     (lambda (files)
       (seq-do (lambda (process)
