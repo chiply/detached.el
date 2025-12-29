@@ -150,6 +150,7 @@
   "Add METADATA to the database.
 
  Connect it to process with PROCESS-ID."
+  (setq metadata (plist-put metadata :is-displayable is-displayable))
   (let ((metadata-id (detached-db--add-metadata metadata is-displayable)))
     (detached-db--add-process-metadata-relation process-id metadata-id)
     metadata-id))
