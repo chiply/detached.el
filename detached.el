@@ -965,6 +965,34 @@ The command does not support deletion of running processes."
            :mode ,(symbol-name major-mode)
            :process-id ,process-id)))))
 
+(defun detached-show-process-metadata (process)
+  "Show the PROCESS metadata."
+  (interactive (list
+                 (if (eq major-mode 'detached-ui-process-mode)
+                   (detached-db-get-process (tabulated-list-get-id))
+                   (detached-ui-select-process))))
+  (when process
+    (let* ((detached--process-config `(:process-mode metadata))
+            (detached-process-id (detached-process-id process))
+            (metadata (detached-process-metadata detached-process-id))
+            (buffer (get-buffer-create
+                      (detached--get-buffer-name detached-process-id 'metadata))))
+      (with-current-buffer buffer
+        (erase-buffer)
+        (insert "| Name | Value |\n")
+        (insert "|------+-------|\n")
+        (dolist (entry metadata)
+          (when-let ((name (plist-get entry :name))
+                      (value (plist-get entry :value))
+                      (is-displayable (plist-get entry :is-displayable)))
+            (insert (format "| %s | %s |\n" name value))))
+        (goto-char (point-min))
+        (org-mode)
+        (org-table-align)
+        (detached--enable-in-buffer)
+        (select-window
+          (display-buffer buffer detached-display-buffer-action))))))
+
 (defun detached-copy-process-output (process)
   "Copy PROCESS output to clipboard."
   (interactive (list
@@ -1184,26 +1212,8 @@ Optionally use provided BUFFER."
   "Switch to buffer with metadata from PROCESS."
   (interactive nil detached-mode)
   (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
-             (detached--process-config `(:process-mode metadata))
-             (detached-process-id (detached-buffer-process-id))
-             (metadata (detached-process-metadata detached-process-id))
-             (buffer (get-buffer-create
-                       (detached--get-buffer-name detached-process-id 'metadata))))
-    (with-current-buffer buffer
-      (erase-buffer)
-      (insert "| Name | Value |\n")
-      (insert "|------+-------|\n")
-      (dolist (entry metadata)
-        (when-let ((name (plist-get entry :name))
-                    (value (plist-get entry :value))
-                    (is-displayable (plist-get entry :is-displayable)))
-          (insert (format "| %s | %s |\n" name value))))
-      (goto-char (point-min))
-      (org-mode)
-      (org-table-align)
-      (detached--enable-in-buffer)
-      (select-window
-        (display-buffer buffer detached-display-buffer-action))) 
+             (detached-process-id (detached-buffer-process-id)))
+    (detached-show-process-metadata (detached-db-get-process detached-process-id))
     (message "No detached process in current context")))
 
 ;;;; Support functions
