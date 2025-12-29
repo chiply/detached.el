@@ -1038,7 +1038,7 @@ Optionally use provided BUFFER."
           (lambda (proc string)
             ;; TODO: Understand why this string manipulation gets echoed in the shell
             ;; when in `detached' shell mode.
-            (let ((new-string (concat string " && exit")))
+            (let ((new-string (concat "exec " string)))
               (comint-simple-send proc new-string))))
          (detached--process-config `(:process-mode exit)))
     (comint-send-input)))
