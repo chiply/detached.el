@@ -135,10 +135,10 @@ If the value is nil use all of the context."
   :type 'integer
   :group 'detached)
 
-(defcustom detached-metadata-annotators nil
-  "An alist of functions to use for annotating metadata."
-  :type '(alist :key-type (string :tag "Key (string)")
-           :value-type (function :tag "Function"))
+(defcustom detached-metadata-collectors nil
+  "A list of functions to collect session metadata.
+Each function should accept two arguments: ID and TYPE."
+  :type '(repeat function)
   :group 'detached)
 
 (defcustom detached-process-ignored-names
@@ -404,9 +404,8 @@ Accepts the following ARGS:
                      :number-of-input 0)))
               (process (detached-db-get-process process-id)))
 
-        ;; TODO: Fix metadata annotation here.
-        ;; (detached--db-add-metadata
-        ;;   (detached--generate-metadata))
+        ;; Collect metadata
+        (detached--collect-process-metadata process-id)
 
         ;; Monitor directory where .socket and .log resides
         (unless (file-exists-p process-directory)
@@ -427,6 +426,13 @@ Accepts the following ARGS:
 (defun detached-get-process (id)
   "Get the process with ID."
   (detached-db-get-process id))
+
+(defun detached-get-process-metadata-by-name (name process-or-id)
+  "Return the process with PROCESS-OR-ID's metadata with NAME."
+  (seq-find
+    (lambda (metadata)
+      (string= name (plist-get metadata :name)))
+    (detached-db-get-process-metadata (detached-process-id process-or-id))))
 
 (defun detached-process-origin (process-or-id)
   "Return the origin of the PROCESS-OR-ID."
@@ -1486,14 +1492,11 @@ the `comint-input-ring' is used instead to the record the history."
         (setq detached-buffer-process nil)
         (detached-mode -1)))))
 
-(defun detached--generate-metadata ()
-  "Return an alist of process's metadata."
-  ;; TODO: Rework this function
-  (seq-map (lambda (annotator)
-             (let ((name (car annotator))
-                    (func (cdr annotator)))
-               `(,name . ,(funcall func))))
-    detached-metadata-annotators))
+(defun detached--collect-process-metadata (id)
+  "Collect process with ID's metadata."
+  (seq-do (lambda (collector)
+            (funcall collector id 'process))
+    detached-metadata-collectors))
 
 (defun detached--get-process-directory (host)
   "Return process directory for HOST."
