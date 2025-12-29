@@ -176,6 +176,16 @@
                 (thread-last (detached-db-get-process-input process2-id)
                   (seq-map (lambda (it) (plist-get it :id)))))))))
 
+(ert-deftest detached-db-test-get-process-history ()
+  "Test that getting history for a process works."
+  (detached-db-test-with-temp-database
+    (let* ((process1-id (detached-db-add-process '(:origin "shell")))
+            (input1-id (detached-db-add-input `(:process-id ,process1-id :start-time 2 :command "ls")))
+            (input2-id (detached-db-add-input `(:process-id ,process1-id :start-time 1 :command "ls -la")))
+            (input3-id (detached-db-add-input `(:process-id ,process1-id :start-time 0 :command "ls -lh"))))
+      (should (equal '("ls -lh" "ls -la" "ls")
+                (detached-db-get-process-history process1-id))))))
+
 (ert-deftest detached-db-test-get-note ()
   "Test that getting a note works."
   (detached-db-test-with-temp-database

@@ -445,25 +445,16 @@ The default value is 0 if no exit code is found in the log."
   "Write PROCESS `comint' history to file."
   (when-let* ((is-session (detached-process-session-p process))
                (history-is-set (detached-process-history process))
-               (id (detached-process-id process)))
-    (detached-monitor--async-path-exists-p (detached-process-hist process)
-      (lambda (exists)
-        (when exists
-          (detached-debug-message 'info "write-history" "file exists for process %s" id)
-          (when-let* ((count (detached-process-number-of-input process))
-                       (has-input (> count 0))
-                       (separator comint-input-ring-separator))
-            (detached-monitor--async-get-file-content (detached-process-hist process)
-              (lambda (content)
-                (when-let* ((full-history (split-string content separator t))
-                             (partial-history (seq-reverse (seq-take (seq-reverse full-history) count))))
-                  (detached-debug-message 'debug "write-history" "partial history extracted for process %s" id)
-                  (detached-monitor--async-append-to-file
-                    (format "%s\n" (string-join partial-history separator))
-                    (detached-process-history process)
-                    (lambda (success)
-                      (detached-debug-message 'debug "write-history" "partial history appended with success: %s" success)
-                      (delete-file (detached-process-hist process)))))))))))))
+               (id (detached-process-id process))
+               (history (detached-db-get-process-history id))
+               (separator comint-input-ring-separator))
+    (detached-debug-message 'debug "write-history" "append history [%s] for process: %s" history id)
+    (detached-monitor--async-append-to-file
+      (format "%s\n" (string-join history separator))
+      (detached-process-history process)
+      (lambda (success)
+        (detached-debug-message 'debug "write-history" "history appended with success: %s" success)
+        (delete-file (detached-process-hist process))))))
 
 (defun detached-monitor--terminate-tail-process (process)
   "Terminate any tail buffer of PROCESS."

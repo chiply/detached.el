@@ -279,6 +279,18 @@
                    ORDER BY start_time"
     `(,process-id)))
 
+(defun detached-db-get-process-history (process-id)
+  "Return a list of the commands run in the process."
+  (let ((results
+          (detached-db-execute
+            "SELECT i.command
+    FROM inputs i
+    WHERE i.process_id = ?
+    ORDER BY i.start_time ASC"
+            `(,process-id))))
+    (when (listp results)
+      (flatten-list results))))
+
 (defun detached-db-get-input-metadata (input-id)
   "Return the metadata for the input with INPUT-ID."
   (let* ((query "SELECT m.content
