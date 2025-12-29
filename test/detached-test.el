@@ -51,31 +51,31 @@
 
 (ert-deftest detached-process-socket-test ()
   "Test function `detached-process-socket'."
-  (let* ((process `(:id "1" :directory "/tmp/foo"))
-          (remote-process `(:id "2" :directory "/ssh:remote:/tmp/foo")))
-    (should (string= (detached-process-socket remote-process :relative-path t) "/tmp/foo/2.socket"))
-    (should (string= (detached-process-socket process :relative-path t) "/tmp/foo/1.socket"))
-    (should (string= (detached-process-socket process) "/tmp/foo/1.socket"))
-    (should (string= (detached-process-socket remote-process) "/ssh:remote:/tmp/foo/2.socket"))))
+  (let* ((process `(:id 1 :directory "/tmp/foo"))
+          (remote-process `(:id 2 :directory "/ssh:remote:/tmp/foo")))
+    (should (string= (detached-process-socket remote-process :relative-path t) "/tmp/foo/detached_process_2.socket"))
+    (should (string= (detached-process-socket process :relative-path t) "/tmp/foo/detached_process_1.socket"))
+    (should (string= (detached-process-socket process) "/tmp/foo/detached_process_1.socket"))
+    (should (string= (detached-process-socket remote-process) "/ssh:remote:/tmp/foo/detached_process_2.socket"))))
 
 (ert-deftest detached-process-log-test ()
   "Test function `detached-process-log'."
-  (let* ((process `(:id "1" :directory "/tmp/foo"))
-          (remote-process `(:id "2" :directory "/ssh:remote:/tmp/foo")))
-    (should (string= (detached-process-log remote-process :relative-path t) "/tmp/foo/2.detached"))
-    (should (string= (detached-process-log process :relative-path t) "/tmp/foo/1.detached"))
-    (should (string= (detached-process-log process) "/tmp/foo/1.detached"))
-    (should (string= (detached-process-log remote-process) "/ssh:remote:/tmp/foo/2.detached"))))
+  (let* ((process `(:id 1 :directory "/tmp/foo"))
+          (remote-process `(:id 2 :directory "/ssh:remote:/tmp/foo")))
+    (should (string= (detached-process-log remote-process :relative-path t) "/tmp/foo/detached_process_2.detached"))
+    (should (string= (detached-process-log process :relative-path t) "/tmp/foo/detached_process_1.detached"))
+    (should (string= (detached-process-log process) "/tmp/foo/detached_process_1.detached"))
+    (should (string= (detached-process-log remote-process) "/ssh:remote:/tmp/foo/detached_process_2.detached"))))
 
 (ert-deftest detached-process-attach-cmd-test ()
   "Test function `detached--process-attach-cmd'."
   (let* ((detached-dtach-program "dtach")
-          (process `(:id "1" :directory "/tmp/foo"))
-          (remote-process `(:id "2" :directory "/ssh:remote:/tmp/bar")))
+          (process `(:id 1 :directory "/tmp/foo"))
+          (remote-process `(:id 2 :directory "/ssh:remote:/tmp/bar")))
     (should (equal (detached--process-attach-cmd process)
-              `("dtach" "-a" "/tmp/foo/1.socket")))
+              `("dtach" "-a" "/tmp/foo/detached_process_1.socket")))
     (should (equal (detached--process-attach-cmd remote-process)
-              `("dtach" "-a" "/tmp/bar/2.socket")))))
+              `("dtach" "-a" "/tmp/bar/detached_process_2.socket")))))
 
 (ert-deftest detached-process-config-test ()
   "Test function `detached-process-config'."
@@ -87,22 +87,22 @@
 
 (ert-deftest detached-process-script-cmd-test ()
   "Test function `detached--process-script-cmd'."
-  (let* ((command-process `(:id "1" :directory "/ssh:remote:/tmp/bar" :command "foo" :dtach-type "command"))
-          (session-process `(:id "2" :directory "/ssh:remote:/tmp/bar" :command "bar" :dtach-type "session")))
+  (let* ((command-process `(:id 1 :directory "/ssh:remote:/tmp/bar" :command "foo" :dtach-type "command"))
+          (session-process `(:id 2 :directory "/ssh:remote:/tmp/bar" :command "bar" :dtach-type "session")))
     (should (equal (detached--process-script-cmd command-process)
-              "script --quiet --flush --return --log-out /tmp/bar/1.detached --command \"foo\""))
+              "script --quiet --flush --return --log-out /tmp/bar/detached_process_1.detached --command \"foo\""))
     (should (equal (detached--process-script-cmd session-process)
-              "script --quiet --flush --return --log-out /tmp/bar/2.detached"))))
+              "script --quiet --flush --return --log-out /tmp/bar/detached_process_2.detached"))))
 
 (ert-deftest detached-process-tee-cmd-test ()
   "Test function `detached--process-tee-cmd'."
   (let* ((detached-process-shell "bash")
-          (command-process `(:id "1" :directory "/ssh:remote:/tmp/bar" :command "foo" :dtach-type "command"))
-          (session-process `(:id "2" :directory "/ssh:remote:/tmp/bar" :command "bar" :dtach-type "session")))
+          (command-process `(:id 1 :directory "/ssh:remote:/tmp/bar" :command "foo" :dtach-type "command"))
+          (session-process `(:id 2 :directory "/ssh:remote:/tmp/bar" :command "bar" :dtach-type "session")))
     (should (equal (detached--process-tee-cmd command-process)
-              "{ bash -c \"foo\"; } 2>&1 | tee /tmp/bar/1.detached"))
+              "{ bash -c \"foo\"; } 2>&1 | tee /tmp/bar/detached_process_1.detached"))
     (should (equal (detached--process-tee-cmd session-process)
-              "{ bar; } 2>&1 | tee /tmp/bar/2.detached"))))
+              "{ bar; } 2>&1 | tee /tmp/bar/detached_process_2.detached"))))
 
 (ert-deftest detached-process-create-cmd-test ()
   "Test function `detached--process-create-cmd'."
@@ -112,18 +112,18 @@
                 (lambda (&rest _input) "tee"))
               (detached-dtach-program "dtach")
               (detached-process-shell "bash")
-              (terminal-log-process `(:id "1" :directory "/ssh:remote:/tmp/foo" :log-type "terminal"))
-              (text-log-process `(:id "2" :directory "/ssh:remote:/tmp/foo" :log-type "text")))
+              (terminal-log-process `(:id 1 :directory "/ssh:remote:/tmp/foo" :log-type "terminal"))
+              (text-log-process `(:id 2 :directory "/ssh:remote:/tmp/foo" :log-type "text")))
     ;; Terminal process log
-    (should (equal `("dtach" "-c" "/tmp/foo/1.socket" "-z" "-r" "none" "bash" "-c" "script")
+    (should (equal `("dtach" "-c" "/tmp/foo/detached_process_1.socket" "-z" "-r" "none" "bash" "-c" "script")
               (detached--process-create-cmd terminal-log-process)))
-    (should (string= "dtach -c /tmp/foo/1.socket -z -r none bash -c \"script\""
+    (should (string= "dtach -c /tmp/foo/detached_process_1.socket -z -r none bash -c \"script\""
               (detached--process-create-cmd terminal-log-process :return-type 'string)))
 
     ;; Text process log
-    (should (equal `("dtach" "-c" "/tmp/foo/2.socket" "-z" "-r" "none" "bash" "-c" "tee")
+    (should (equal `("dtach" "-c" "/tmp/foo/detached_process_2.socket" "-z" "-r" "none" "bash" "-c" "tee")
               (detached--process-create-cmd text-log-process)))
-    (should (string= "dtach -c /tmp/foo/2.socket -z -r none bash -c \"tee\""
+    (should (string= "dtach -c /tmp/foo/detached_process_2.socket -z -r none bash -c \"tee\""
               (detached--process-create-cmd text-log-process :return-type 'string)))))
 
 (provide 'detached-test)

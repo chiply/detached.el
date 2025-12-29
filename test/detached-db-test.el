@@ -283,8 +283,9 @@
 
       ;; Test
       (let* ((processes (detached-db-get-processes))
-              (process1 (seq-elt processes 0))
-              (process2 (seq-elt processes 1)))
+              ;; Sorting by end-time of the processes
+              (process2 (seq-elt processes 0))
+              (process1 (seq-elt processes 1)))
         (should (equal process1
                   '(:id 1 :origin "shell" :command "ls" :status "running" :working-directory "/tmp" :name
                      "process1" :directory "/tmp/detached" :start-time 1.0 :end-time 3.0 :duration 2.0 :exit-code 0
