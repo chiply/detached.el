@@ -1195,6 +1195,32 @@ Optionally use provided BUFFER."
     (detached-tail-process process)
     (message "No detached process in current context")))
 
+(defun detached-switch-to-processs-metadata ()
+  "Switch to buffer with metadata from PROCESS."
+  (interactive nil detached-mode)
+  (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
+             (detached--process-config `(:process-mode metadata))
+             (detached-process-id (detached-buffer-process-id))
+             (metadata (detached-process-metadata detached-process-id))
+             (buffer (get-buffer-create
+                       (detached--get-buffer-name detached-process-id 'metadata))))
+    (with-current-buffer buffer
+      (erase-buffer)
+      (insert "| Name | Value |\n")
+      (insert "|------+-------|\n")
+      (dolist (entry metadata)
+        (when-let ((name (plist-get entry :name))
+                    (value (plist-get entry :value))
+                    (is-displayable (plist-get entry :is-displayable)))
+          (insert (format "| %s | %s |\n" name value))))
+      (goto-char (point-min))
+      (org-mode)
+      (org-table-align)
+      (detached--enable-in-buffer)
+      (select-window
+        (display-buffer buffer detached-display-buffer-action)))
+    (message "No detached process in current context")))
+
 ;;;; Support functions
 
 ;;;;; Process
@@ -1208,6 +1234,7 @@ Optionally use provided BUFFER."
                 ('view 'view)
                 ('compile 'compile)
                 ('note 'note)
+                ('metadata 'metadata)
                 (_ 'other))))
     (setq detached-buffer-process `(:id ,detached-process-id :mode ,mode))))
 
