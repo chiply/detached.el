@@ -37,6 +37,7 @@
 (require 'detached-monitor)
 (require 'detached-ui)
 (require 'ansi-color)
+(require 'org) ;; TODO: Only needed for metadata display
 (require 'project)
 (require 'subr-x)
 (require 'sqlite)
@@ -163,7 +164,7 @@ Possible values are error,  warn,  info, or  debug."
   :type 'number
   :group 'detached)
 
-(defcustom detached-note-mode 'text-mode
+(defcustom detached-note-major-mode 'text-mode
   "Major mode to use for detached notes."
   :type 'symbol
   :group 'detached)
@@ -631,8 +632,8 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
   "Return the detached process mode in the current buffer."
   (plist-get detached-buffer-process :mode))
 
-(defun detached-note-mode (note)
-  "Return mode of NOTE."
+(defun detached-note-major-mode (note)
+  "Return major mode of NOTE."
   (when-let ((mode (plist-get note :mode)))
     (intern mode)))
 
@@ -853,6 +854,7 @@ Optionally if COMPILE is t then mimic compilation mode."
         (when compile
           (compilation-minor-mode)
           (setq-local font-lock-defaults '(compilation-mode-font-lock-keywords t))
+          (setq-local compile-command (detached-process-command process))
           (font-lock-mode)))
       (goto-char (point-max))
       (select-window
@@ -927,43 +929,25 @@ The command does not support deletion of running processes."
       ;; TODO: Should trigger deletion of related buffers
       (detached-db-delete-process (detached-process-id process)))))
 
-(defun detached-update-process-note (process)
-  "Simple interface to update PROCESS note."
-  (interactive (list
-                 (if (eq major-mode 'detached-ui-process-mode)
-                   (detached-db-get-process (tabulated-list-get-id))
-                   (detached-ui-select-process))))
-  (let ((process-id (detached-process-id process)))
-    ;; NOTE: Process not needed for the rest
-    (if-let* ((note (detached-db-get-process-note process-id))
-               (content (read-string "Note: " (detached-note-content note))))
-      (detached-db-update-process-note `(:content ,content
-                                          :title ,(detached--note-title-parser content))
-        process-id)
-      (when-let* ((content (read-string "Note: ")))
-        (detached-db-add-note `(:content ,content
-                                 :title ,(detached--note-title-parser content)
-                                 :mode ,(symbol-name detached-note-mode)
-                                 :process-id ,process-id))))))
-
 (defun detached-edit-process-note (process)
   "Open a dedicated buffer to update the PROCESS note."
   (interactive (list
                  (if (eq major-mode 'detached-ui-process-mode)
                    (detached-db-get-process (tabulated-list-get-id))
                    (detached-ui-select-process))))
-  (let ((process-id (detached-process-id process)))
+  (let ((detached-process-id (detached-process-id process)))
     ;; NOTE: Process not needed for the rest
     (when-let* ((buffer (get-buffer-create (detached--get-buffer-name detached-process-id 'note)))
-                 (detached--process-config `(:process-mode note))
-                 (detached-process-id process-id))
+                 (detached--process-config `(:process-mode note)))
       (let ((note (detached-process-note process)))
         (with-current-buffer buffer
           (erase-buffer)
           (insert (or (detached-note-content note) ""))
-          (funcall (or (detached-note-mode note) detached-note-mode))
-          (detached--set-buffer-process))
-        (pop-to-buffer buffer)))))
+          (funcall (or (detached-note-major-mode note) detached-note-major-mode))
+          (detached-note-mode)
+          (detached--enable-in-buffer))
+        (select-window
+          (display-buffer buffer detached-display-buffer-action))))))
 
 (defun detached-save-process-note ()
   "Save the edited process note."
@@ -1127,15 +1111,6 @@ Optionally use provided BUFFER."
 
 ;;;;; In buffer commands
 
-(defun detached-edit-note-in-buffer ()
-  "Edit note to process in buffer."
-  (interactive nil detached-mode)
-  (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
-             (process-id (detached-buffer-process-id))
-             (process (detached-get-process process-id)))
-    (detached-edit-process-note process)
-    (message "No detached process in current context")))
-
 (defun detached-copy-output-in-buffer ()
   "Copy process output in buffer."
   (interactive nil detached-mode)
@@ -1195,7 +1170,17 @@ Optionally use provided BUFFER."
     (detached-tail-process process)
     (message "No detached process in current context")))
 
-(defun detached-switch-to-processs-metadata ()
+(defun detached-switch-to-note ()
+  "Switch to note of the current detached process."
+  (interactive nil detached-mode)
+  (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
+             (process-id (detached-buffer-process-id))
+             (process (detached-get-process process-id))
+             (is-not-note (not (eq 'note (detached-buffer-process-mode)))))
+    (detached-edit-process-note process)
+    (message "No detached process in current context")))
+
+(defun detached-switch-to-metadata ()
   "Switch to buffer with metadata from PROCESS."
   (interactive nil detached-mode)
   (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
@@ -1218,7 +1203,7 @@ Optionally use provided BUFFER."
       (org-table-align)
       (detached--enable-in-buffer)
       (select-window
-        (display-buffer buffer detached-display-buffer-action)))
+        (display-buffer buffer detached-display-buffer-action))) 
     (message "No detached process in current context")))
 
 ;;;; Support functions
@@ -1612,6 +1597,18 @@ the `comint-input-ring' is used instead to the record the history."
   :lighter " Detached"
   :keymap (let ((map (make-sparse-keymap)))
 			map))
+
+(defvar detached-note-mode-map
+  (let ((map (make-sparse-keymap)))
+    map)
+  "Keymap for `detached-note-mode'.")
+
+;;;###autoload
+(define-minor-mode detached-note-mode
+  "Minor mode for viewing detached process notes."
+  :lighter " Detached-Note"
+  :keymap (let ((map (make-sparse-keymap)))
+            map))
 
 (provide 'detached)
 
