@@ -236,7 +236,10 @@
           JOIN metadatas ON process_metadatas.metadata_id = metadatas.id
           WHERE process_metadatas.process_id = processes.id
           AND metadatas.is_displayable = 1) AS metadata
-     FROM processes"))))
+     FROM processes
+     ORDER BY
+       CASE WHEN end_time IS NULL THEN 0 ELSE 1 END,
+       CASE WHEN end_time IS NULL THEN start_time ELSE end_time END DESC"))))
 
 (defun detached-db-get-process-note (process-id)
   "Return the process with PROCESS-ID note."
