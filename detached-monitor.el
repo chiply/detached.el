@@ -113,7 +113,6 @@
 
 (defun detached-monitor-cleanup-socket (process-or-id)
   "Delete socket of PROCESS-OR-ID if it is not possible to connect to it.
-
 The reason that this function is needed is that some `detached'
 processes can leave a dangling socket behind on system reboot, and
 therefore incorrectly is considered running unless we test if it is
@@ -127,26 +126,35 @@ possible to attach to them or not."
                         (tramp-histfile-override t)
                         (comint-input-ring-file-name nil)
                         (termination-delay 1.0)
+                        ;; Set comint-exec-hook BEFORE creating the comint buffer
+                        (comint-exec-hook
+                          `(,(lambda ()
+                               (detached-debug-message 'debug "monitor-cleanup"
+                                 "dispatching buffer kill for process: %s"
+                                 detached-process-id)
+                               (run-with-timer termination-delay nil
+                                 (lambda ()
+                                   (detached-debug-message 'debug "monitor-cleanup"
+                                     "killing buffer: %s" buffer)
+                                   (with-current-buffer buffer
+                                     ;; Kill process if there is one
+                                     (when-let ((process (get-buffer-process buffer)))
+                                       (kill-process process))
+                                     ;; Kill buffer
+                                     (let ((kill-buffer-query-functions nil))
+                                       (kill-buffer))))))))
+                        ;; Now create the comint buffer
                         (comint-buffer (make-comint-in-buffer
                                          (format "detached-socket-cleanup:%s" detached-process-id)
                                          buffer
-                                         "detached"))
-                        (comint-exec-hook
-                          `(,(lambda ()
-                               (detached-debug-message 'info "monitor-cleanup" "dispatching buffer kill for process: %s" detached-process-id)
-                               (run-with-timer termination-delay nil
-                                 (lambda ()
-                                   ;; Kill buffer
-                                   (with-current-buffer buffer
-                                     (let ((kill-buffer-query-functions nil))
-                                       (kill-process (get-buffer-process comint-buffer))
-                                       (kill-buffer)))))))))
+                                         "detached")))
               (set-process-sentinel (get-buffer-process comint-buffer)
                 (lambda (_proc event)
                   (when (string-match-p "^exited abnormally.*" event)
                     ;; Delete socket
                     (let ((socket (detached-process-socket (detached-process-id process-or-id) :relative-path nil)))
-                      (detached-debug-message 'debug "monitor-cleanup" "deleting dangling socket: %s" socket)
+                      (detached-debug-message 'debug "monitor-cleanup"
+                        "deleting dangling socket: %s" socket)
                       (delete-file socket)))))))))
 
 (defun detached-monitor-validate-process (process)
