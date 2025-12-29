@@ -83,10 +83,6 @@
   '((t :inherit font-lock-variable-name-face))
   "Face used to highlight working directory in `detached'.")
 
-(defface detached-ui-identifier-face
-  '((t :inherit font-lock-comment-face))
-  "Face used to highlight identifier in `detached'.")
-
 ;;;;; Private
 
 (defvar-local detached-ui--items-fn nil)
@@ -113,7 +109,7 @@ Optionally provide a PREDICATE to filter the candidates with."
                                   (process-id (plist-get process :id))
                                   (candidate (format "%s %s" command
                                                (propertize (format "[%s]" process-id)
-                                                 'face 'detached-ui-identifier-face))))
+                                                 'display ""))))
                             (puthash candidate process process-table)
                             candidate))
                         filtered-processes))
@@ -191,23 +187,6 @@ Optionally provide a PREDICATE to filter the candidates with."
   (detached-ui-list))
 
 ;;;; Support functions
-
-(defun detached-ui--create-candidates (processes)
-  "Create candidate strings from PROCESSES and populate PROCESS-TABLE.
-Returns a cons of (candidates . process-table)."
-  (let ((process-table (make-hash-table :test #'equal :size (length processes))))
-    (cons
-      (seq-map
-        (lambda (process)
-          (let* ((command (detached-process-identifier process))
-                  (process-id (plist-get process :id))
-                  (candidate (format "%s %s" command
-                               (propertize (format "[%s]" process-id)
-                                 'face 'detached-ui-identifier-face))))
-            (puthash candidate process process-table)
-            candidate))
-        processes)
-      process-table)))
 
 (defun detached-ui--affixation-function (candidates process-table)
   "Return affixations for CANDIDATES using PROCESS-TABLE for lookup.
