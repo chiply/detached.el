@@ -139,7 +139,12 @@ If the value is nil use all of the context."
 (defcustom detached-metadata-collectors nil
   "A list of functions to collect session metadata.
 Each function should accept two arguments: ID and TYPE.
-The return type should be a list of one or more metadata."
+The function can either:
+  - Return a list of metadata plists to be registered synchronously
+  - Register metadata asynchronously and return nil
+Each metadata plist is expected to have the keys
+key, :value, and :is-displayable.
+This is not strictly enforced though."
   :type '(repeat function)
   :group 'detached)
 
@@ -1525,14 +1530,28 @@ the `comint-input-ring' is used instead to the record the history."
 
 (defun detached--collect-metadata (id type)
   "Collect metadata of TYPE with ID."
+  (unless (memq type '(process input))
+    (error "Invalid metadata type: %s (must be 'process or 'input)" type))
+
   (seq-do (lambda (collector)
-            (seq-do (lambda (metadata)
-                      (pcase type
-                        ('process (detached-db-add-process-metadata metadata id))
-                        ('input (detached-db-add-input-metadata metadata id))
-                        (_ (error "unsupported metadata type input"))))
-              (funcall collector id type)))
+            (condition-case err
+              (when-let ((metadata-list (funcall collector id type)))
+                (unless (listp metadata-list)
+                  (error "Collector %s must return a list, got: %S"
+                    collector metadata-list))
+                (seq-do (lambda (metadata)
+                          (detached--register-metadata metadata id type))
+                  metadata-list))
+              (error
+                (message "Error in metadata collector %s: %s" collector err))))
     detached-metadata-collectors))
+
+(defun detached--register-metadata (metadata id type)
+  "Register METADATA for ID of TYPE."
+  (pcase type
+    ('process (detached-db-add-process-metadata metadata id))
+    ('input (detached-db-add-input-metadata metadata id))
+    (_ (error "Unsupported metadata type: %s" type))))
 
 (defun detached--get-process-directory (host)
   "Return process directory for HOST."
