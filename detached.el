@@ -138,7 +138,8 @@ If the value is nil use all of the context."
 
 (defcustom detached-metadata-collectors nil
   "A list of functions to collect session metadata.
-Each function should accept two arguments: ID and TYPE."
+Each function should accept two arguments: ID and TYPE.
+The return type should be a list of one or more metadata."
   :type '(repeat function)
   :group 'detached)
 
@@ -406,7 +407,7 @@ Accepts the following ARGS:
               (process (detached-db-get-process process-id)))
 
         ;; Collect metadata
-        (detached--collect-process-metadata process-id)
+        (detached--collect-metadata process-id 'process)
 
         ;; Monitor directory where .socket and .log resides
         (unless (file-exists-p process-directory)
@@ -428,11 +429,11 @@ Accepts the following ARGS:
   "Get the process with ID."
   (detached-db-get-process id))
 
-(defun detached-get-process-metadata-by-name (name process-or-id)
-  "Return the process with PROCESS-OR-ID's metadata with NAME."
+(defun detached-get-process-metadata-by-key (key process-or-id)
+  "Return the process with PROCESS-OR-ID's metadata with KEY."
   (seq-find
     (lambda (metadata)
-      (string= name (plist-get metadata :name)))
+      (string= key (plist-get metadata :key)))
     (detached-db-get-process-metadata (detached-process-id process-or-id))))
 
 (defun detached-process-origin (process-or-id)
@@ -757,6 +758,14 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
                (is-allowed (member (detached-process-origin process)
                              '(shell))))
 
+    ;; Record input and its metadata
+    (let ((input-id (detached-db-add-input
+                      `(:process-id ,id
+                         :command ,(ring-ref comint-input-ring 0)
+                         :start-time ,(time-to-seconds)
+                         :working-directory ,default-directory))))
+      (detached--collect-metadata input-id 'input))
+
     ;; Only update this if we are running `detached'
     (setq detached--buffer-history-count (1+ detached--buffer-history-count))
 
@@ -982,7 +991,7 @@ The command does not support deletion of running processes."
         (insert "| Name | Value |\n")
         (insert "|------+-------|\n")
         (dolist (entry metadata)
-          (when-let ((name (plist-get entry :name))
+          (when-let ((name (plist-get entry :key))
                       (value (plist-get entry :value))
                       (is-displayable (plist-get entry :is-displayable)))
             (insert (format "| %s | %s |\n" name value))))
@@ -1514,10 +1523,15 @@ the `comint-input-ring' is used instead to the record the history."
         (setq detached-buffer-process nil)
         (detached-mode -1)))))
 
-(defun detached--collect-process-metadata (id)
-  "Collect process with ID's metadata."
+(defun detached--collect-metadata (id type)
+  "Collect metadata of TYPE with ID."
   (seq-do (lambda (collector)
-            (funcall collector id 'process))
+            (seq-do (lambda (metadata)
+                      (pcase type
+                        ('process (detached-db-add-process-metadata metadata id))
+                        ('input (detached-db-add-input-metadata metadata id))
+                        (_ (error "unsupported metadata type input"))))
+              (funcall collector id type)))
     detached-metadata-collectors))
 
 (defun detached--get-process-directory (host)

@@ -96,9 +96,9 @@
             (process2-id (detached-db-add-process '(:origin "compile")))
 
             ;; Define metadata
-            (commit1 `(:name "git-commit" :value "3069770a561fb542fb4ab695611701a956624070"))
-            (commit2 `(:name "git-commit" :value "ac79149051adda203f030d0a4685ed1f1cbf5bdd"))
-            (fun `(:name "fun" :value (lambda () (message "`detached' test")))))
+            (commit1 `(:key "git-commit" :value "3069770a561fb542fb4ab695611701a956624070"))
+            (commit2 `(:key "git-commit" :value "ac79149051adda203f030d0a4685ed1f1cbf5bdd"))
+            (fun `(:key "fun" :value (lambda () (message "`detached' test")))))
 
       ;; Add metadata
       (should (detached-db-add-process-metadata commit1 process1-id))
@@ -212,9 +212,9 @@
             (input2-id (detached-db-add-input `(:process-id ,process1-id :command "ls -lah")))
 
             ;; Define metadata
-            (commit1 `(:name "git-commit" :value "3069770a561fb542fb4ab695611701a956624070"))
-            (commit2 `(:name "git-commit" :value "ac79149051adda203f030d0a4685ed1f1cbf5bdd"))
-            (fun `(:name "fun" :value (lambda () (message "`detached' test")))))
+            (commit1 `(:key "git-commit" :value "3069770a561fb542fb4ab695611701a956624070"))
+            (commit2 `(:key "git-commit" :value "ac79149051adda203f030d0a4685ed1f1cbf5bdd"))
+            (fun `(:key "fun" :value (lambda () (message "`detached' test")))))
 
       ;; Add metadata
       (should (detached-db-add-input-metadata commit1 input1-id))
@@ -275,11 +275,11 @@
 
             ;; Add process metadatas
             (process1-metadata1-id
-              (detached-db-add-process-metadata '(:git-commit "99a7f77f6f0292decea91782fd69778c75566219") process1-id t))
+              (detached-db-add-process-metadata '(:git-commit "99a7f77f6f0292decea91782fd69778c75566219" :is-displayable t) process1-id))
             (process1-metadata2-id
-              (detached-db-add-process-metadata '(:git-clean-directory nil) process1-id t))
+              (detached-db-add-process-metadata '(:git-clean-directory nil :is-displayable t) process1-id))
             (process2-metadata3-id
-              (detached-db-add-process-metadata '(:git-commit "a4814b389dc465d3a05c83ec0fabe3fb3fb50718") process2-id t)))
+              (detached-db-add-process-metadata '(:git-commit "a4814b389dc465d3a05c83ec0fabe3fb3fb50718" :is-displayable t) process2-id )))
 
       ;; Test
       (let* ((processes (detached-db-get-processes))
@@ -290,13 +290,13 @@
                   '(:id 1 :origin "shell" :command "ls" :status "running" :working-directory "/tmp" :name
                      "process1" :directory "/tmp/detached" :start-time 1.0 :end-time 3.0 :duration 2.0 :exit-code 0
                      :attach nil :input-count 2 :note-title "Checking out home" :metadata
-                     ((:git-commit "99a7f77f6f0292decea91782fd69778c75566219")
-                       (:git-clean-directory nil)))))
+                     ((:git-commit "99a7f77f6f0292decea91782fd69778c75566219" :is-displayable t)
+                       (:git-clean-directory nil :is-displayable t)))))
         (should (equal process2
                   '(:id 2 :origin "compile" :command "apt update" :status "terminated" :working-directory
                      "/home" :name "process2" :directory "/tmp/detached" :start-time 5.0 :end-time 6.0 :duration 1.0
                      :exit-code 128 :attach nil :input-count 0 :note-title "Compiling" :metadata
-                     ((:git-commit "a4814b389dc465d3a05c83ec0fabe3fb3fb50718")))))))))
+                     ((:git-commit "a4814b389dc465d3a05c83ec0fabe3fb3fb50718" :is-displayable t)))))))))
 
 (ert-deftest detached-db-test-get-running-process-directories ()
   "Test that getting the running process directories works."

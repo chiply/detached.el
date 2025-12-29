@@ -146,12 +146,12 @@
       `(:input-id ,input-id :output-id ,output-id))
     output-id))
 
-(defun detached-db-add-process-metadata (metadata process-id &optional is-displayable)
+(defun detached-db-add-process-metadata (metadata process-id)
   "Add METADATA to the database.
 
  Connect it to process with PROCESS-ID."
-  (setq metadata (plist-put metadata :is-displayable is-displayable))
-  (let ((metadata-id (detached-db--add-metadata metadata is-displayable)))
+  (let* ((is-displayable (plist-get metadata :is-displayable))
+          (metadata-id (detached-db--add-metadata metadata is-displayable)))
     (detached-db--add-process-metadata-relation process-id metadata-id)
     metadata-id))
 
