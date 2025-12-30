@@ -62,6 +62,7 @@
                    "start_time REAL"
                    "process_id INTEGER"
                    "working_directory TEXT"
+                   "prompt TEXT"
                    "FOREIGN KEY (process_id) REFERENCES processes(id) ON DELETE CASCADE"))
      ("outputs" . ("id INTEGER PRIMARY KEY"
                     "content TEXT"))
@@ -184,6 +185,11 @@
   "Update process with PROCESS-ID PROPERTIES."
   (detached-db-update "processes" process-id properties))
 
+(defun detached-db-update-input (properties input-id)
+  "Update input with INPUT-ID PROPERTIES."
+  ;; TODO: Add test
+  (detached-db-update "inputs" input-id properties))
+
 (defun detached-db-update-process-note (properties process-id)
   "Update process with PROCESS-ID note with PROPERTIES."
   (let ((note-id
@@ -225,7 +231,7 @@
          processes.id, processes.origin, processes.command, processes.status,
          processes.working_directory, processes.name, processes.directory,
          processes.start_time, processes.end_time, processes.duration,
-         processes.exit_code, processes.attach,
+         processes.exit_code, processes.attach, processes.type,
          (SELECT COUNT(*) 
           FROM inputs 
           WHERE inputs.process_id = processes.id) AS input_count,
