@@ -41,6 +41,8 @@
 (defvar detached-monitor-update-interval)
 (defvar detached-dtach-socket-creation-delay)
 
+(defvar shell-prompt-pattern)
+
 (defvar tramp-histfile-override)
 
 ;;;; Variables
@@ -522,7 +524,8 @@ Does not move point."
 Searches for the next prompt from current position.
 Moves point to start of next prompt if found, otherwise to end of buffer.
 Returns the position where output ends."
-  (let ((start-pos (point)))
+  ;; TODO: Remove unused start-pos
+  (let ((_start-pos (point)))
     (end-of-line)
     (forward-char 1)
     (if (re-search-forward prompt-regexp nil t)

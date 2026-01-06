@@ -137,7 +137,7 @@ If the value is nil use all of the context."
   :group 'detached)
 
 (defcustom detached-metadata-collectors nil
-  "A list of functions to collect session metadata.
+  "A list of functions to collect process metadata.
 Each function should accept two arguments: ID and TYPE.
 The function can either:
   - Return a list of metadata plists to be registered synchronously
@@ -400,19 +400,21 @@ Accepts the following ARGS:
                      :type ,(symbol-name (detached--get-process-config :process-type))
                      :log-type ,(symbol-name (detached--get-process-config :log-type))
                      :dtach-type ,(symbol-name (detached--get-process-config :dtach-type))
-                     :command ,command
                      :directory ,(expand-file-name process-directory)
-                     :working-directory ,(expand-file-name working-directory)
                      :name ,(detached--get-process-config :name)
                      :attach ,attach-fn
                      :start-time ,(time-to-seconds)
                      :status "initialized"
-                     :exit-code 0
-                     :number-of-input 0)))
+                     :exit-code 0)))
+              (input-id (detached-db-add-input
+                          `(:process-id ,process-id
+                             :command ,command
+                             :start-time ,(time-to-seconds)
+                             :working-directory ,(expand-file-name working-directory))))
               (process (detached-db-get-process process-id)))
 
         ;; Collect metadata
-        (detached--collect-metadata process-id 'process)
+        (detached--collect-metadata input-id 'input)
 
         ;; Monitor directory where .socket and .log resides
         (unless (file-exists-p process-directory)
@@ -471,7 +473,7 @@ Accepts the following ARGS:
 
 (defun detached-process-number-of-input (process-or-id)
   "Return number of inputs registered to PROCESS-OR-ID."
-  (detached--get-process-data process-or-id :number-of-input))
+  (detached--get-process-data process-or-id :input-count))
 
 (defun detached-process-type (process-or-id)
   "Return the type of PROCESS-OR-ID."
@@ -480,8 +482,12 @@ Accepts the following ARGS:
 
 (defun detached-process-identifier (process)
   "Return identifier for PROCESS."
-  (or (detached-process-name process)
-    (detached-process-command process)))
+  (if-let ((name (detached-process-name process)))
+    (if (detached-process-session-p process)
+      (format "%s[%s]" name (detached-process-number-of-input process))
+      name)
+    ;; TODO: Update this
+    (plist-get process :command)))
 
 (defun detached-process-dtach-type (process-or-id)
   "Return dtach type for PROCESS-OR-ID."
@@ -494,7 +500,11 @@ Accepts the following ARGS:
 
 (defun detached-process-command (process-or-id)
   "Return command running in PROCESS-OR-ID."
-  (detached--get-process-data process-or-id :command))
+  (when-let* ((process-id (detached-process-id process-or-id))
+               (first-input-id (detached-db-get-input-id process-id 1))
+               (first-input (detached-db-get-input first-input-id)))
+    ;; TODO: Consider adding getter for the command
+    (plist-get first-input :command)))
 
 (defun detached-process-name (process-or-id)
   "Return name running in PROCESS-OR-ID."
@@ -736,7 +746,6 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
   (add-hook 'shell-mode-hook #'detached--comint-redraw-prompt)
   (add-hook 'shell-mode-hook #'detached--comint-set-history)
   (add-hook 'shell-mode-hook #'detached--comint-no-echo)
-  (advice-add 'shell-cd :around #'detached--shell-update-working-directory)
   (add-hook 'shell-mode-hook #'detached--enable-in-buffer)
   (advice-add 'shell :around #'detached--shell-override-history))
 
@@ -752,7 +761,7 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
   (string-join input " "))
 
 (defun detached-comint-send-input (fn &rest args)
-  "Increase count after calling FN with ARGS."
+  "Increase count after calling FN with ARGS."    
   (apply fn args)
 
   ;; Update session
@@ -776,12 +785,7 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
 
     ;; Write history to file
     (let ((comint-input-ring-file-name (detached-process-hist process)))
-      (comint-write-input-ring))
-
-    ;; Update process
-    (detached-db-update-process
-      `(:number-of-input ,(1+ (detached-process-number-of-input process)))
-      (detached-process-id process))))
+      (comint-write-input-ring))))
 
 (defun detached-debug-message (level context format &rest args)
   "Log a debug message at LEVEL with CONTEXT, FORMAT, and ARGS.
@@ -893,6 +897,7 @@ Optionally if COMPILE is t then mimic compilation mode."
   (if-let* ((id (detached-process-id process))
              (default-directory (detached-process-working-directory id))
              (buffer (get-buffer-create (detached--get-buffer-name id 'terminate))))
+    ;; TODO: Do we need to make sure we are monitoring the directory before issuing a termination?
     (cl-letf* (((getenv "HISTFILE") "")
                 (tramp-histfile-override t)
                 (comint-input-ring-file-name nil)
@@ -1438,17 +1443,6 @@ Make the path relative to the process host if RELATIVE-PATH is t."
     (detached--set-buffer-process)
     (detached-mode)
     (comint-simple-send proc string)))
-
-(defun detached--shell-update-working-directory (fn &rest args)
-  "Update working directory if in a detached session before calling FN with ARGS."
-  (when-let* ((process-id (detached-buffer-process-id))
-               (process (detached-get-process process-id))
-               (is-session (detached-process-session-p process)))
-    (detached-db-update-process
-      `(:working-directory ,(expand-file-name
-                              (file-name-as-directory (car args))))
-      process-id))
-  (apply fn args))
 
 (defun detached--shell-override-history (orig-fun &rest args)
   "Disable shell history before calling ORIG-FUN with ARGS.

@@ -176,6 +176,14 @@
                 (thread-last (detached-db-get-process-input process2-id)
                   (seq-map (lambda (it) (plist-get it :id)))))))))
 
+(ert-deftest detached-db-test-get-input ()
+  "Test that getting input works."
+  (detached-db-test-with-temp-database
+    (let* ((process1-id (detached-db-add-process '(:origin "shell")))
+            (input1-id (detached-db-add-input `(:process-id ,process1-id :start-time 2 :command "ls"))))
+      (should (detached-db-get-input input1-id))
+      (should (not (detached-db-get-input 2))))))
+
 (ert-deftest detached-db-test-get-process-history ()
   "Test that getting history for a process works."
   (detached-db-test-with-temp-database
@@ -200,8 +208,15 @@
   "Test that getting a process with an id works."
   (detached-db-test-with-temp-database
     (let* ((process1-id (detached-db-add-process '(:origin "shell" :status "running")))
-            (process2-id 2))
-      (should (detached-db-get-process process1-id))
+            (input1-id (detached-db-add-input `(:process-id ,process1-id :working-directory "/tmp" :command "ls")))
+            (process1 (detached-db-get-process process1-id))
+            (process2-id 2)
+            (process2 (detached-db-get-process process2-id)))
+      (should process1)
+      ;; TODO: What should I do with these properties now when I changed the tables structure
+      ;; Do I need them in the query or not?
+      ;; (should (equal "ls" (detached-process-command process1)))
+      ;; (should (equal "/tmp" (detached-process-working-directory process1)))
       (should (not (detached-db-get-process process2-id))))))
 
 (ert-deftest detached-db-test-get-process-by-uuid ()
@@ -249,25 +264,21 @@
                 '(:origin "shell"
                    :status "running"
                    :name "process1"
-                   :command "ls"
                    :directory "/tmp/detached"
                    :start_time 1
                    :end_time 3
                    :duration 2
-                   :exit-code 0
-                   :working-directory "/tmp")))
+                   :exit-code 0)))
             (process2-id
               (detached-db-add-process
                 '(:origin "compile"
                    :status "terminated"
                    :name "process2"
-                   :command "apt update"
                    :directory "/tmp/detached"
                    :start_time 5
                    :end_time 6
                    :duration 1
-                   :exit-code 128
-                   :working-directory "/home")))
+                   :exit-code 128)))
 
             ;; Add inputs
             (input1-id
@@ -275,7 +286,7 @@
                 `(:command "cd /home" :process-id ,process1-id :working-directory "/tmp")))
             (input2-id
               (detached-db-add-input
-                `(:command "ls -la" :process-id ,process1-id :working-directory "/home")))
+                `(:command "ls -la" :process-id ,process2-id :working-directory "/home")))
 
             ;; Add notes
             (note1-id
@@ -297,16 +308,16 @@
               (process2 (seq-elt processes 0))
               (process1 (seq-elt processes 1)))
         (should (equal process1
-                  '(:id 1 :origin "shell" :command "ls" :status "running" :working-directory "/tmp" :name
-                     "process1" :directory "/tmp/detached" :start-time 1.0 :end-time 3.0 :duration 2.0 :exit-code 0
-                     :attach nil :input-count 2 :note-title "Checking out home" :metadata
-                     ((:git-commit "99a7f77f6f0292decea91782fd69778c75566219" :is-displayable t)
-                       (:git-clean-directory nil :is-displayable t)))))
+                  '(:id 1 :origin "shell" :status "running" :name "process1" :directory
+                     "/tmp/detached" :start-time 1.0 :end-time 3.0 :duration 2.0
+                     :exit-code 0 :attach nil :type nil :input-count 1 :note-title
+                     "Checking out home" :metadata nil
+                     :command "cd /home" :working-directory "/tmp")))
         (should (equal process2
-                  '(:id 2 :origin "compile" :command "apt update" :status "terminated" :working-directory
-                     "/home" :name "process2" :directory "/tmp/detached" :start-time 5.0 :end-time 6.0 :duration 1.0
-                     :exit-code 128 :attach nil :input-count 0 :note-title "Compiling" :metadata
-                     ((:git-commit "a4814b389dc465d3a05c83ec0fabe3fb3fb50718" :is-displayable t)))))))))
+                  '(:id 2 :origin "compile" :status "terminated" :name "process2"
+                     :directory "/tmp/detached" :start-time 5.0 :end-time 6.0 :duration 1.0
+                     :exit-code 128 :attach nil :type nil :input-count 1 :note-title "Compiling" :metadata nil
+                     :command "ls -la" :working-directory "/home")))))))
 
 (ert-deftest detached-db-test-get-running-process-directories ()
   "Test that getting the running process directories works."

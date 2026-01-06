@@ -41,12 +41,10 @@
   '(("processes" . ("id INTEGER PRIMARY KEY AUTOINCREMENT"
                      "uuid TEXT UNIQUE NOT NULL"
                      "origin TEXT"
-                     "command TEXT"
                      "type TEXT"
                      "log_type TEXT"
                      "dtach_type TEXT"
                      "directory TEXT"
-                     "working_directory TEXT"
                      "name TEXT"
                      "attach TEXT" ;; TODO: Rename
                      "start_time REAL"
@@ -54,14 +52,13 @@
                      "duration REAL"
                      "status TEXT"
                      "exit_code INTEGER"
-                     "number_of_input INTEGER" ;; TODO: Remove
                      "history TEXT" ;; TODO: Rename
                      ))
      ("inputs" . ("id INTEGER PRIMARY KEY"
                    "command TEXT"
                    "start_time REAL"
                    "process_id INTEGER"
-                   "working_directory TEXT"
+                   "working_directory TEXT" ;; TODO: Make mandatory
                    "prompt TEXT"
                    "FOREIGN KEY (process_id) REFERENCES processes(id) ON DELETE CASCADE"))
      ("outputs" . ("id INTEGER PRIMARY KEY"
@@ -198,6 +195,16 @@
 
 ;;;;; Get
 
+(defun detached-db-get-processes (&optional process-ids)
+  "Return all processes with full details.
+If PROCESS-IDS is provided (a list of integers), only return those processes."
+  (if process-ids
+    (detached-db--get-processes-query
+      (format "WHERE processes.id IN (%s)"
+        (mapconcat (lambda (_) "?") process-ids ","))
+      process-ids)
+    (detached-db--get-processes-query "" nil)))
+
 (defun detached-db-get-process (process-id)
   "Return process with PROCESS-ID."
   (car
@@ -215,38 +222,6 @@
          FROM processes
          WHERE uuid = ?"
       `(,uuid))))
-
-(defun detached-db-get-processes ()
-  "Return all processes along with associated counts, titles, and metadata."
-  (let ((metadata-parser
-          (lambda (it)
-            (plist-put it :metadata
-              (seq-map #'read
-                (json-parse-string
-                  (plist-get it :metadata)))))))
-    (seq-map
-      metadata-parser
-      (detached-db-get
-        "SELECT 
-         processes.id, processes.origin, processes.command, processes.status,
-         processes.working_directory, processes.name, processes.directory,
-         processes.start_time, processes.end_time, processes.duration,
-         processes.exit_code, processes.attach, processes.type,
-         (SELECT COUNT(*) 
-          FROM inputs 
-          WHERE inputs.process_id = processes.id) AS input_count,
-         (SELECT notes.title 
-          FROM notes 
-          WHERE notes.process_id = processes.id) AS note_title,
-         (SELECT json_group_array(metadatas.content)
-          FROM process_metadatas
-          JOIN metadatas ON process_metadatas.metadata_id = metadatas.id
-          WHERE process_metadatas.process_id = processes.id
-          AND metadatas.is_displayable = 1) AS metadata
-     FROM processes
-     ORDER BY
-       CASE WHEN end_time IS NULL THEN 0 ELSE 1 END,
-       CASE WHEN end_time IS NULL THEN start_time ELSE end_time END DESC"))))
 
 (defun detached-db-get-process-note (process-id)
   "Return the process with PROCESS-ID note."
@@ -290,9 +265,9 @@
   (let ((results
           (detached-db-execute
             "SELECT i.command
-    FROM inputs i
-    WHERE i.process_id = ?
-    ORDER BY i.start_time ASC"
+             FROM inputs i
+             WHERE i.process_id = ?
+             ORDER BY i.start_time ASC"
             `(,process-id))))
     (when (listp results)
       (flatten-list results))))
@@ -352,6 +327,17 @@
             `(,process-id ,(1- input-number)))))
     (when (listp results)
       (caar results))))
+
+(defun detached-db-get-input (input-id)
+  "Return the input with INPUT-ID."
+  (let ((results
+          (detached-db-get
+            "SELECT *
+           FROM inputs
+           WHERE id = ?"
+            `(,input-id))))
+    (when (listp results)
+      (car results))))
 
 (defun detached-db-get-running-processes-in-directory (directory)
   "Return all the running processes in DIRECTORY."
@@ -529,6 +515,58 @@ Returns the number of rows updated."
        AND id NOT IN (SELECT output_id FROM input_outputs);"))
 
 ;;;;; Get
+
+(defun detached-db--get-processes-query (where-clause params)
+  "Internal function to execute process query with WHERE-CLAUSE and PARAMS."
+  (let ((metadata-parser
+          (lambda (it)
+            (plist-put it :metadata
+              (seq-map #'read
+                (json-parse-string
+                  (plist-get it :metadata)))))))
+    (seq-map
+      metadata-parser
+      (detached-db-get
+        (format
+          "SELECT
+         processes.id, processes.origin, processes.status,
+         processes.name, processes.directory,
+         processes.start_time, processes.end_time, processes.duration,
+         processes.exit_code, processes.attach, processes.type,
+         (SELECT COUNT(*)
+          FROM inputs
+          WHERE inputs.process_id = processes.id) AS input_count,
+         (SELECT notes.title
+          FROM notes
+          WHERE notes.process_id = processes.id) AS note_title,
+         (SELECT json_group_array(metadatas.content)
+          FROM input_metadatas
+          JOIN metadatas ON input_metadatas.metadata_id = metadatas.id
+          WHERE input_metadatas.input_id = (
+            SELECT id
+            FROM inputs
+            WHERE inputs.process_id = processes.id
+            ORDER BY inputs.id
+            LIMIT 1
+          )
+          AND metadatas.is_displayable = 1) AS metadata,
+         (SELECT command
+          FROM inputs
+          WHERE inputs.process_id = processes.id
+          ORDER BY inputs.id
+          LIMIT 1) AS command,
+         (SELECT working_directory
+          FROM inputs
+          WHERE inputs.process_id = processes.id
+          ORDER BY inputs.id DESC
+          LIMIT 1) AS working_directory
+     FROM processes
+     %s
+     ORDER BY
+       CASE WHEN end_time IS NULL THEN 0 ELSE 1 END,
+       CASE WHEN end_time IS NULL THEN start_time ELSE end_time END DESC"
+          where-clause)
+        params))))
 
 (defun detached-db--get-process-note-id (process-id)
   "Return the note-id for the process with PROCESS-ID.
