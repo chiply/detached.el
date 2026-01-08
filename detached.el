@@ -776,12 +776,15 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
                              '(shell))))
 
     ;; Record input and its metadata
-    (let ((input-id (detached-db-add-input
-                      `(:process-id ,id
-                         :command ,(ring-ref comint-input-ring 0)
-                         :start-time ,(time-to-seconds)
-                         :working-directory ,default-directory))))
-      (detached--collect-metadata input-id 'input))
+    ;; NOTE: Only record input when non artificial
+    (pcase-let ((`(,_new-line ,artificial) args))
+      (unless artificial
+        (let ((input-id (detached-db-add-input
+                          `(:process-id ,id
+                             :command ,(ring-ref comint-input-ring 0)
+                             :start-time ,(time-to-seconds)
+                             :working-directory ,default-directory))))
+          (detached--collect-metadata input-id 'input))))
 
     ;; Only update this if we are running `detached'
     (setq detached--buffer-history-count (1+ detached--buffer-history-count))
