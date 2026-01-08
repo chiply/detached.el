@@ -209,14 +209,13 @@
   (detached-db-test-with-temp-database
     (let* ((process1-id (detached-db-add-process '(:origin "shell" :status "running")))
             (input1-id (detached-db-add-input `(:process-id ,process1-id :working-directory "/tmp" :command "ls")))
+            (input2-id (detached-db-add-input `(:process-id ,process1-id :working-directory "/home/user" :command "ls -la")))
             (process1 (detached-db-get-process process1-id))
             (process2-id 2)
             (process2 (detached-db-get-process process2-id)))
       (should process1)
-      ;; TODO: What should I do with these properties now when I changed the tables structure
-      ;; Do I need them in the query or not?
-      ;; (should (equal "ls" (detached-process-command process1)))
-      ;; (should (equal "/tmp" (detached-process-working-directory process1)))
+      (should (equal "ls -la" (detached-process-command process1)))
+      (should (equal "/home/user" (detached-process-working-directory process1)))
       (should (not (detached-db-get-process process2-id))))))
 
 (ert-deftest detached-db-test-get-process-by-uuid ()

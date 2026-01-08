@@ -209,18 +209,24 @@ If PROCESS-IDS is provided (a list of integers), only return those processes."
   "Return process with PROCESS-ID."
   (car
     (detached-db-get
-      "SELECT *
-         FROM processes
-         WHERE id = ?"
+      "SELECT p.*, i.command, i.working_directory
+         FROM processes AS p
+         LEFT JOIN inputs AS i ON i.process_id = p.id
+         WHERE p.id = ?
+         ORDER BY i.id DESC
+         LIMIT 1"
       `(,process-id))))
 
 (defun detached-db-get-process-by-uuid (uuid)
   "Return process with UUID."
   (car
     (detached-db-get
-      "SELECT *
-         FROM processes
-         WHERE uuid = ?"
+      "SELECT p.*, i.command, i.working_directory
+         FROM processes AS p
+         LEFT JOIN inputs AS i ON i.process_id = p.id
+         WHERE p.uuid = ?
+         ORDER BY i.id DESC
+         LIMIT 1"
       `(,uuid))))
 
 (defun detached-db-get-process-note (process-id)
@@ -550,17 +556,14 @@ Returns the number of rows updated."
             LIMIT 1
           )
           AND metadatas.is_displayable = 1) AS metadata,
-         (SELECT command
-          FROM inputs
-          WHERE inputs.process_id = processes.id
-          ORDER BY inputs.id
-          LIMIT 1) AS command,
-         (SELECT working_directory
-          FROM inputs
-          WHERE inputs.process_id = processes.id
-          ORDER BY inputs.id DESC
-          LIMIT 1) AS working_directory
+         latest_input.command,
+         latest_input.working_directory
      FROM processes
+     LEFT JOIN (
+       SELECT process_id, command, working_directory,
+              ROW_NUMBER() OVER (PARTITION BY process_id ORDER BY id DESC) AS rn
+       FROM inputs
+     ) AS latest_input ON latest_input.process_id = processes.id AND latest_input.rn = 1
      %s
      ORDER BY
        CASE WHEN end_time IS NULL THEN 0 ELSE 1 END,

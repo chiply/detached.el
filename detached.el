@@ -484,10 +484,12 @@ Accepts the following ARGS:
   "Return identifier for PROCESS."
   (if-let ((name (detached-process-name process)))
     (if (detached-process-session-p process)
-      (format "%s[%s]" name (detached-process-number-of-input process))
+      (format "%s[%s]: %s"
+        name
+        (detached-process-number-of-input process)
+        (detached-process-command process))
       name)
-    ;; TODO: Update this
-    (plist-get process :command)))
+    (detached-process-command process)))
 
 (defun detached-process-dtach-type (process-or-id)
   "Return dtach type for PROCESS-OR-ID."
@@ -500,11 +502,7 @@ Accepts the following ARGS:
 
 (defun detached-process-command (process-or-id)
   "Return command running in PROCESS-OR-ID."
-  (when-let* ((process-id (detached-process-id process-or-id))
-               (first-input-id (detached-db-get-input-id process-id 1))
-               (first-input (detached-db-get-input first-input-id)))
-    ;; TODO: Consider adding getter for the command
-    (plist-get first-input :command)))
+  (detached--get-process-data process-or-id :command))
 
 (defun detached-process-name (process-or-id)
   "Return name running in PROCESS-OR-ID."
