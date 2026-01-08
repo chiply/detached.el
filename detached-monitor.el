@@ -449,9 +449,10 @@ The default value is 0 if no exit code is found in the log."
 (defun detached-monitor--comint-update-process-inputs (process-id)
   "Parse the output of the process with PROCESS-ID and update its inputs."
   (when-let* ((process (detached-db-get-process process-id))
-               (inputs (detached-db-get-process-input process-id))
+               (inputs (seq-rest (detached-db-get-process-input process-id)))
                (process-output (detached-process-output process))
-               (parsed-results (detached-monitor--comint-parse-output process-output inputs)))
+               (parsed-results (detached-monitor--comint-parse-output
+                                 process-output inputs)))
 
     ;; Update each input with its output and prompt
     (dolist (result parsed-results)
@@ -465,84 +466,67 @@ The default value is 0 if no exit code is found in the log."
         ;; Update the input with the extracted prompt
         (detached-db-update-input `(:prompt ,prompt) input-id)))))
 
-(defun detached-monitor--comint-parse-output (output inputs &optional prompt-regexp)
+(defun detached-monitor--comint-parse-output (output inputs)
   "Parse OUTPUT and associate with INPUTS in order.
-PROMPT-REGEXP can be provided, otherwise uses shell defaults.
-Returns a list of plists with :input-id, :prompt and :output."
+Returns a list of plists with :input-id, :prompt and :output.
+For each input, searches for the command, trying with
+detached--shell-exec-cmd as fallback."
+  ;; TODO: Need to investigate if the regexp searches are universally working
   (with-temp-buffer
     (insert output)
-    (goto-char (point-min))
+    (let* ((results '()))
 
-    (let* ((prompt-regexp (or prompt-regexp
-                            ;; TODO: How to configure prompt patterns
-                            shell-prompt-pattern
-                            "^[^@]*@[^:]*:[^$#%>]*[$#%>] "))
-            (results nil))
-
-      ;; Process inputs in order, maintaining buffer position
+      ;; Process inputs in order
+      (goto-char (point-min))
       (dolist (input inputs)
-        (when-let* ((prompt-start (detached-monitor--comint-find-next-prompt 
-                                    (plist-get input :command) prompt-regexp))
-                     (prompt-text (detached-monitor--comint-extract-prompt 
-                                    prompt-start prompt-regexp))
-                     (output-end (detached-monitor--comint-find-output-end prompt-regexp))
-                     (output-text (detached-monitor--comint-extract-output-text 
-                                    prompt-start output-end)))
-          (push (list :input-id (plist-get input :id)
-                  :prompt prompt-text
-                  :output output-text)
-            results)))
+        (let* ((input-id (plist-get input :id))
+                (command (plist-get input :command))
+                (start-pos (point))
+                (search-regexp (concat "^\\(.+?\\$\\) " (regexp-quote command) "$"))
+                found-match
+                prompt-text
+                output-text)
 
+          ;; Search for the original command
+          (when (re-search-forward search-regexp nil t)
+            (setq found-match t))
+
+          ;; Search for altered command if not found
+          (when (and (not found-match)
+                  (fboundp 'detached--shell-exec-cmd))
+            (goto-char start-pos)
+            (let ((exec-command (detached--shell-exec-cmd command)))
+              (setq search-regexp (concat "^\\(.+?\\$\\) " (regexp-quote exec-command) "$"))
+              (when (re-search-forward search-regexp nil t)
+                (setq found-match t))))
+
+          ;; Extract prompt and output
+          (when found-match
+            (setq prompt-text (match-string 1))
+            (let* ((cmd-line-end (line-end-position))
+                    (output-start (1+ cmd-line-end))
+                    output-end)
+
+              ;; Find the next prompt (start of next command)
+              (goto-char output-start)
+              (if (re-search-forward "^\\(.+?\\$\\) " nil t)
+                (progn
+                  (setq output-end (line-beginning-position))
+                  (goto-char (line-beginning-position))) ; Stay at next prompt
+                (setq output-end (point-max)))
+
+              ;; Extract output text
+              (setq output-text (buffer-substring-no-properties output-start output-end))
+              (setq output-text (string-trim output-text))
+              (when (string-empty-p output-text)
+                (setq output-text nil))
+
+              ;; Store the result
+              (push (list :input-id input-id
+                      :prompt prompt-text
+                      :output output-text)
+                results)))))
       (nreverse results))))
-
-(defun detached-monitor--comint-find-next-prompt (command prompt-regexp)
-  "Find next prompt line containing COMMAND from current position.
-Moves point to the start of the prompt line.
-Returns the position of the prompt start, or nil if not found."
-  (let ((command-regexp (regexp-quote command))
-         found)
-    (while (and (not found)
-             (re-search-forward prompt-regexp nil t))
-      (let ((line-start (match-beginning 0))
-             (line-end (line-end-position)))
-        (when (string-match-p command-regexp
-                (buffer-substring-no-properties line-start line-end))
-          (setq found line-start)
-          (goto-char line-start))))
-    found))
-
-(defun detached-monitor--comint-extract-prompt (pos prompt-regexp)
-  "Extract the prompt text at POS.
-Does not move point."
-  (save-excursion
-    (goto-char pos)
-    (when (re-search-forward prompt-regexp (line-end-position) t)
-      (buffer-substring-no-properties (match-beginning 0) (match-end 0)))))
-
-(defun detached-monitor--comint-find-output-end (prompt-regexp)
-  "Find the end of output for current command.
-Searches for the next prompt from current position.
-Moves point to start of next prompt if found, otherwise to end of buffer.
-Returns the position where output ends."
-  ;; TODO: Remove unused start-pos
-  (let ((_start-pos (point)))
-    (end-of-line)
-    (forward-char 1)
-    (if (re-search-forward prompt-regexp nil t)
-      (progn
-        (goto-char (match-beginning 0))
-        (match-beginning 0))
-      (goto-char (point-max))
-      (point-max))))
-
-(defun detached-monitor--comint-extract-output-text (prompt-start output-end)
-  "Extract output text between PROMPT-START line end and OUTPUT-END.
-Does not move point."
-  (save-excursion
-    (goto-char prompt-start)
-    (end-of-line)
-    (let ((output-start (1+ (point))))
-      (string-trim (buffer-substring-no-properties output-start output-end)))))
 
 (defun detached-monitor--write-comint-history (process)
   "Write PROCESS `comint' history to file."

@@ -1430,6 +1430,11 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 
 ;;;;; Shell
 
+(defun detached--shell-exec-cmd (command)
+  "Alter COMMAND to run with exec."
+  ;; TODO: Should make it customizable the shell
+  (format "exec sh -c %s" (shell-quote-argument command)))
+
 (defun detached--shell-input-sender (proc string)
   "Create a `detached' process based on STRING and send to PROC."
   (with-connection-local-variables
