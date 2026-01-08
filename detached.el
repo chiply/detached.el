@@ -104,6 +104,11 @@
   :type 'string
   :group 'detached)
 
+(defcustom detached-uuidgen-program "uuidgen"
+  "The program to use for generating UUIDs."
+  :type 'string
+  :group 'detached)
+
 (defcustom detached-process-directory (expand-file-name "detached" temporary-file-directory)
   "The directory where detached processes are stored."
   :type 'directory

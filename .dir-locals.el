@@ -1,2 +1,2 @@
-((nil . ((compile-command . "guix shell bash emacs-minimal git texinfo -- make all")))
+((nil . ((compile-command . "guix build -f guix.scm")))
  (magit-status-mode (magit-todos-exclude-globs)))

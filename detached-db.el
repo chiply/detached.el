@@ -588,7 +588,7 @@ If the process doesn't have a note, return nil."
   "Generate and return a UUID by calling the `uuidgen` command synchronously.
 This function always runs on the localhost and never on a remote machine."
   (with-temp-buffer
-    (let ((exit-code (call-process "uuidgen" nil t)))
+    (let ((exit-code (call-process detached-uuidgen-program nil t)))
       (if (zerop exit-code)
         (string-trim (buffer-string))  ; Extract UUID and remove surrounding whitespace
         (error "Failed to generate UUID using uuidgen")))))
