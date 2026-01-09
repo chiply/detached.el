@@ -223,7 +223,7 @@ With prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
   (let* ((process-id (detached-process-id process))
           (buffer (get-buffer-create
                     (detached--get-buffer-name process-id 'org))))
-    (funcall (detached-process-output-parser-fn process-id) process-id)
+    (detached-process-output-parser process-id)
     (with-current-buffer buffer
       (erase-buffer)
       (org-mode)

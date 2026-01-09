@@ -539,9 +539,11 @@ Accepts the following ARGS:
   "Return the attach function for PROCESS-OR-ID."
   (intern (detached--get-process-data process-or-id :attach)))
 
-(defun detached-process-output-parser-fn (process-or-id)
-  "Return the output parser function for PROCESS-OR-ID."
-  (intern (detached--get-process-data process-or-id :output-parser-fn)))
+(defun detached-process-output-parser (process-or-id)
+  "Run the output parser function for PROCESS-OR-ID."
+  (when-let* ((parser-fn (detached--get-process-data process-or-id :output-parser-fn))
+               (id (detached-process-id process-or-id)))
+    (funcall (intern parser-fn) id)))
 
 (defun detached-process-duration (process-or-id)
   "Return duration of PROCESS-OR-ID."

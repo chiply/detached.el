@@ -422,7 +422,7 @@ The default value is 0 if no exit code is found in the log."
             (detached-debug-message 'debug "set" "deleting log was successful for process %s" id)))
 
         ;; Parse output and assign to the inputs
-        (funcall (detached-process-output-parser-fn id) id)))))
+        (detached-process-output-parser id)))))
 
 (defun detached-monitor--process-terminated (process)
   "PROCESS has been terminated."
