@@ -96,6 +96,13 @@ Each entry is (LANGUAGE . PLIST) where PLIST contains the header arguments."
                  (detached-org--parse-uuid org-uuid)))
     (detached-db-get-input-output input-id)))
 
+(defun detached-org-metadata (org-uuid)
+  "Return the metadata for the ORG-UUID."
+  (pcase-let* ((`(,_process-id ,input-id)
+                 (detached-org--parse-uuid org-uuid)))
+    (when-let* ((metadata (detached-db-get-input-metadata input-id)))
+      (detached-org--metadata-table metadata))))
+
 (defun detached-org-result-p ()
   "Return t if point is on a results block, otherwise nil."
   (when (eq major-mode 'org-mode)
@@ -260,6 +267,16 @@ With prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
       (goto-char (point-min))
       (pop-to-buffer (current-buffer)))))
 
+(defun detached-org-insert-metadata ()
+  "Insert the metadata for the org-uuid at point."
+  (interactive nil org-mode)
+  (when-let* ((org-uuid (detached-org-uuid-at-point))
+               (metadata-table (detached-org-metadata org-uuid)))
+    (save-excursion
+      (detached-org-goto-src-block org-uuid)
+      (forward-line -1)
+      (insert metadata-table))))
+
 (defun detached-org-show-process-metadata (process)
   "Show the PROCESS metadata."
   (interactive (list
@@ -267,6 +284,7 @@ With prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
                    (detached-db-get-process (tabulated-list-get-id))
                    (detached-ui-select-process))))
   (when process
+    ;; TODO: Does this even work anymore with how we have defined metadata?
     (let* ((detached--process-config `(:process-mode metadata))
             (detached-process-id (detached-process-id process))
             (metadata (detached-process-metadata detached-process-id))
@@ -307,6 +325,20 @@ process outputs in the buffer."
         (detached-org--insert-result org-uuid)))))
 
 ;;;; Support functions
+
+(defun detached-org--metadata-table (metadata)
+  "Return the METADATA as an org table."
+  (with-temp-buffer
+    (insert "| Key | Value |\n")
+    (insert "|------+------|\n")
+    (dolist (entry metadata)
+      (when-let ((name (plist-get entry :key))
+                  (value (or (plist-get entry :value) "nil"))
+                  (is-displayable (plist-get entry :is-displayable)))
+        (insert (format "| %s | %s |\n" name value))))
+    (org-mode)
+    (org-table-align)
+    (buffer-string)))
 
 (defun detached-org--insert-result (org-uuid)
   "Insert ORG-UUIDs result in the current buffer."
