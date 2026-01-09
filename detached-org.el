@@ -40,6 +40,7 @@
 (declare-function org-babel-result-end "ob-core")
 (declare-function org-babel-insert-result "ob-core")
 (declare-function org-babel-where-is-src-block-result "ob-core")
+(declare-function org-babel-previous-src-block "ob-core")
 
 (declare-function org-current-level "org")
 
@@ -109,6 +110,33 @@ Each entry is (LANGUAGE . PLIST) where PLIST contains the header arguments."
     (unless (detached-db-get-input-output input-id)
       (detached-db-add-input-output `(:content ,output) input-id))))
 
+(defun detached-org-buffer (org-uuid)
+  "Return buffer with ORG-UUID."
+  (let ((buffers
+          (thread-last (buffer-list)
+            ;; Org-mode buffers
+            (seq-filter
+              (lambda (it)
+                (with-current-buffer it
+                  (eq 'org-mode major-mode))))
+            (seq-filter
+              (lambda (it)
+                (with-current-buffer it
+                  (save-excursion
+                    (detached-org-goto-src-block org-uuid))))))))
+    ;; TODO: Should verify that there is a single buffer here
+    (seq-first buffers)))
+
+(defun detached-org-goto-src-block (org-uuid)
+  "Goto babel src block associated with ORG-UUID."
+  (goto-char (point-min))
+  (catch 'found
+    (while (search-forward org-uuid nil t)
+      (when (detached-org-result-p)
+        (org-babel-previous-src-block)
+        (throw 'found t)))
+    nil))
+
 (defun detached-org-get-babel-result ()
   "Get the result content of the org babel block at point.
 Works when called from either a source code block or a result block.
@@ -144,6 +172,36 @@ Returns the result content as a string, or nil if no result exists."
         (apply fn args)
         (org-babel-insert-result uuid))
       (apply fn args))))
+
+(defun detached-org-babel-insert-result (fn &rest args)
+  "Limit the output that was generated from FN with ARGS."
+  (pcase-let* ((`(,result ,result-params ,info ,hash ,lang ,exec-time) args)
+                (header-args (nth 2 info)))
+    (if (not (equal "t" (cdr (assq :detached header-args))))
+      (apply fn args)
+      (let* ((num-lines (cdr (assq :detached-context header-args)))
+              (only-detached-uuid-regexp (rx "detached-process:"
+                                           (group (regexp ".*?"))
+                                           ":"
+                                           (group (regexp "[0-9a-fA-F-]+"))
+                                           string-end))
+              (original-results (detached-org-get-babel-result))
+              (modified-result
+                (if num-lines
+                  ;; TODO: The ansi-color apply shouldn't be here
+                  (ansi-color-apply
+                    (string-join (last (split-string result "\n" t) num-lines) "\n"))
+                  result)))
+        (if (string-match only-detached-uuid-regexp result)
+          (apply fn args)
+          (if-let ((uuid (detached-org-extract-uuid original-results)))
+            ;; keep the uuid of the original content
+            (progn
+              (detached-org-add-output uuid result)
+              (setq modified-result
+                (format "%s\n%s" uuid modified-result)))
+            (setq modified-result result))
+          (apply fn `(,modified-result ,result-params ,info ,hash ,lang ,exec-time)))))))
 
 (defun detached-org-setup ()
   "Setup integration with `org'."
@@ -234,70 +292,36 @@ With prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
 With prefix argument ALL, update all babel blocks with detached
 process outputs in the buffer."
   (interactive "P" org-mode)
-  (if all
-    ;; Update all babel results in buffer
-    (let ((regexp (detached-org--uuid-regexp)))
-      (save-excursion
+  (save-excursion
+    (if all
+      ;; Update all babel results in buffer
+      (let ((regexp (detached-org--uuid-regexp)))
         (goto-char (point-min))
         (while (re-search-forward regexp nil t)
           (when-let* ((org-uuid (detached-org-uuid-at-point)))
-            (pcase-let* ((`(,_process-id ,input-id)
-                           (detached-org--parse-uuid org-uuid)))
-              (detached-org--insert-result input-id)
-              (goto-char (org-babel-result-end)))))))
-    ;; Update only at point
-    (when-let* ((org-uuid (detached-org-uuid-at-point)))
-      (pcase-let* ((`(,_process-id ,input-id)
-                     (detached-org--parse-uuid org-uuid)))
-        (detached-org--insert-result input-id)))))
+            (detached-org--insert-result org-uuid)
+            (goto-char (org-babel-result-end)))))
+      ;; Update only at point
+      (when-let* ((org-uuid (detached-org-uuid-at-point)))
+        (detached-org--insert-result org-uuid)))))
 
 ;;;; Support functions
 
-(defun detached-org--insert-result (input-id)
-  "Insert PROCESS's RESULT in the current buffer."
+(defun detached-org--insert-result (org-uuid)
+  "Insert ORG-UUIDs result in the current buffer."
   (save-excursion
-    (when (detached-org-result-p)
-      ;; Ensure we are at the source code block
-      (re-search-backward org-babel-src-block-regexp))
-    (let* ((input (detached-db-get-input input-id))
-            (output (detached-db-get-input-output input-id))
-            (info (org-babel-get-src-block-info))
-            (params (nth 2 info))
-            (result-params
-              (cdr (assq :result-params params)))
-            (default-directory (plist-get input :working-directory)))
-	  (org-babel-insert-result
-        output result-params info))))
-
-(defun detached-org-babel-insert-result (fn &rest args)
-  "Limit the output that was generated from FN with ARGS."
-  (pcase-let* ((`(,result ,result-params ,info ,hash ,lang ,exec-time) args)
-                (header-args (nth 2 info)))
-    (if (not (equal "t" (cdr (assq :detached header-args))))
-      (apply fn args)
-      (let* ((num-lines (cdr (assq :detached-context header-args)))
-              (only-detached-uuid-regexp (rx "detached-process:"
-                                           (group (regexp ".*?"))
-                                           ":"
-                                           (group (regexp "[0-9a-fA-F-]+"))
-                                           string-end))
-              (original-results (detached-org-get-babel-result))
-              (modified-result
-                (if num-lines
-                  ;; TODO: The ansi-color apply shouldn't be here
-                  (ansi-color-apply
-                    (string-join (last (split-string result "\n" t) num-lines) "\n"))
-                  result)))
-        (if (string-match only-detached-uuid-regexp result)
-          (apply fn args)
-          (if-let ((uuid (detached-org-extract-uuid original-results)))
-            ;; keep the uuid of the original content
-            (progn
-              (detached-org-add-output uuid result)
-              (setq modified-result
-                (format "%s\n%s" uuid modified-result)))
-            (setq modified-result result))
-          (apply fn `(,modified-result ,result-params ,info ,hash ,lang ,exec-time)))))))
+    (pcase-let* ((`(,_process-id ,input-id)
+                   (detached-org--parse-uuid org-uuid)))
+      (when (detached-org-goto-src-block org-uuid)
+        (let* ((input (detached-db-get-input input-id))
+                (output (detached-db-get-input-output input-id))
+                (info (org-babel-get-src-block-info))
+                (params (nth 2 info))
+                (result-params
+                  (cdr (assq :result-params params)))
+                (default-directory (plist-get input :working-directory)))
+	      (org-babel-insert-result
+            output result-params info))))))
 
 (defun detached-org--get-results (&optional insert info hash)
   "Get results from the current src code block."
