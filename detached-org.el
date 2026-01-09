@@ -98,6 +98,13 @@ Each entry is (LANGUAGE . PLIST) where PLIST contains the header arguments."
             (type (org-element-type element)))
       (memq type '(example-block fixed-width)))))
 
+(defun detached-org-add-output (org-uuid output)
+  "Add OUTPUT to the ORG-UUID if it hasn't already been done."
+  (pcase-let* ((`(,_process-id ,input-id)
+                 (detached-org--parse-uuid org-uuid)))
+    (unless (detached-db-get-input-output input-id)
+      (detached-db-add-input-output `(:content ,output) input-id))))
+
 (defun detached-org-get-babel-result ()
   "Get the result content of the org babel block at point.
 Works when called from either a source code block or a result block.
@@ -278,12 +285,13 @@ process outputs in the buffer."
                     (string-join (last (split-string result "\n" t) num-lines) "\n"))
                   result)))
         (if (string-match only-detached-uuid-regexp result)
-          ;; only `detached' uuid inserted
           (apply fn args)
           (if-let ((uuid (detached-org-extract-uuid original-results)))
             ;; keep the uuid of the original content
-            (setq modified-result
-              (format "%s\n%s" uuid modified-result))
+            (progn
+              (detached-org-add-output uuid result)
+              (setq modified-result
+                (format "%s\n%s" uuid modified-result)))
             (setq modified-result result))
           (apply fn `(,modified-result ,result-params ,info ,hash ,lang ,exec-time)))))))
 
