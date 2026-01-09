@@ -34,6 +34,8 @@
 
 ;;;;; Forward declartions
 
+(declare-function org-babel-comint--prompt-filter "ob-comint")
+
 (declare-function org-babel-get-src-block-info "ob-core")
 (declare-function org-babel-result-end "ob-core")
 (declare-function org-babel-insert-result "ob-core")
@@ -45,6 +47,8 @@
 (declare-function org-element-begin "org-element")
 (declare-function org-element-property "org-element-ast")
 (declare-function org-element-type "org-element-ast")
+
+(declare-function org-trim "org-macs")
 
 (declare-function org-table-align "org-table")
 
@@ -383,6 +387,38 @@ Returns the generated content as a string."
           (format "%s" value))))
     (seq-partition plist 2)
     " "))
+
+(defun detached-org--extract-output (org-uuid &optional prompt-regexp)
+  "Extract the output related to ORG-UUID from the process."
+  (when-let* ((process (detached-org-process org-uuid)))
+    (let ((begin nil)
+           (end nil)
+           (result nil))
+      (with-temp-buffer
+        (insert-file-contents (detached-process-log process))
+        (goto-char (point-min))
+        ;; Find the start of the identifier
+        (when (re-search-forward (concat "start_" org-uuid "\n") nil t)
+          (setq begin (match-end 0))
+          ;; Find the end of the identifier
+          (if (re-search-forward (concat ".*" "end_" org-uuid) nil t)
+            ;; Extract the text in between
+            (progn
+              (setq end (match-beginning 0))
+              (setq result (buffer-substring begin end)))
+            (when (string= "terminated" (detached-process-status process))
+              ;; Process terminated and didn't output the end message to the log
+              ;; Extract to end of log
+              (setq end (point-max))
+              (setq result (buffer-substring begin end))))))
+      (when (and result prompt-regexp)
+        (setq result
+          (org-trim
+            (string-join
+              (mapcar #'org-trim (org-babel-comint--prompt-filter result prompt-regexp))
+              "\n")
+            "\n")))
+      result)))
 
 (provide 'detached-org)
 
