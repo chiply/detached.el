@@ -1261,7 +1261,7 @@ Optionally use provided BUFFER."
   (interactive nil detached-mode)
   (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
              (detached-process-id (detached-buffer-process-id)))
-    (detached-show-process-metadata (detached-db-get-process detached-process-id))
+    (detached-org-show-process-metadata (detached-db-get-process detached-process-id))
     (message "No detached process in current context")))
 
 ;;;; Support functions
