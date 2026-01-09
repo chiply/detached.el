@@ -50,6 +50,16 @@
 
 (defvar org-babel-src-block-regexp)
 
+;;;; Variables
+
+(defcustom detached-org-header-args
+  '((shell . (:results output :session "default" :async t :detached t :detached-context 20)))
+  "Alist of language-specific header arguments for detached org babel blocks.
+Each entry is (LANGUAGE . PLIST) where PLIST contains the header arguments."
+  :type '(alist :key-type symbol
+           :value-type plist)
+  :group 'detached-org)
+
 ;;;; Functions
 
 (defun detached-org-uuid (process-id input-id)
@@ -143,14 +153,11 @@ With prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
                    (read-string "Session name: " "test"))))
   (let* ((process-id (detached-process-id process))
           (buffer (get-buffer-create
-                    (detached--get-buffer-name process-id 'org)))
-          (session (if (or (null session-name) (string-empty-p session-name))
-                     "test"
-                     session-name)))
+                    (detached--get-buffer-name process-id 'org))))
     (with-current-buffer buffer
       (erase-buffer)
       (org-mode)
-      (insert (detached-org--generate-babel-blocks process-id session 1))
+      (insert (detached-org--generate-babel-blocks process-id session-name 1))
       (goto-char (point-min))
       (select-window
         (display-buffer buffer detached-display-buffer-action)))))
@@ -167,11 +174,8 @@ With prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
                    (read-string "Session name: " "detached")))
     org-mode)
   (let* ((process-id (detached-process-id process))
-          (session (if (or (null session-name) (string-empty-p session-name))
-                     "detached"
-                     session-name))
           (level (1+ (or (org-current-level) 0))))
-    (insert (detached-org--generate-babel-blocks process-id session level))))
+    (insert (detached-org--generate-babel-blocks process-id session-name level))))
 
 (defun detached-org-view-result ()
   "View the result at point."
@@ -303,7 +307,18 @@ Returns the generated content as a string."
       (insert (make-string level ?*))
       (insert (format " Process ID %d\n" process-id))
       (insert ":PROPERTIES:\n")
-      (insert (format ":header-args:shell: :results output :session %s :async t :detached t :detached-context 100\n" session-name))
+
+      ;; Insert header-args for each configured language
+      (dolist (lang-config detached-org-header-args)
+        (let* ((lang (car lang-config))
+                (args-plist (copy-sequence (cdr lang-config)))
+                ;; Override session if provided
+                (args-plist (if session-name
+                              (plist-put args-plist :session session-name)
+                              args-plist))
+                (args-string (detached-org--plist-to-header-args args-plist)))
+          (insert (format ":header-args:%s: %s\n" lang args-string))))
+
       (insert ":END:\n\n")
       
       ;; Iterate through inputs
@@ -348,6 +363,18 @@ Returns the generated content as a string."
     (group (regexp ".*?"))
     ":"
     (group (regexp ".*"))))
+
+(defun detached-org--plist-to-header-args (plist)
+  "Convert PLIST to header-args string."
+  (mapconcat
+    (lambda (pair)
+      (let ((key (car pair))
+             (value (cadr pair)))
+        (format "%s %s"
+          (symbol-name key)
+          (format "%s" value))))
+    (seq-partition plist 2)
+    " "))
 
 (provide 'detached-org)
 
