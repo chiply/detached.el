@@ -4,7 +4,7 @@
 
 ;; URL: https://sr.ht/~niklaseklund/detached.el/
 ;; Version: 1.0.0
-;; Package-Requires: ((emacs "29.1"))
+;; Package-Requires: ((emacs "30.1"))
 
 ;; This file is part of GNU Emacs.
 

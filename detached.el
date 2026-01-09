@@ -6,7 +6,7 @@
 ;; Maintainer: detached.el Development <~niklaseklund/detached.el@lists.sr.ht>
 ;; URL: https://sr.ht/~niklaseklund/detached.el/
 ;; Version: 1.0.0
-;; Package-Requires: ((emacs "29.1"))
+;; Package-Requires: ((emacs "30.1"))
 ;; Keywords: convenience processes
 
 ;; This file is part of GNU Emacs.
@@ -35,9 +35,9 @@
 
 (require 'detached-db)
 (require 'detached-monitor)
+(require 'detached-org)
 (require 'detached-ui)
 (require 'ansi-color)
-(require 'org) ;; TODO: Only needed for metadata display
 (require 'project)
 (require 'subr-x)
 (require 'sqlite)
@@ -677,6 +677,7 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
   (detached-setup-async-shell-command)
   (detached-setup-compile)
   (detached-setup-shell)
+  (detached-org-setup)
 
   ;; 3) Enable auto monitoring
   ;; TODO: Something goes wrong with the first processes launched on an empty database, needs debugging
@@ -764,34 +765,35 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
   (string-join input " "))
 
 (defun detached-comint-send-input (fn &rest args)
-  "Increase count after calling FN with ARGS."    
-  (apply fn args)
+  "Increase count after calling FN with ARGS."
+  (let ((working-directory default-directory))
+    (apply fn args)
 
-  ;; Update session
-  (when-let* ((id (detached-buffer-process-id))
-               (process (detached-get-process id))
-               (is-session (detached-process-session-p process))
-               ;; TODO: Harmonize with other is-allowed
-               (is-allowed (member (detached-process-origin process)
-                             '(shell))))
+    ;; Update session
+    (when-let* ((id (detached-buffer-process-id))
+                 (process (detached-get-process id))
+                 (is-session (detached-process-session-p process))
+                 ;; TODO: Harmonize with other is-allowed
+                 (is-allowed (member (detached-process-origin process)
+                               '(shell))))
 
-    ;; Record input and its metadata
-    ;; NOTE: Only record input when non artificial
-    (pcase-let ((`(,_new-line ,artificial) args))
-      (unless artificial
-        (let ((input-id (detached-db-add-input
-                          `(:process-id ,id
-                             :command ,(ring-ref comint-input-ring 0)
-                             :start-time ,(time-to-seconds)
-                             :working-directory ,default-directory))))
-          (detached--collect-metadata input-id 'input))))
+      ;; Record input and its metadata
+      ;; NOTE: Only record input when non artificial
+      (pcase-let ((`(,_new-line ,artificial) args))
+        (unless artificial
+          (let ((input-id (detached-db-add-input
+                            `(:process-id ,id
+                               :command ,(ring-ref comint-input-ring 0)
+                               :start-time ,(time-to-seconds)
+                               :working-directory ,working-directory))))
+            (detached--collect-metadata input-id 'input))))
 
-    ;; Only update this if we are running `detached'
-    (setq detached--buffer-history-count (1+ detached--buffer-history-count))
+      ;; Only update this if we are running `detached'
+      (setq detached--buffer-history-count (1+ detached--buffer-history-count))
 
-    ;; Write history to file
-    (let ((comint-input-ring-file-name (detached-process-hist process)))
-      (comint-write-input-ring))))
+      ;; Write history to file
+      (let ((comint-input-ring-file-name (detached-process-hist process)))
+        (comint-write-input-ring)))))
 
 (defun detached-debug-message (level context format &rest args)
   "Log a debug message at LEVEL with CONTEXT, FORMAT, and ARGS.
@@ -989,34 +991,6 @@ The command does not support deletion of running processes."
            :title ,(detached--note-title-parser content)
            :mode ,(symbol-name major-mode)
            :process-id ,process-id)))))
-
-(defun detached-show-process-metadata (process)
-  "Show the PROCESS metadata."
-  (interactive (list
-                 (if (eq major-mode 'detached-ui-process-mode)
-                   (detached-db-get-process (tabulated-list-get-id))
-                   (detached-ui-select-process))))
-  (when process
-    (let* ((detached--process-config `(:process-mode metadata))
-            (detached-process-id (detached-process-id process))
-            (metadata (detached-process-metadata detached-process-id))
-            (buffer (get-buffer-create
-                      (detached--get-buffer-name detached-process-id 'metadata))))
-      (with-current-buffer buffer
-        (erase-buffer)
-        (insert "| Name | Value |\n")
-        (insert "|------+-------|\n")
-        (dolist (entry metadata)
-          (when-let ((name (plist-get entry :key))
-                      (value (plist-get entry :value))
-                      (is-displayable (plist-get entry :is-displayable)))
-            (insert (format "| %s | %s |\n" name value))))
-        (goto-char (point-min))
-        (org-mode)
-        (org-table-align)
-        (detached--enable-in-buffer)
-        (select-window
-          (display-buffer buffer detached-display-buffer-action))))))
 
 (defun detached-copy-process-output (process)
   "Copy PROCESS output to clipboard."

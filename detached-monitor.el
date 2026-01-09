@@ -4,7 +4,7 @@
 
 ;; URL: https://sr.ht/~niklaseklund/detached.el/
 ;; Version: 1.0.0
-;; Package-Requires: ((emacs "29.1"))
+;; Package-Requires: ((emacs "30.1"))
 
 ;; This file is part of GNU Emacs.
 
@@ -413,11 +413,25 @@ The default value is 0 if no exit code is found in the log."
       (detached-process-log process)
       (lambda (content)
         (detached-db-add-process-output `(:content ,content) id)
+
         ;; When the output is in the database we can delete the log
         (detached-monitor--async-delete-file
           (detached-process-log process)
           (lambda ()
-            (detached-debug-message 'debug "set" "deleting log was successful for process %s" id)))))))
+            (detached-debug-message 'debug "set" "deleting log was successful for process %s" id)))
+
+        ;; Update input outputs
+        ;; TODO: Restructure this
+        (detached-debug-message 'debug "set" "updating input/output for process %s" id)
+        (if (detached-process-session-p process)
+          ;; Session
+          (detached-monitor--comint-update-process-inputs id)
+          ;; Command
+          (let* ((output (detached-process-output process))
+                  (process-id id)
+                  (input-id (detached-db-get-input-id process-id 1)))
+            (detached-db-add-process-output `(:content ,output) process-id)
+            (detached-db-add-input-output `(:content ,output) input-id)))))))
 
 (defun detached-monitor--process-terminated (process)
   "PROCESS has been terminated."
@@ -433,7 +447,6 @@ The default value is 0 if no exit code is found in the log."
 
     ;; Write history
     (detached-monitor--write-comint-history process)
-    (detached-monitor--comint-update-process-inputs (detached-process-id process))
 
     ;; Shutdown tail processes
     (detached-monitor--terminate-tail-process process)
@@ -518,8 +531,6 @@ detached--shell-exec-cmd as fallback."
               ;; Extract output text
               (setq output-text (buffer-substring-no-properties output-start output-end))
               (setq output-text (string-trim output-text))
-              (when (string-empty-p output-text)
-                (setq output-text nil))
 
               ;; Store the result
               (push (list :input-id input-id

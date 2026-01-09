@@ -4,7 +4,7 @@
 
 ;; URL: https://sr.ht/~niklaseklund/detached.el/
 ;; Version: 1.0.0
-;; Package-Requires: ((emacs "29.1"))
+;; Package-Requires: ((emacs "30.1"))
 
 ;; This file is part of GNU Emacs.
 
@@ -318,6 +318,18 @@ If PROCESS-IDS is provided (a list of integers), only return those processes."
                WHERE id = ?
            );"
             `(,input-id ,input-id))))
+    (when (listp results)
+      (caar results))))
+
+(defun detached-db-get-process-id (process-uuid)
+  "Return the process ID based on the PROCESS-UUID."
+  ;; TODO: Add test
+  (let ((results
+          (detached-db-execute
+            "SELECT id
+           FROM processes
+           WHERE uuid = ?"
+            `(,process-uuid))))
     (when (listp results)
       (caar results))))
 
