@@ -491,7 +491,7 @@ Accepts the following ARGS:
     (if (detached-process-session-p process)
       (format "%s[%s]: %s"
         name
-        (detached-process-number-of-input process)
+        (1- (detached-process-number-of-input process))
         (detached-process-command process))
       name)
     (detached-process-command process)))
