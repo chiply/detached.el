@@ -150,7 +150,7 @@ With prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
                        (detached-db-get-process (tabulated-list-get-id))
                        (detached-ui-select-process))
                  (when current-prefix-arg
-                   (read-string "Session name: " "test"))))
+                   (read-string "Session name: "))))
   (let* ((process-id (detached-process-id process))
           (buffer (get-buffer-create
                     (detached--get-buffer-name process-id 'org))))
@@ -171,7 +171,7 @@ With prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
                        (detached-db-get-process (tabulated-list-get-id))
                        (detached-ui-select-process))
                  (when current-prefix-arg
-                   (read-string "Session name: " "detached")))
+                   (read-string "Session name: ")))
     org-mode)
   (let* ((process-id (detached-process-id process))
           (level (1+ (or (org-current-level) 0))))
@@ -182,7 +182,7 @@ With prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
   (interactive nil org-mode)
   (when-let* ((org-uuid (detached-org-uuid-at-point))
                (output (detached-org-output org-uuid))
-               (buffer (get-buffer-create "*Detached Org Output2*")))
+               (buffer (get-buffer-create (format "*%s*" org-uuid))))
     (with-current-buffer buffer
       (erase-buffer)
       (org-mode)
