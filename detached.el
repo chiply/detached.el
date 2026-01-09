@@ -209,6 +209,7 @@ Accepts the following ARGS:
   :log-type - The type of the log (terminal or file).
   :dtach-type - The type of the dtach (command or session).
   :attach - The attach function of the process (symbol).
+  :output-parser-fn - The parser function for the output (symbol).
   :command-transformer - The command transformer function.
   :condition - The condition to evaluate the body (t or nil).
   :body - The body to evaluate."
@@ -219,9 +220,11 @@ Accepts the following ARGS:
           (log-type (or (plist-get args :log-type) (quote 'terminal)))
           (dtach-type (or (plist-get args :dtach-type) (quote 'command)))
           (attach (plist-get args :attach))
-          (dispatcher (or (plist-get args :dispatcher) (quote (if (file-remote-p default-directory)
-                                                                'start-file-process
-                                                                'make-process))))
+          (output-parser-fn (plist-get args :output-parser-fn))
+          (dispatcher (or (plist-get args :dispatcher)
+                        (quote (if (file-remote-p default-directory)
+                                 'start-file-process
+                                 'make-process))))
           (command-transformer (or (plist-get args :command-transformer) (quote #'detached-command-shell-transformer)))
           (condition (or (plist-get args :condition) t))
           (body (plist-get args :body)))
@@ -243,6 +246,7 @@ Accepts the following ARGS:
            (detached--set-process-config :log-type ,log-type)
            (detached--set-process-config :dtach-type ,dtach-type)
            (detached--set-process-config :attach ,attach)
+           (detached--set-process-config :output-parser-fn ,output-parser-fn)
            (detached--set-process-config :command-transformer ,command-transformer)
            (progn
              ,body))))))
@@ -259,6 +263,7 @@ Accepts the following ARGS:
   :log-type - The type of the log (terminal or file).
   :dtach-type - The type of the dtach (command or session).
   :attach - The attach function of the process (symbol).
+  :output-parser-fn - The parser function for the output (symbol).
   :command-transformer - The command transformer function.
   :condition - The condition to evaluate the body (t or nil).
   :overrides - The overrides to use in the detached function.
@@ -408,6 +413,7 @@ Accepts the following ARGS:
                      :directory ,(expand-file-name process-directory)
                      :name ,(detached--get-process-config :name)
                      :attach ,attach-fn
+                     :output-parser-fn ,(symbol-name (detached--get-process-config :output-parser-fn))
                      :start-time ,(time-to-seconds)
                      :status "initialized"
                      :exit-code 0)))
@@ -532,6 +538,10 @@ Accepts the following ARGS:
 (defun detached-process-attach-fn (process-or-id)
   "Return the attach function for PROCESS-OR-ID."
   (intern (detached--get-process-data process-or-id :attach)))
+
+(defun detached-process-output-parser-fn (process-or-id)
+  "Return the output parser function for PROCESS-OR-ID."
+  (intern (detached--get-process-data process-or-id :output-parser-fn)))
 
 (defun detached-process-duration (process-or-id)
   "Return duration of PROCESS-OR-ID."
@@ -700,6 +710,7 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
   (eval-when-compile
     ;; Detached functions
     (define-detached-function async-shell-command
+      :output-parser-fn #'detached-command-output-parser
       :overrides
       ;; Avoid having echo of input shown
       ((comint-process-echoes t)))
@@ -719,9 +730,11 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
   "Setup integration with `compile'."
   (eval-when-compile
     ;; Detached functions
-    (define-detached-function compile)
+    (define-detached-function compile
+      :output-parser-fn #'detached-command-output-parser)
     (define-detached-function recompile
-      :origin 'compile)
+      :origin 'compile
+      :output-parser-fn #'detached-command-output-parser)
 
     ;; Attach functions
     (define-detached-attach-function compile
@@ -763,6 +776,35 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
 (defun detached-command-list-transformer (input)
   "Transform list INPUT to a string."
   (string-join input " "))
+
+(defun detached-command-output-parser (process-id)
+  "Parse the output for a command type process with PROCESS-ID."
+  (let* ((output (detached-process-output process-id))
+          (input-id (detached-db-get-input-id process-id 1)))
+    (detached-db-add-input-output `(:content ,output) input-id)))
+
+(defun detached-comint-output-parser (process-id)
+  "Parse the output of the process with PROCESS-ID and update its inputs."
+  (when-let* ((process (detached-db-get-process process-id))
+               (inputs (seq-rest (detached-db-get-process-input process-id)))
+               (process-output (detached-process-output process))
+               (parsed-results (detached--comint-parse-output
+                                 process-output inputs
+                                 (detached-db-process-terminated-p process-id))))
+
+    ;; Update each input with its output and prompt (unless it has already been done)
+    (dolist (result parsed-results)
+      (let ((input-id (plist-get result :input-id))
+             (prompt (plist-get result :prompt))
+             (output (plist-get result :output)))
+
+        (unless (detached-db-get-input-output input-id)
+
+          ;; Add the output for this input
+          (detached-db-add-input-output `(:content ,output) input-id)
+
+          ;; Update the input with the extracted prompt
+          (detached-db-update-input `(:prompt ,prompt) input-id))))))
 
 (defun detached-comint-send-input (fn &rest args)
   "Increase count after calling FN with ARGS."
@@ -1039,6 +1081,7 @@ Optionally use provided BUFFER."
             :dtach-type 'session
             :name "detached shell"
             :command-transformer #'detached-command-list-transformer
+            :output-parser-fn #'detached-shell-output-parser
             :body (shell buffer)))))
     (message "`detached-shell-enabled' is nil")))
 
@@ -1088,6 +1131,10 @@ Optionally use provided BUFFER."
     (comint-simple-send shell-process "\C-\\")
     (detached--disable-in-buffer (detached-get-process
                                    (detached-buffer-process-id)))))
+
+(defun detached-shell-output-parser (process-id)
+  "Parse the output of the process with PROCESS-ID and update its inputs."
+  (detached-comint-output-parser process-id))
 
 ;;;;; Eshell
 
@@ -1404,6 +1451,82 @@ Make the path relative to the process host if RELATIVE-PATH is t."
     (detached-db-execute
       "UPDATE processes SET history = CASE WHEN history IS NULL THEN ? ELSE history END WHERE ID = ?;"
       `(,(expand-file-name comint-input-ring-file-name) ,(detached-process-id process)))))
+
+(defun detached--comint-parse-output (output inputs &optional process-terminated)
+  "Parse OUTPUT and associate with INPUTS in order.
+Returns a list of plists with :input-id, :prompt and :output.
+For each input, searches for the command, trying with
+detached--shell-exec-cmd as fallback.
+
+If PROCESS-TERMINATED is non-nil, include the last input's output
+even if no following prompt is found."
+  ;; TODO: Need to investigate if the regexp searches are universally working
+  (with-temp-buffer
+    (insert output)
+    (let* ((results '()))
+
+      ;; Process inputs in order
+      (goto-char (point-min))
+      (cl-loop for input in inputs
+        for is-last-input = (eq input (car (last inputs)))
+        do
+        (let* ((input-id (plist-get input :id))
+                (command (plist-get input :command))
+                (start-pos (point))
+                (search-regexp (concat "^\\(.+?\\$\\) " (regexp-quote command) "$"))
+                found-match
+                prompt-text
+                output-text)
+
+          ;; Search for the original command
+          (when (re-search-forward search-regexp nil t)
+            (setq found-match t))
+
+          ;; Search for altered command if not found
+          (when (and (not found-match)
+                  (fboundp 'detached--shell-exec-cmd))
+            (goto-char start-pos)
+            (let ((exec-command (detached--shell-exec-cmd command)))
+              (setq search-regexp (concat "^\\(.+?\\$\\) " (regexp-quote exec-command) "$"))
+              (when (re-search-forward search-regexp nil t)
+                (setq found-match t))))
+
+          ;; Extract prompt and output
+          (when found-match
+            (setq prompt-text (match-string 1))
+            (let* ((cmd-line-end (line-end-position))
+                    (output-start (1+ cmd-line-end))
+                    output-end)
+
+              ;; Find the next prompt (start of next command)
+              (goto-char output-start)
+              (let ((found-next-prompt (re-search-forward "^\\(.+?\\$\\) " nil t)))
+                (cond
+                  ;; Extract all data up until next prompt
+                  (found-next-prompt
+                    (setq output-end (line-beginning-position))
+                    (goto-char (line-beginning-position))) ; Stay at next prompt
+
+                  ;; Last input and process terminated extract the rest of the process output
+                  ((and is-last-input process-terminated)
+                    (setq output-end (point-max)))
+
+                  ;; Last input but process still running - skip this one
+                  (t
+                    (setq found-match nil)) ; Don't store incomplete output
+                  ))
+
+              ;; Extract output text if we should
+              (when found-match
+                (setq output-text (buffer-substring-no-properties output-start output-end))
+                (setq output-text (string-trim output-text))
+
+                ;; Store the result
+                (push (list :input-id input-id
+                        :prompt prompt-text
+                        :output output-text)
+                  results))))))
+      (nreverse results))))
 
 ;;;;; Shell
 

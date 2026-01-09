@@ -412,6 +412,7 @@ The default value is 0 if no exit code is found in the log."
     (detached-monitor--async-get-file-content
       (detached-process-log process)
       (lambda (content)
+        ;; Add output to the database
         (detached-db-add-process-output `(:content ,content) id)
 
         ;; When the output is in the database we can delete the log
@@ -420,18 +421,8 @@ The default value is 0 if no exit code is found in the log."
           (lambda ()
             (detached-debug-message 'debug "set" "deleting log was successful for process %s" id)))
 
-        ;; Update input outputs
-        ;; TODO: Restructure this
-        (detached-debug-message 'debug "set" "updating input/output for process %s" id)
-        (if (detached-process-session-p process)
-          ;; Session
-          (detached-monitor--comint-update-process-inputs id)
-          ;; Command
-          (let* ((output (detached-process-output process))
-                  (process-id id)
-                  (input-id (detached-db-get-input-id process-id 1)))
-            (detached-db-add-process-output `(:content ,output) process-id)
-            (detached-db-add-input-output `(:content ,output) input-id)))))))
+        ;; Parse output and assign to the inputs
+        (funcall (detached-process-output-parser-fn id) id)))))
 
 (defun detached-monitor--process-terminated (process)
   "PROCESS has been terminated."
@@ -458,86 +449,6 @@ The default value is 0 if no exit code is found in the log."
     (funcall detached-monitor-notification-function process)))
 
 ;;;;; Comint
-
-(defun detached-monitor--comint-update-process-inputs (process-id)
-  "Parse the output of the process with PROCESS-ID and update its inputs."
-  (when-let* ((process (detached-db-get-process process-id))
-               (inputs (seq-rest (detached-db-get-process-input process-id)))
-               (process-output (detached-process-output process))
-               (parsed-results (detached-monitor--comint-parse-output
-                                 process-output inputs)))
-
-    ;; Update each input with its output and prompt
-    (dolist (result parsed-results)
-      (let ((input-id (plist-get result :input-id))
-             (prompt (plist-get result :prompt))
-             (output (plist-get result :output)))
-
-        ;; Add the output for this input
-        (detached-db-add-input-output `(:content ,output) input-id)
-
-        ;; Update the input with the extracted prompt
-        (detached-db-update-input `(:prompt ,prompt) input-id)))))
-
-(defun detached-monitor--comint-parse-output (output inputs)
-  "Parse OUTPUT and associate with INPUTS in order.
-Returns a list of plists with :input-id, :prompt and :output.
-For each input, searches for the command, trying with
-detached--shell-exec-cmd as fallback."
-  ;; TODO: Need to investigate if the regexp searches are universally working
-  (with-temp-buffer
-    (insert output)
-    (let* ((results '()))
-
-      ;; Process inputs in order
-      (goto-char (point-min))
-      (dolist (input inputs)
-        (let* ((input-id (plist-get input :id))
-                (command (plist-get input :command))
-                (start-pos (point))
-                (search-regexp (concat "^\\(.+?\\$\\) " (regexp-quote command) "$"))
-                found-match
-                prompt-text
-                output-text)
-
-          ;; Search for the original command
-          (when (re-search-forward search-regexp nil t)
-            (setq found-match t))
-
-          ;; Search for altered command if not found
-          (when (and (not found-match)
-                  (fboundp 'detached--shell-exec-cmd))
-            (goto-char start-pos)
-            (let ((exec-command (detached--shell-exec-cmd command)))
-              (setq search-regexp (concat "^\\(.+?\\$\\) " (regexp-quote exec-command) "$"))
-              (when (re-search-forward search-regexp nil t)
-                (setq found-match t))))
-
-          ;; Extract prompt and output
-          (when found-match
-            (setq prompt-text (match-string 1))
-            (let* ((cmd-line-end (line-end-position))
-                    (output-start (1+ cmd-line-end))
-                    output-end)
-
-              ;; Find the next prompt (start of next command)
-              (goto-char output-start)
-              (if (re-search-forward "^\\(.+?\\$\\) " nil t)
-                (progn
-                  (setq output-end (line-beginning-position))
-                  (goto-char (line-beginning-position))) ; Stay at next prompt
-                (setq output-end (point-max)))
-
-              ;; Extract output text
-              (setq output-text (buffer-substring-no-properties output-start output-end))
-              (setq output-text (string-trim output-text))
-
-              ;; Store the result
-              (push (list :input-id input-id
-                      :prompt prompt-text
-                      :output output-text)
-                results)))))
-      (nreverse results))))
 
 (defun detached-monitor--write-comint-history (process)
   "Write PROCESS `comint' history to file."

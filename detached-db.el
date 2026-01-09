@@ -47,6 +47,7 @@
                      "directory TEXT"
                      "name TEXT"
                      "attach TEXT" ;; TODO: Rename
+                     "output_parser_fn TEXT"
                      "start_time REAL"
                      "end_time REAL"
                      "duration REAL"
