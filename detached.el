@@ -655,13 +655,110 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
                  (project (project-current)))
       (project-root project))))
 
-(defun detached-buffer-process-id ()
-  "Return the process-id in the current buffer."
-  (plist-get detached-buffer-process :id))
+;;;;; Process revised
 
-(defun detached-buffer-process-mode ()
-  "Return the detached process mode in the current buffer."
-  (plist-get detached-buffer-process :mode))
+(defun detached-process (process-id)
+  "Return the process with the PROCESS-ID."
+  (detached-db-get-process process-id))
+
+(defun detached-process-inputs (process-id)
+  "Return the inputs for the process with PROCESS-ID."
+  (detached-db-get-process-input process-id))
+
+;;;;; Adders
+
+(cl-defun detached-add-input (&key command start-time process-id working-directory prompt))
+(cl-defun detached-add-metadata (&key key value is-displayable))
+(cl-defun detached-add-output (&key output process-id input-id))
+
+;;;;; Input
+
+(defun detached-input (input-id)
+  "Return the input with the INPUT-ID."
+  (detached-db-get-input input-id))
+
+(defun detached-input-id (input-or-id)
+  "Return the input-id of the INPUT-OR-ID."
+  (if (numberp input-or-id)
+    input-or-id
+    (detached--get-input-value input-or-id :id)))
+
+(defun detached-input-number (input-or-id)
+  "Return the number for the INPUT-OR-ID."
+  (when-let ((input-id (detached-input-id input-or-id)))
+    (detached-db-get-input-number input-id)))
+
+(defun detached-input-command (input-or-id)
+  "Return the command for the INPUT-OR-ID."
+  (detached--get-input-value input-or-id :command))
+
+(defun detached-input-working-directory (input-or-id)
+  "Return the working-directory for the INPUT-OR-ID."
+  (detached--get-input-value input-or-id :working-directory))
+
+(defun detached-input-prompt (input-or-id)
+  "Return the prompt for the INPUT-OR-ID."
+  (detached--get-input-value input-or-id :prompt))
+
+(defun detached-input-process-id (input-or-id)
+  "Return the process-id for the INPUT-OR-ID."
+  (detached--get-input-value input-or-id :process-id))
+
+(defun detached-input-output (input-or-id)
+  "Return the output of the INPUT-OR-ID."
+  (when-let ((input-id (detached-input-id input-or-id)))
+    (detached-db-get-input-output input-id)))
+
+(defun detached-input-metadatas (input-or-id)
+  "Return all the metadatas for the INPUT-OR-ID."
+  (when-let ((input-id (detached-input-id input-or-id)))
+    (detached-db-get-input-metadata input-id)))
+
+(defun detached-input-metadata (input-or-id key)
+  "Return the metadata for the INPUT-OR-ID with the KEY."
+  (when-let* ((input-id (detached-input-id input-or-id))
+               (metadatas (detached-db-get-input-metadata input-id)))
+    (seq-find
+      (lambda (metadata)
+        (string= key (detached-metadata-key metadata)))
+      metadatas)))
+
+(defun detached--get-input-value (input-or-id key)
+  "Retrieve the value for the key from INPUT-OR-ID."
+  (plist-get
+    (if (numberp input-or-id)
+      (detached-input input-or-id)
+      input-or-id)
+    key))
+
+;;;;; Metadata
+
+(defun detached-metadata-key (metadata-or-id)
+  "Return the key for the METADATA-OR-ID."
+  (detached--get-metadata-value metadata-or-id :key))
+
+(defun detached-metadata-value (metadata-or-id)
+  "Return the value of METADATA-OR-ID."
+  (detached--get-metadata-value metadata-or-id :value))
+
+(defun detached-metadata-is-displayable-p (metadata-or-id)
+  "Return t if METADATA-OR-id is displayable."
+  (detached--get-metadata-value metadata-or-id :is-displayable))
+
+(defun detached-metadata (metadata-id)
+  "Return the metadata for the METADATA-ID."
+  ;; TODO: Need to implement database query
+  )
+
+(defun detached--get-metadata-value (metadata-or-id key)
+  "Retrieve the value for the key from METADATA-OR-ID."
+  (plist-get
+    (if (numberp metadata-or-id)
+      (detached-metadata metadata-or-id)
+      metadata-or-id)
+    key))
+
+;;;;; Note
 
 (defun detached-note-major-mode (note)
   "Return major mode of NOTE."
@@ -675,6 +772,24 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
 (defun detached-note-content (note)
   "Return content of NOTE."
   (plist-get note :content))
+
+;;;;; Output
+
+(defun detached-output-content (output-or-id)
+  "Return the content of the OUTPUT-OR-ID.")
+
+(defun detached-output-id (output-or-id)
+  "Return the id for the OUTPUT-OR-ID.")
+
+;;;;; Other
+
+(defun detached-buffer-process-id ()
+  "Return the process-id in the current buffer."
+  (plist-get detached-buffer-process :id))
+
+(defun detached-buffer-process-mode ()
+  "Return the detached process mode in the current buffer."
+  (plist-get detached-buffer-process :mode))
 
 ;;;;; Setup
 
