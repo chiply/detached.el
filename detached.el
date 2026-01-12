@@ -593,6 +593,10 @@ Each collector is responsible for calling `detached-add-metadata' itself."
   (when-let ((process-id (detached-process-id process-or-id)))
     (detached-db-process-initialized-p process-id)))
 
+(defun detached-process-exist-p (process-id)
+  "Return t if a process with PROCESS-ID exist."
+  (detached-db-process-exist-p process-id))
+
 (defun detached-process-terminated-p (process-or-id)
   "Return t if PROCESS-OR-ID has terminated."
   (when-let ((process-id (detached-process-id process-or-id)))

@@ -273,7 +273,7 @@ This function uses the `notifications' library."
                 (detached-debug-message 'debug "monitor-handler" "terminated process: %s" process-id)
                 (detached-monitor--process-terminated process))
               (detached-debug-message 'error "monitor-handler" "process %s existence in the database: %s"
-                process-id (detached-db-process-exist-p process-id))))
+                process-id (detached-process-exist-p process-id))))
 
           ;; Detached file deleted - (that is us don't act on it)
           ("detached"
