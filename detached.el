@@ -1308,6 +1308,26 @@ Optionally use provided BUFFER."
             :body (shell buffer)))))
     (message "`detached-shell-enabled' is nil")))
 
+;;;###autoload
+(defun detached-project-shell ()
+  "Start a `detached' shell in the current project's root directory.
+If a buffer already exists for running a shell in the project's root,
+switch to it.  Otherwise, create a new shell buffer.
+With \\[universal-argument] prefix arg, create a new inferior shell buffer even
+if one already exists."
+  (interactive)
+  (require 'comint)
+  (let* ((default-directory (project-root (project-current t)))
+          (default-project-shell-name (project-prefixed-buffer-name "detached-shell"))
+          (shell-buffer (get-buffer default-project-shell-name)))
+    (if (and shell-buffer (not current-prefix-arg))
+      (if-let ((shell-buffer-is-active (comint-check-proc shell-buffer)))
+        (pop-to-buffer shell-buffer display-comint-buffer-action)
+        (detached-shell (get-buffer-create shell-buffer)))
+      (let ((shell-buffer
+              (generate-new-buffer-name default-project-shell-name))))
+      (detached-shell (get-buffer-create shell-buffer)))))
+
 (defun detached-shell-send-and-exit ()
   "Send input and exit once it is complete."
   (interactive)
