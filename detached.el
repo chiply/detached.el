@@ -532,11 +532,22 @@ Each collector is responsible for calling `detached-add-metadata' itself."
   "Return the attach function for PROCESS-OR-ID."
   (intern (detached--get-process-data process-or-id :attach)))
 
+(defun detached-parse-process-output (process-or-id)
+  "Parse the output of the PROCESS-OR-ID."
+  (when-let* ((process-id (detached-process-id process-or-id))
+               (parser (detached-process-output-parser process-id)))
+    (funcall parser process-id)))
+
 (defun detached-process-output-parser (process-or-id)
   "Run the output parser function for PROCESS-OR-ID."
-  (when-let* ((parser-fn (detached--get-process-data process-or-id :output-parser-fn))
-               (id (detached-process-id process-or-id)))
-    (funcall (intern parser-fn) id)))
+  (let* ((process-id (detached-process-id process-or-id)))
+    ;; Get the parser-fn from the process
+    (or (when-let ((parser (detached--get-process-data process-or-id :output-parser-fn)))
+          (intern parser))
+      ;; If not specified and the proces is a command fallback to default parser
+      ;; For sessions we don't know what to do and therefore do nothing
+      (when (detached-process-command-p process-id)
+        #'detached-command-output-parser))))
 
 (defun detached-process-duration (process-or-id)
   "Return duration of PROCESS-OR-ID."
@@ -938,7 +949,6 @@ Signals an error if required parameters are not provided."
   (eval-when-compile
     ;; Detached functions
     (define-detached-function async-shell-command
-      :output-parser-fn #'detached-command-output-parser
       :overrides
       ;; Avoid having echo of input shown
       ((comint-process-echoes t)))
@@ -958,11 +968,9 @@ Signals an error if required parameters are not provided."
   "Setup integration with `compile'."
   (eval-when-compile
     ;; Detached functions
-    (define-detached-function compile
-      :output-parser-fn #'detached-command-output-parser)
+    (define-detached-function compile)
     (define-detached-function recompile
-      :origin 'compile
-      :output-parser-fn #'detached-command-output-parser)
+      :origin 'compile)
 
     ;; Attach functions
     (define-detached-attach-function compile
