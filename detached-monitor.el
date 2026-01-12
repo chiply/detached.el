@@ -171,7 +171,7 @@ process is missing its deleted from the database."
     (lambda ()
       (let ((process-id (detached-process-id process)))
         (detached-debug-message 'info "validator" "running for process: %s" process-id)
-        (if (not (detached-db-process-initialized-p process-id))
+        (if (not (detached-process-initialized-p process-id))
           (detached-debug-message 'debug "validator" "process already changed from initialized: %s" process-id)
           (detached-monitor--async-path-exists-p (detached-process-log process)
             (lambda (log-exists)
@@ -183,7 +183,7 @@ process is missing its deleted from the database."
                   (lambda (socket-exists)
                     (detached-debug-message 'debug "validator" "checking if socket exist for process: %s" process-id)
                     (let ((has-socket socket-exists)
-                           (is-initialized (detached-db-process-initialized-p process-id)))
+                           (is-initialized (detached-process-initialized-p process-id)))
                       (if (and has-socket is-initialized)
                         (progn
                           ;; HACK: We don't expect this to happen
@@ -193,7 +193,7 @@ process is missing its deleted from the database."
                           ;; investigation. This mitigates the issue
                           ;; somewhat.
                           (detached-debug-message 'debug "validator" "updated the status to running for process: %s" process-id)
-                          (detached-db-update-process `(:status "running") process-id))
+                          (detached-process-set process-id :status "running"))
                         (detached-debug-message 'debug "validator" "didn't update the status for process: %s" process-id)))))))))))))
 
 (defun detached-monitor-process-terminated-notification (process)
@@ -290,11 +290,11 @@ This function uses the `notifications' library."
           ("detached"
             (detached-debug-message 'info "monitor-handler" "log created for process: %s" process-id)
             (unless (detached-process-running-p process-id)
-              (detached-db-update-process `(:status "running") process-id)))
+              (detached-process-set process-id :status "running")))
           ("socket"
             (detached-debug-message 'info "monitor-handler" "socket created for process: %s" process-id)
             (unless (detached-process-running-p process-id)
-              (detached-db-update-process `(:status "running") process-id)))
+              (detached-process-set process-id :status "running")))
           (_
             (detached-debug-message 'debug "monitor-handler" "unknown file created: %s (extension %s)" file extension)))))))
 
@@ -351,7 +351,7 @@ This function uses the `notifications' library."
   (unless (string= "running" (detached-process-status process))
     (let ((id (detached-process-id process)))
       (detached-debug-message 'info "monitor-update" "update process to running: %s" id)
-      (detached-db-update-process `(:status "running") id))))
+      (detached-process-set id :status "running"))))
 
 (defun detached-monitor--connect-to-host (host)
   "Try to connect to HOST and return status."
@@ -380,7 +380,7 @@ The default value is 0 if no exit code is found in the log."
   (let ((id (detached-process-id process)))
     (detached-debug-message 'info "set" "exit code for process %s" id)
     (if (string= "text" (detached-process-log-type process))
-      (detached-db-update-process `(:exit-code 0) id)
+      (detached-process-set id :exit-code 0)
       (detached-monitor--async-get-file-content
         (detached-process-log process)
         (lambda (content)
@@ -394,7 +394,7 @@ The default value is 0 if no exit code is found in the log."
                       (if (search-forward-regexp regexp nil t)
                         (string-to-number (match-string 1))
                         0))))
-            (detached-db-update-process `(:exit-code ,exit-code) id)))))))
+            (detached-process-set id :exit-code exit-code)))))))
 
 (defun detached-monitor--set-process-end-time (process)
   "Set the PROCESS end-time."
@@ -402,8 +402,8 @@ The default value is 0 if no exit code is found in the log."
     (detached-monitor--async-file-modification-time
       (detached-process-log process)
       (lambda (end-time)
-        (detached-debug-message 'info "set" "end-time for process %s" id)  
-        (detached-db-update-process `(:end-time ,end-time) id)))))
+        (detached-debug-message 'info "set" "end-time for process %s" id)
+        (detached-process-set id :end-time end-time)))))
 
 (defun detached-monitor--set-process-output (process)
   "Set the output of PROCESS."
@@ -412,8 +412,11 @@ The default value is 0 if no exit code is found in the log."
     (detached-monitor--async-get-file-content
       (detached-process-log process)
       (lambda (content)
-        ;; Add output to the database
-        (detached-db-add-process-output `(:content ,content) id)
+
+        ;; Add output to the process
+        (detached-add-output
+          :output content
+          :process-id id)
 
         ;; When the output is in the database we can delete the log
         (detached-monitor--async-delete-file
@@ -426,12 +429,12 @@ The default value is 0 if no exit code is found in the log."
 
 (defun detached-monitor--process-terminated (process)
   "PROCESS has been terminated."
-  (if (detached-db-process-terminated-p (detached-process-id process))
+  (if (detached-process-terminated-p (detached-process-id process))
     (detached-debug-message 'error "terminate" "process already terminated: %s"
       (detached-process-id process))
 
     ;; Update the process
-    (detached-db-update-process `(:status "terminated") (detached-process-id process))
+    (detached-process-set (detached-process-id process) :status "terminated")
     (detached-monitor--set-process-exit-code process)
     (detached-monitor--set-process-end-time process)
     (detached-monitor--set-process-output process)
@@ -455,7 +458,7 @@ The default value is 0 if no exit code is found in the log."
   (when-let* ((is-session (detached-process-session-p process))
                (history-is-set (detached-process-history process))
                (id (detached-process-id process))
-               (history (detached-db-get-process-history id))
+               (history (seq-rest (detached-process-commands id)))
                (separator comint-input-ring-separator))
     (detached-debug-message 'debug "write-history" "append history [%s] for process: %s" history id)
     (detached-monitor--async-append-to-file

@@ -142,14 +142,10 @@ If the value is nil use all of the context."
   :group 'detached)
 
 (defcustom detached-metadata-collectors nil
-  "A list of functions to collect process metadata.
-Each function should accept two arguments: ID and TYPE.
-The function can either:
-  - Return a list of metadata plists to be registered synchronously
-  - Register metadata asynchronously and return nil
-Each metadata plist is expected to have the keys
-key, :value, and :is-displayable.
-This is not strictly enforced though."
+  "A list of functions to collect input metadata.
+Each function should accept one argument: INPUT-ID.
+The function is responsible for calling
+`detached-add-metadata' to register metadata."
   :type '(repeat function)
   :group 'detached)
 
@@ -417,15 +413,14 @@ Accepts the following ARGS:
                      :start-time ,(time-to-seconds)
                      :status "initialized"
                      :exit-code 0)))
-              (input-id (detached-db-add-input
-                          `(:process-id ,process-id
-                             :command ,command
-                             :start-time ,(time-to-seconds)
-                             :working-directory ,(expand-file-name working-directory))))
+              (input-id (detached-add-input
+                          :command command
+                          :process-id process-id
+                          :working-directory (expand-file-name working-directory)))
               (process (detached-db-get-process process-id)))
 
         ;; Collect metadata
-        (detached--collect-metadata input-id 'input)
+        (detached-collect-metadata input-id)
 
         ;; Monitor directory where .socket and .log resides
         (unless (file-exists-p process-directory)
@@ -436,6 +431,17 @@ Accepts the following ARGS:
         (detached-monitor-validate-process process)
 
         process))))
+
+(defun detached-collect-metadata (input-id)
+  "Collect metadata for INPUT-ID.
+Calls each function in `detached-metadata-collectors' with INPUT-ID.
+Each collector is responsible for calling `detached-add-metadata' itself."
+  (seq-do (lambda (collector)
+            (condition-case err
+              (funcall collector input-id)
+              (error
+                (message "Error in metadata collector %s: %s" collector err))))
+    detached-metadata-collectors))
 
 ;;;;; Getters
 
@@ -582,6 +588,16 @@ Accepts the following ARGS:
   "Return t if PROCESS-OR-ID succeeded."
   (= 0 (detached-process-exit-code process-or-id)))
 
+(defun detached-process-initialized-p (process-or-id)
+  "Return t if PROCESS-OR-ID is in initialized status."
+  (when-let ((process-id (detached-process-id process-or-id)))
+    (detached-db-process-initialized-p process-id)))
+
+(defun detached-process-terminated-p (process-or-id)
+  "Return t if PROCESS-OR-ID has terminated."
+  (when-let ((process-id (detached-process-id process-or-id)))
+    (detached-db-process-terminated-p process-id)))
+
 (cl-defun detached-process-socket (process-or-id &key (relative-path nil))
   "Return path to socket for PROCESS-OR-ID.
 
@@ -661,15 +677,89 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
   "Return the process with the PROCESS-ID."
   (detached-db-get-process process-id))
 
-(defun detached-process-inputs (process-id)
-  "Return the inputs for the process with PROCESS-ID."
-  (detached-db-get-process-input process-id))
+(defun detached-process-uuid-to-id (process-uuid)
+  "Return the id for the PROCESS-UUID."
+  (detached-db-get-process-id process-uuid))
+
+(defun detached-process-inputs (process-or-id)
+  "Return the inputs for the PROCESS-OR-ID."
+  (when-let ((process-id (detached-process-id process-or-id)))
+    (detached-db-get-process-input process-id)))
+
+(defun detached-process-commands (process-or-id)
+  "Return all the commands run in the PROCESS-OR-ID."
+  (when-let ((process-id (detached-process-id process-or-id)))
+    (detached-db-get-process-history process-id)))
 
 ;;;;; Adders
 
-(cl-defun detached-add-input (&key command start-time process-id working-directory prompt))
-(cl-defun detached-add-metadata (&key key value is-displayable))
-(cl-defun detached-add-output (&key output process-id input-id))
+(cl-defun detached-add-input (&key command process-id working-directory prompt)
+  "Add input to detached database.
+COMMAND, PROCESS-ID, and WORKING-DIRECTORY are required.
+PROMPT is optional."
+  (cl-check-type command (not null) "command is required")
+  (cl-check-type process-id (not null) "process-id is required")
+  (cl-check-type working-directory (not null) "working-directory is required")
+
+  (let ((input `(:process-id ,process-id
+                  :command ,command
+                  :start-time ,(time-to-seconds)
+                  :working-directory ,working-directory)))
+    (when prompt (plist-put input :prompt prompt))
+    (detached-db-add-input input)))
+
+(cl-defun detached-add-metadata (&key input-id key value is-displayable)
+  "Add KEY VALUE and IS-DISPLAYABLE metadata to INPUT-ID.
+INPUT-ID, KEY and VALUE are required; IS-DISPLAYABLE is optional."
+  (cl-check-type input-id (not null) "input-id is required")
+  (cl-check-type key (not null) "key is required")
+  (cl-check-type value (not null) "value is required")
+
+  (detached-db-add-input-metadata
+    `(:key ,key :value ,value :is-displayable ,is-displayable)
+    input-id))
+
+(cl-defun detached-add-output (&key output process-id input-id)
+  "Add OUTPUT to PROCESS-ID or/and INPUT-ID."
+  (cl-check-type output (not null) "output is required")
+  (unless (or process-id input-id)
+    (error "At least one of process-id or input-id must be provided"))
+
+  (when process-id
+    (detached-db-add-process-output
+      `(:content ,output) process-id))
+
+  (when input-id
+    (detached-db-add-input-output
+      `(:content ,output) input-id)))
+
+(cl-defun detached-add-note (&key process-id content mode)
+  "Add a note to the detached database.
+
+PROCESS-ID is the unique identifier for the detached process (required).
+CONTENT is the note content string (required).
+MODE is the major mode symbol (required).
+
+Signals an error if required parameters are not provided."
+  (cl-check-type process-id (not null) "process-id is required")
+  (cl-check-type content string)
+  (cl-check-type mode (not null) "mode is required")
+
+  (detached-db-add-note
+    `(:content ,content
+       :title ,(detached--note-title-parser content)
+       :mode ,(symbol-name mode)
+       :process-id ,process-id)))
+
+;;;;; Setters
+
+(defun detached-process-set (process-id key value)
+  "Set the KEY to the VALUE of the process with the PROCESS-ID."
+  (detached-db-update-process `(,key ,value) process-id))
+
+(defun detached-input-set (input-id key value)
+  "Set the KEY to the VALUE of the input with the INPUT-ID."
+  (detached-db-update-input `(,key ,value) input-id))
 
 ;;;;; Input
 
@@ -687,6 +777,27 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
   "Return the number for the INPUT-OR-ID."
   (when-let ((input-id (detached-input-id input-or-id)))
     (detached-db-get-input-number input-id)))
+
+(defun detached-input-uuid (input-or-id)
+  "Return the uuid for the INPUT-OR-ID."
+  (let* ((process-id (detached-input-process-id input-or-id))
+          (process-uuid (detached-process-uuid process-id))
+          (input-number (detached-input-number input-or-id)))
+    (format "%s:%s" process-uuid input-number)))
+
+(defun detached-input-uuid-to-input-id (input-uuid)
+  "Return the input-id for the INPUT-UUID."
+  (when (string-match "\\(.+\\):\\(.+\\)" input-uuid)
+    (when-let* ((process-uuid (match-string 1 input-uuid))
+                 (process-id (detached-process-uuid-to-id process-uuid))
+                 (input-number (match-string 2 input-uuid)))
+      (detached-db-get-input-id process-id (string-to-number input-number)))))
+
+(defun detached-input-uuid-to-process-id (input-uuid)
+  "Return the process-id for the INPUT-UUID."
+  (when (string-match "\\(.+\\):\\(.+\\)" input-uuid)
+    (when-let* ((process-uuid (match-string 1 input-uuid)))
+      (detached-process-uuid-to-id process-uuid))))
 
 (defun detached-input-command (input-or-id)
   "Return the command for the INPUT-OR-ID."
@@ -723,40 +834,19 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
         (string= key (detached-metadata-key metadata)))
       metadatas)))
 
-(defun detached--get-input-value (input-or-id key)
-  "Retrieve the value for the key from INPUT-OR-ID."
-  (plist-get
-    (if (numberp input-or-id)
-      (detached-input input-or-id)
-      input-or-id)
-    key))
-
 ;;;;; Metadata
 
-(defun detached-metadata-key (metadata-or-id)
-  "Return the key for the METADATA-OR-ID."
-  (detached--get-metadata-value metadata-or-id :key))
+(defun detached-metadata-key (metadata)
+  "Return the key for the METADATA."
+  (plist-get metadata :key))
 
-(defun detached-metadata-value (metadata-or-id)
-  "Return the value of METADATA-OR-ID."
-  (detached--get-metadata-value metadata-or-id :value))
+(defun detached-metadata-value (metadata)
+  "Return the value of METADATA."
+  (plist-get metadata :value))
 
-(defun detached-metadata-is-displayable-p (metadata-or-id)
-  "Return t if METADATA-OR-id is displayable."
-  (detached--get-metadata-value metadata-or-id :is-displayable))
-
-(defun detached-metadata (metadata-id)
-  "Return the metadata for the METADATA-ID."
-  ;; TODO: Need to implement database query
-  )
-
-(defun detached--get-metadata-value (metadata-or-id key)
-  "Retrieve the value for the key from METADATA-OR-ID."
-  (plist-get
-    (if (numberp metadata-or-id)
-      (detached-metadata metadata-or-id)
-      metadata-or-id)
-    key))
+(defun detached-metadata-is-displayable-p (metadata)
+  "Return t if metadata is displayable."
+  (plist-get metadata :is-displayable))
 
 ;;;;; Note
 
@@ -772,14 +862,6 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
 (defun detached-note-content (note)
   "Return content of NOTE."
   (plist-get note :content))
-
-;;;;; Output
-
-(defun detached-output-content (output-or-id)
-  "Return the content of the OUTPUT-OR-ID.")
-
-(defun detached-output-id (output-or-id)
-  "Return the id for the OUTPUT-OR-ID.")
 
 ;;;;; Other
 
@@ -898,7 +980,9 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
   "Parse the output for a command type process with PROCESS-ID."
   (let* ((output (detached-process-output process-id))
           (input-id (detached-db-get-input-id process-id 1)))
-    (detached-db-add-input-output `(:content ,output) input-id)))
+    (detached-add-output
+      :output output
+      :input-id input-id)))
 
 (defun detached-comint-output-parser (process-id)
   "Parse the output of the process with PROCESS-ID and update its inputs."
@@ -918,10 +1002,12 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
         (unless (detached-db-get-input-output input-id)
 
           ;; Add the output for this input
-          (detached-db-add-input-output `(:content ,output) input-id)
+          (detached-add-output
+            :output output
+            :input-id input-id)
 
           ;; Update the input with the extracted prompt
-          (detached-db-update-input `(:prompt ,prompt) input-id))))))
+          (detached-input-set input-id :prompt prompt))))))
 
 (defun detached-comint-send-input (fn &rest args)
   "Increase count after calling FN with ARGS."
@@ -940,12 +1026,11 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
       ;; NOTE: Only record input when non artificial
       (pcase-let ((`(,_new-line ,artificial) args))
         (unless artificial
-          (let ((input-id (detached-db-add-input
-                            `(:process-id ,id
-                               :command ,(ring-ref comint-input-ring 0)
-                               :start-time ,(time-to-seconds)
-                               :working-directory ,working-directory))))
-            (detached--collect-metadata input-id 'input))))
+          (let ((input-id (detached-add-input
+                            :command (ring-ref comint-input-ring 0)
+                            :process-id id
+                            :working-directory working-directory)))
+            (detached-collect-metadata input-id))))
 
       ;; Only update this if we are running `detached'
       (setq detached--buffer-history-count (1+ detached--buffer-history-count))
@@ -1145,11 +1230,10 @@ The command does not support deletion of running processes."
         `(:content ,content
            :title ,(detached--note-title-parser content))
         process-id)
-      (detached-db-add-note
-        `(:content ,content
-           :title ,(detached--note-title-parser content)
-           :mode ,(symbol-name major-mode)
-           :process-id ,process-id)))))
+      (detached-add-note
+        :process-id process-id
+        :content content
+        :mode major-mode))))
 
 (defun detached-copy-process-output (process)
   "Copy PROCESS output to clipboard."
@@ -1504,6 +1588,14 @@ Make the path relative to the process host if RELATIVE-PATH is t."
       process-or-id)
     key))
 
+(defun detached--get-input-value (input-or-id key)
+  "Retrieve the value for the key from INPUT-OR-ID."
+  (plist-get
+    (if (numberp input-or-id)
+      (detached-input input-or-id)
+      input-or-id)
+    key))
+
 ;;;;; Comint
 
 (defun detached--comint-redraw-prompt ()
@@ -1746,31 +1838,6 @@ the `comint-input-ring' is used instead to the record the history."
       (when (memq major-mode disable-modes)
         (setq detached-buffer-process nil)
         (detached-mode -1)))))
-
-(defun detached--collect-metadata (id type)
-  "Collect metadata of TYPE with ID."
-  (unless (memq type '(process input))
-    (error "Invalid metadata type: %s (must be 'process or 'input)" type))
-
-  (seq-do (lambda (collector)
-            (condition-case err
-              (when-let ((metadata-list (funcall collector id type)))
-                (unless (listp metadata-list)
-                  (error "Collector %s must return a list, got: %S"
-                    collector metadata-list))
-                (seq-do (lambda (metadata)
-                          (detached--register-metadata metadata id type))
-                  metadata-list))
-              (error
-                (message "Error in metadata collector %s: %s" collector err))))
-    detached-metadata-collectors))
-
-(defun detached--register-metadata (metadata id type)
-  "Register METADATA for ID of TYPE."
-  (pcase type
-    ('process (detached-db-add-process-metadata metadata id))
-    ('input (detached-db-add-input-metadata metadata id))
-    (_ (error "Unsupported metadata type: %s" type))))
 
 (defun detached--get-process-directory (host)
   "Return process directory for HOST."

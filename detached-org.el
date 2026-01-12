@@ -29,7 +29,6 @@
 
 ;;;; Requirements
 
-(require 'detached-db)
 (require 'detached-ui)
 
 ;;;;; Forward declartions
@@ -67,11 +66,10 @@ Each entry is (LANGUAGE . PLIST) where PLIST contains the header arguments."
 
 ;;;; Functions
 
-(defun detached-org-uuid (process-id input-id)
+(defun detached-org-uuid (_process-id input-id)
   "Generate an org-uuid for INPUT-ID from PROCESS-ID."
-  (let ((process-uuid (detached-process-uuid process-id))
-         (input-number (detached-db-get-input-number input-id)))
-    (format "detached-process:%s:%s" process-uuid input-number)))
+  (let ((input-uuid (detached-input-uuid input-id)))
+    (format "detached-process:%s" input-uuid)))
 
 (defun detached-org-extract-uuid (str)
   "Extract the org uuid from STR if present."
@@ -82,25 +80,25 @@ Each entry is (LANGUAGE . PLIST) where PLIST contains the header arguments."
   "Get the process with the ORG-UUID."
   (pcase-let* ((`(,process-id ,_input-id)
                  (detached-org--parse-uuid org-uuid)))
-    (detached-db-get-process process-id)))
+    (detached-process process-id)))
 
 (defun detached-org-input (org-uuid)
   "Get the input with the ORG-UUID."
   (pcase-let* ((`(,_process-id ,input-id)
                  (detached-org--parse-uuid org-uuid)))
-    (detached-db-get-input input-id)))
+    (detached-input input-id)))
 
 (defun detached-org-output (org-uuid)
   "Return the output for the ORG-UUID."
   (pcase-let* ((`(,_process-id ,input-id)
                  (detached-org--parse-uuid org-uuid)))
-    (detached-db-get-input-output input-id)))
+    (detached-input-output input-id)))
 
 (defun detached-org-metadata (org-uuid)
   "Return the metadata for the ORG-UUID."
   (pcase-let* ((`(,_process-id ,input-id)
                  (detached-org--parse-uuid org-uuid)))
-    (when-let* ((metadata (detached-db-get-input-metadata input-id)))
+    (when-let* ((metadata (detached-input-metadatas input-id)))
       (detached-org--metadata-table metadata))))
 
 (defun detached-org-result-p ()
@@ -114,8 +112,10 @@ Each entry is (LANGUAGE . PLIST) where PLIST contains the header arguments."
   "Add OUTPUT to the ORG-UUID if it hasn't already been done."
   (pcase-let* ((`(,_process-id ,input-id)
                  (detached-org--parse-uuid org-uuid)))
-    (unless (detached-db-get-input-output input-id)
-      (detached-db-add-input-output `(:content ,output) input-id))))
+    (unless (detached-input-output input-id)
+      (detached-add-output
+        :output output
+        :input-id input-id))))
 
 (defun detached-org-buffer (org-uuid)
   "Return buffer with ORG-UUID."
@@ -223,7 +223,7 @@ Opens a new buffer with a Process ID heading and properties.
 
 With prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
   (interactive (list (if (eq major-mode 'detached-ui-process-mode)
-                       (detached-db-get-process (tabulated-list-get-id))
+                       (detached-process (tabulated-list-get-id))
                        (detached-ui-select-process))
                  (when current-prefix-arg
                    (read-string "Session name: "))))
@@ -245,7 +245,7 @@ Inserts as a subheading at point with Process ID heading and properties.
 
 With prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
   (interactive (list (if (eq major-mode 'detached-ui-process-mode)
-                       (detached-db-get-process (tabulated-list-get-id))
+                       (detached-process (tabulated-list-get-id))
                        (detached-ui-select-process))
                  (when current-prefix-arg
                    (read-string "Session name: ")))
@@ -281,7 +281,7 @@ With prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
   "Show the PROCESS metadata."
   (interactive (list
                  (if (eq major-mode 'detached-ui-process-mode)
-                   (detached-db-get-process (tabulated-list-get-id))
+                   (detached-process (tabulated-list-get-id))
                    (detached-ui-select-process))))
   (when process
     ;; TODO: Does this even work anymore with how we have defined metadata?
@@ -346,8 +346,8 @@ process outputs in the buffer."
     (pcase-let* ((`(,_process-id ,input-id)
                    (detached-org--parse-uuid org-uuid)))
       (when (detached-org-goto-src-block org-uuid)
-        (let* ((input (detached-db-get-input input-id))
-                (output (detached-db-get-input-output input-id))
+        (let* ((input (detached-input input-id))
+                (output (detached-input-output input-id))
                 (info (org-babel-get-src-block-info))
                 (params (nth 2 info))
                 (result-params
@@ -367,8 +367,8 @@ process outputs in the buffer."
 Returns the generated content as a string."
   (let ((inputs
           (if (detached-process-session-p process-id)
-            (seq-rest (detached-db-get-process-input process-id))
-            (detached-db-get-process-input process-id))))
+            (seq-rest (detached-process-inputs process-id))
+            (detached-process-inputs process-id))))
     (with-temp-buffer
       (org-mode)
       
@@ -420,17 +420,14 @@ Returns the generated content as a string."
 (defun detached-org--parse-uuid (org-uuid)
   "Get the process-id and input-id from an ORG-UUID."
   (when-let* ((is-a-match (string-match (detached-org--uuid-regexp) org-uuid))
-               (process-uuid (match-string 1 org-uuid))
-               (input-number (match-string 2 org-uuid))
-               (process-id (detached-db-get-process-id process-uuid))
-               (input-id (detached-db-get-input-id process-id (string-to-number input-number))))
+               (input-uuid (match-string 1 org-uuid))
+               (process-id (detached-input-uuid-to-process-id input-uuid))
+               (input-id (detached-input-uuid-to-input-id input-uuid)))
     `(,process-id ,input-id)))
 
 (defun detached-org--uuid-regexp ()
   "Return the regexp for a UUID."
   (rx "detached-process:"
-    (group (regexp ".*?"))
-    ":"
     (group (regexp ".*"))))
 
 (defun detached-org--plist-to-header-args (plist)
