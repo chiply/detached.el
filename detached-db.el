@@ -358,23 +358,6 @@ If PROCESS-IDS is provided (a list of integers), only return those processes."
     (when (listp results)
       (car results))))
 
-(defun detached-db-get-running-processes-in-directory (directory)
-  "Return all the running processes in DIRECTORY."
-  ;; TODO: Add test
-  (detached-db-get "SELECT *
-                   FROM processes
-                   WHERE status = 'running' AND directory = ?"
-    `(,directory)))
-
-(defun detached-db-get-running-process-directories ()
-  "Return all the process directories with running processes."
-  (let ((results
-          (detached-db-execute "SELECT DISTINCT directory
-                   FROM processes
-                   WHERE status = 'running'")))
-    (when (listp results)
-      (flatten-list results))))
-
 ;;;;; General
 
 (defun detached-db-insert (table properties)

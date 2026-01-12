@@ -73,7 +73,7 @@
 
 (defun detached-monitor-update ()
   "Start/stop monitoring directories with processes."
-  (let ((all-directories (detached-db-get-running-process-directories))
+  (let ((all-directories (detached-monitor--get-running-process-directories))
          (monitored-directories (seq-map #'car detached-monitor--directories)))
     (let* ((unmonitored-directories (seq-difference all-directories monitored-directories))
             (unnecessary-monitors (seq-difference monitored-directories all-directories)))
@@ -106,7 +106,7 @@
     (detached-debug-message 'info "monitor" "start monitor in directory: %s" directory)
     (detached-monitor--add-directory-watch directory)
     (detached-monitor--sync-directory directory)
-    (thread-last (detached-db-get-running-processes-in-directory directory)
+    (thread-last (detached-monitor--get-running-processes-in-directory directory)
       (seq-do #'detached-monitor-cleanup-socket))))
 
 (defun detached-monitor-stop (directory)
@@ -177,7 +177,7 @@ process is missing its deleted from the database."
             (if-let* ((log-missing-p (not log-exists)))
               (progn
                 (detached-debug-message 'debug "validator" "deleting process: %s" process-id)
-                (detached-db-delete-process process-id))
+                (detached-delete-process process-id))
               (detached-monitor--async-path-exists-p (detached-process-socket process-id)
                 (lambda (socket-exists)
                   (detached-debug-message 'debug "validator" "checking if socket exist for process: %s" process-id)
@@ -212,6 +212,23 @@ This function uses the `notifications' library."
                  ('failure 'critical)))))
 
 ;;;; Support functions
+
+(defun detached-monitor--get-running-processes-in-directory (directory)
+  "Return all the running processes in DIRECTORY."
+  ;; TODO: Add test
+  (detached-db-get "SELECT *
+                   FROM processes
+                   WHERE status = 'running' AND directory = ?"
+    `(,directory)))
+
+(defun detached-monitor--get-running-process-directories ()
+  "Return all the process directories with running processes."
+  (let ((results
+          (detached-db-execute "SELECT DISTINCT directory
+                   FROM processes
+                   WHERE status = 'running'")))
+    (when (listp results)
+      (flatten-list results))))
 
 (defun detached-monitor--get-directory-watch (directory)
   "Get the watch of DIRECTORY."
@@ -314,15 +331,15 @@ This function uses the `notifications' library."
     (lambda (files)
       (seq-do (lambda (process)
                 (detached-monitor--sync-single-process process files))
-        (detached-db-get-running-processes-in-directory directory)))))
+        (detached-monitor--get-running-processes-in-directory directory)))))
 
 (defun detached-monitor--sync-missing-directory (directory)
   "Sync missing DIRECTORY by deleting all its processes."
   (detached-debug-message 'error
     "monitor-sync" "deleting all running processes in missing directory: %s" directory)
-  (thread-last (detached-db-get-running-processes-in-directory directory)
+  (thread-last (detached-monitor--get-running-processes-in-directory directory)
     (seq-map #'detached-process-id)
-    (seq-do #'detached-db-delete-process)))
+    (seq-do #'detached-delete-process)))
 
 (defun detached-monitor--determine-process-status (process files)
   "Determine the status of PROCESS based on FILES in directory."
@@ -339,7 +356,7 @@ This function uses the `notifications' library."
       ('deleted
         (let ((id (detached-process-id process)))
           (detached-debug-message 'error "monitor-sync" "no files for process, delete it: %s" id)
-          (detached-db-delete-process id)))
+          (detached-delete-process id)))
       ('running
         (detached-monitor--update-to-running process))
       ('terminated

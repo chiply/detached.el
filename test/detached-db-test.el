@@ -318,17 +318,6 @@
                      :exit-code 128 :attach nil :type nil :input-count 1 :note-title "Compiling" :metadata nil
                      :command "ls -la" :working-directory "/home")))))))
 
-(ert-deftest detached-db-test-get-running-process-directories ()
-  "Test that getting the running process directories works."
-  (detached-db-test-with-temp-database
-    (let* ((process1-id (detached-db-add-process '(:origin "shell" :directory "/tmp" :status "running")))
-            (process2-id (detached-db-add-process '(:origin "shell" :directory "/home" :status "terminated")))
-            (process3-id (detached-db-add-process '(:origin "shell" :directory "/usr" :status "running"))))
-      (should (equal '("/tmp" "/usr") (detached-db-get-running-process-directories)))))
-
-  (detached-db-test-with-temp-database
-    (should (null (detached-db-get-running-process-directories)))))
-
 ;;;;; Delete
 
 (ert-deftest detached-db-test-delete-note ()
