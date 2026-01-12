@@ -80,13 +80,12 @@ Each entry is (LANGUAGE . PLIST) where PLIST contains the header arguments."
   "Get the PROCESS-ID from the ORG-UUID."
   (pcase-let* ((`(,process-id ,_input-id)
                  (detached-org--parse-uuid org-uuid)))
-    (detached-process process-id)))
+    process-id))
 
-(defun detached-org-input (org-uuid)
-  "Get the input with the ORG-UUID."
+(defun detached-org-input-id (org-uuid)
   (pcase-let* ((`(,_process-id ,input-id)
                  (detached-org--parse-uuid org-uuid)))
-    (detached-input input-id)))
+    input-id))
 
 (defun detached-org-output (org-uuid)
   "Return the output for the ORG-UUID."
@@ -337,6 +336,17 @@ process outputs in the buffer."
     (org-mode)
     (org-table-align)
     (buffer-string)))
+
+(defun detached-org--metadata-src-block (org-uuid metadata-key &optional lang)
+  "Return metadata for ORG-UUID with METADATA-KEY wrapped in an org babel src block.
+The metadata value is wrapped in a #+begin_src/#+end_src block with
+language LANG. If LANG is not provided, defaults to \"text\".
+Returns nil if metadata is not found."
+  (when-let* ((input-id (detached-org-input-id org-uuid))
+               (metadata (detached-input-metadata input-id metadata-key))
+               (value (detached-metadata-value metadata)))
+    (let ((language (or lang "text")))
+      (format "#+begin_src %s\n%s\n#+end_src" language value))))
 
 (defun detached-org--insert-result (org-uuid)
   "Insert ORG-UUIDs result in the current buffer."
