@@ -1325,8 +1325,8 @@ if one already exists."
         (pop-to-buffer shell-buffer display-comint-buffer-action)
         (detached-shell (get-buffer-create shell-buffer)))
       (let ((shell-buffer
-              (generate-new-buffer-name default-project-shell-name))))
-      (detached-shell (get-buffer-create shell-buffer)))))
+              (generate-new-buffer-name default-project-shell-name)))
+        (detached-shell (get-buffer-create shell-buffer))))))
 
 (defun detached-shell-send-and-exit ()
   "Send input and exit once it is complete."
