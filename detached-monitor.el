@@ -132,6 +132,7 @@ possible to attach to them or not."
 (defun detached-monitor-process-terminated-notification (process)
   "Issue a notification when PROCESS is terminated.
 This function uses the `notifications' library."
+  ;; TODO: The process termination is launching multiple async processes to set the different properties of the process. The exit-code might not have been set when we enter here, how to deal with that?
   (let ((status (if (= 0 (detached-process-exit-code process))
                   'success
                   'failure))
