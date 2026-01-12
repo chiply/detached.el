@@ -151,7 +151,7 @@ The function is responsible for calling
 
 (defcustom detached-process-ignored-names
   '("\\`gio\\'"
-     "\\`detached-monitor")
+     "\\`detached-async")
   "List of regular expressions matching process names to ignore.
 
 When the advices runs, process names matching
@@ -1489,6 +1489,194 @@ Optionally use provided BUFFER."
              (detached-process-id (detached-buffer-process-id)))
     (detached-org-show-process-metadata (detached-db-get-process detached-process-id))
     (message "No detached process in current context")))
+
+;;;;; Async functions
+
+(defun detached-async-shell-command-output (command callback)
+  "Run shell COMMAND asynchronously and call CALLBACK with (OUTPUT EXIT-CODE)."
+  (let* ((detached--process-config nil)
+          (buffer (generate-new-buffer " *detached-async-shell-command*"))
+          (process (start-file-process-shell-command
+                     "detached-async-shell-command"
+                     buffer
+                     command)))
+    (set-process-sentinel
+      process
+      (lambda (proc _event)
+        (when (memq (process-status proc) '(exit signal))
+          (unwind-protect
+            (let ((output (with-current-buffer (process-buffer proc)
+                            (buffer-string)))
+                   (exit-code (process-exit-status proc)))
+              (funcall callback output exit-code))
+            (when (buffer-live-p (process-buffer proc))
+              (kill-buffer (process-buffer proc)))))))
+    process))
+
+(defun detached-async-path-exists-p (path callback)
+  "Check if PATH exists asynchronously and call CALLBACK with result.
+PATH should be a full path (local or remote).
+For remote paths (e.g., /ssh:host:/path), the remote connection info
+ is extracted.
+For local paths, `default-directory' is used as-is.
+CALLBACK is called with t if the path exists, nil otherwise."
+  (detached-debug-message 'debug "async" "check if path exists for for: %s" path)
+  (let* ((detached--process-config nil)
+          (parsed-path (file-remote-p path 'localname 'never))
+          (default-directory (if parsed-path
+                               (file-remote-p path nil 'never)  ; Extract /ssh:host: part
+                               default-directory))
+          (local-path (or parsed-path path))  ; Use local part for remote, full path for local
+          (process (start-file-process
+                     "detached-async-path-exists-check"
+                     nil
+                     "test" "-e" local-path)))
+    (set-process-sentinel
+      process
+      (lambda (proc _event)
+        (when (memq (process-status proc) '(exit signal))
+          (let ((exit-code (process-exit-status proc)))
+            (funcall callback (zerop exit-code))))))
+    process))
+
+(defun detached-async-delete-file (file callback)
+  "Delete FILE asynchronously and call CALLBACK if successful.
+CALLBACK is called with no arguments only if the deletion
+succeeds (exit code 0).
+Works with local and TRAMP paths."
+  (let* ((detached--process-config nil)
+          (default-directory (file-name-directory file))
+          (process (start-file-process
+                     "detached-async-delete-file"
+                     nil
+                     "rm"
+                     (if (file-remote-p file)
+                       (file-remote-p file 'localname 'never)
+                       file))))
+    (set-process-sentinel
+      process
+      (lambda (proc _event)
+        (when (memq (process-status proc) '(exit signal))
+          (let ((exit-code (process-exit-status proc)))
+            (when (zerop exit-code)
+              (funcall callback))))))
+    process))
+
+(defun detached-async-get-file-content (file callback)
+  "Get content of FILE into asynchronously and call CALLBACK.
+CALLBACK is called with the content, or nil on error.
+Works with local and TRAMP paths."
+  (let* ((detached--process-config nil)
+          (temp-buffer (generate-new-buffer " *detached-async-insert-file*"))
+          (process (start-file-process
+                     "detached-async-insert-file"
+                     temp-buffer
+                     "cat"
+                     (if (file-remote-p file)
+                       (file-remote-p file 'localname 'never)
+                       file))))
+    (set-process-sentinel
+      process
+      (lambda (proc _event)
+        (when (memq (process-status proc) '(exit signal))
+          (let ((exit-code (process-exit-status proc)))
+            (if (zerop exit-code)
+              (let ((content (with-current-buffer (process-buffer proc)
+                               (buffer-string))))
+                (funcall callback content))
+              (funcall callback nil)))
+          (kill-buffer (process-buffer proc)))))
+    process))
+
+(defun detached-async-append-to-file (content file callback)
+  "Append CONTENT to FILE asynchronously and call CALLBACK when done.
+CALLBACK is called with t on success, or nil on error.
+Works with local and TRAMP paths."
+  (let* ((detached--process-config nil)
+          (temp-buffer (generate-new-buffer " *detached-async-append-file*"))
+          (default-directory (file-name-directory file))
+          (local-file (if (file-remote-p file)
+                        (file-remote-p file 'localname)
+                        file))
+          ;; Use shell-quote-argument to properly escape all special chars
+          (command (format "printf '%%s' %s >> %s"
+                     (shell-quote-argument content)
+                     (shell-quote-argument local-file)))
+          (process (start-file-process-shell-command
+                     "detached-async-append-file"
+                     temp-buffer
+                     command)))
+    (set-process-sentinel
+      process
+      (lambda (proc _event)
+        (when (memq (process-status proc) '(exit signal))
+          (let ((exit-code (process-exit-status proc)))
+            (funcall callback (zerop exit-code)))
+          (kill-buffer (process-buffer proc)))))
+    process))
+
+(defun detached-async-list-files (directory callback &optional predicate)
+  "List files in DIRECTORY asynchronously and call CALLBACK with results.
+CALLBACK is called with a list of filenames (strings) in the directory.
+PREDICATE is an optional function that takes a filename and returns non-nil
+to include it in the results. If nil, all files are included.
+Works with local and TRAMP paths."
+  (let* ((detached--process-config nil)
+          (default-directory (file-name-directory directory))
+          (buffer (generate-new-buffer " *detached-async-list-files*"))
+          (local-directory-name (if (file-remote-p directory)
+                                  (file-remote-p directory 'localname 'never)
+                                  directory))
+          (process (start-file-process
+                     "detached-async-list-files"
+                     buffer
+                     "ls"
+                     "-1"  ; One file per line
+                     local-directory-name)))
+    (set-process-sentinel
+      process
+      (lambda (proc _event)
+        (when (memq (process-status proc) '(exit signal))
+          (let ((exit-code (process-exit-status proc)))
+            (if (zerop exit-code)
+              (with-current-buffer (process-buffer proc)
+                (let* ((all-files (split-string (buffer-string) "\n" t))
+                        (filtered-files (if predicate
+                                          (seq-filter predicate all-files)
+                                          all-files)))
+                  (funcall callback filtered-files)))
+              (funcall callback nil)))
+          (kill-buffer (process-buffer proc)))))
+    process))
+
+(defun detached-async-file-modification-time (filename callback)
+  "Get modification time of FILENAME asynchronously and call CALLBACK with result."
+  (let* ((detached--process-config nil)
+          (default-directory (file-name-directory filename))
+          (buffer (generate-new-buffer " *detached-file-modification-time*"))
+          ;; ls -n is more portable
+          (process (start-file-process
+                     "detached-async-file-modification-time"
+                     buffer
+                     "perl" "-e"
+                     (format "print((stat('%s'))[9])"
+                       (or (file-remote-p filename 'localname 'never)
+                         filename)))))
+    (set-process-sentinel
+      process
+      (lambda (proc _event)
+        (when (memq (process-status proc) '(exit signal))
+          (unwind-protect
+            (if (zerop (process-exit-status proc))
+              (with-current-buffer (process-buffer proc)
+                (let ((timestamp-str (string-trim (buffer-string))))
+                  (if (string-match-p "^[0-9]+$" timestamp-str)
+                    (funcall callback (string-to-number timestamp-str))
+                    (funcall callback nil))))
+              (funcall callback nil))
+            (when (buffer-live-p (process-buffer proc))
+              (kill-buffer (process-buffer proc)))))))
+    process))
 
 ;;;; Support functions
 

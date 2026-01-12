@@ -172,13 +172,13 @@ process is missing its deleted from the database."
       (detached-debug-message 'info "validator" "running for process: %s" process-id)
       (if (not (detached-process-initialized-p process-id))
         (detached-debug-message 'debug "validator" "process already changed from initialized: %s" process-id)
-        (detached-monitor--async-path-exists-p (detached-process-log process-id)
+        (detached-async-path-exists-p (detached-process-log process-id)
           (lambda (log-exists)
             (if-let* ((log-missing-p (not log-exists)))
               (progn
                 (detached-debug-message 'debug "validator" "deleting process: %s" process-id)
                 (detached-delete-process process-id))
-              (detached-monitor--async-path-exists-p (detached-process-socket process-id)
+              (detached-async-path-exists-p (detached-process-socket process-id)
                 (lambda (socket-exists)
                   (detached-debug-message 'debug "validator" "checking if socket exist for process: %s" process-id)
                   (let ((has-socket socket-exists)
@@ -317,7 +317,7 @@ This function uses the `notifications' library."
 (defun detached-monitor--sync-directory (directory)
   "Sync all processes in DIRECTORY with the database."
   (detached-debug-message 'info "sync" "directory: %s" directory)
-  (detached-monitor--async-path-exists-p directory
+  (detached-async-path-exists-p directory
     (lambda (exists)
       (if exists
         (detached-monitor--sync-existing-directory directory)
@@ -327,7 +327,7 @@ This function uses the `notifications' library."
   "Sync processes in existing DIRECTORY."
   (detached-debug-message 'debug
     "monitor-sync" "sync all running processes in directory: %s" directory)
-  (detached-monitor--async-list-files directory
+  (detached-async-list-files directory
     (lambda (files)
       (seq-do (lambda (process)
                 (detached-monitor--sync-single-process process files))
@@ -397,7 +397,7 @@ The default value is 0 if no exit code is found in the log."
     (detached-debug-message 'info "set" "exit code for process %s" id)
     (if (string= "text" (detached-process-log-type process))
       (detached-process-set id :exit-code 0)
-      (detached-monitor--async-get-file-content
+      (detached-async-get-file-content
         (detached-process-log process)
         (lambda (content)
           (let* ((regexp (rx "[COMMAND_EXIT_CODE=\"" (group (one-or-more digit)) "\"]"))
@@ -415,7 +415,7 @@ The default value is 0 if no exit code is found in the log."
 (defun detached-monitor--set-process-end-time (process)
   "Set the PROCESS end-time."
   (let ((id (detached-process-id process)))
-    (detached-monitor--async-file-modification-time
+    (detached-async-file-modification-time
       (detached-process-log process)
       (lambda (end-time)
         (detached-debug-message 'info "set" "end-time for process %s" id)
@@ -425,7 +425,7 @@ The default value is 0 if no exit code is found in the log."
   "Set the output of PROCESS."
   (let ((id (detached-process-id process)))
     (detached-debug-message 'info "set" "output for process %s" id)
-    (detached-monitor--async-get-file-content
+    (detached-async-get-file-content
       (detached-process-log process)
       (lambda (content)
 
@@ -435,7 +435,7 @@ The default value is 0 if no exit code is found in the log."
           :process-id id)
 
         ;; When the output is in the database we can delete the log
-        (detached-monitor--async-delete-file
+        (detached-async-delete-file
           (detached-process-log process)
           (lambda ()
             (detached-debug-message 'debug "set" "deleting log was successful for process %s" id)))
@@ -477,7 +477,7 @@ The default value is 0 if no exit code is found in the log."
                (history (seq-rest (detached-process-commands id)))
                (separator comint-input-ring-separator))
     (detached-debug-message 'debug "write-history" "append history [%s] for process: %s" history id)
-    (detached-monitor--async-append-to-file
+    (detached-async-append-to-file
       (format "%s\n" (string-join history separator))
       (detached-process-history process)
       (lambda (success)
@@ -489,165 +489,6 @@ The default value is 0 if no exit code is found in the log."
   (when-let ((buffer (detached-process-buffer process 'tail)))
     (with-current-buffer
       (kill-process (get-buffer-process (current-buffer))))))
-
-(defun detached-monitor--async-path-exists-p (path callback)
-  "Check if PATH exists asynchronously and call CALLBACK with result.
-PATH should be a full path (local or remote).
-For remote paths (e.g., /ssh:host:/path), the remote connection info
- is extracted.
-For local paths, `default-directory' is used as-is.
-CALLBACK is called with t if the path exists, nil otherwise."
-  (detached-debug-message 'debug "async" "check if path exists for for: %s" path)
-  (let* ((parsed-path (file-remote-p path 'localname 'never))
-          (default-directory (if parsed-path
-                               (file-remote-p path nil 'never)  ; Extract /ssh:host: part
-                               default-directory))
-          (local-path (or parsed-path path))  ; Use local part for remote, full path for local
-          (process (start-file-process
-                     "detached-monitor-path-exists-check"
-                     nil
-                     "test" "-e" local-path)))
-    (set-process-sentinel
-      process
-      (lambda (proc _event)
-        (when (memq (process-status proc) '(exit signal))
-          (let ((exit-code (process-exit-status proc)))
-            (funcall callback (zerop exit-code))))))
-    process))
-
-(defun detached-monitor--async-delete-file (file callback)
-  "Delete FILE asynchronously and call CALLBACK if successful.
-CALLBACK is called with no arguments only if the deletion
-succeeds (exit code 0).
-Works with local and TRAMP paths."
-  (let* ((default-directory (file-name-directory file))
-          (process (start-file-process
-                     "detached-monitor-delete-file"
-                     nil
-                     "rm"
-                     (if (file-remote-p file)
-                       (file-remote-p file 'localname 'never)
-                       file))))
-    (set-process-sentinel
-      process
-      (lambda (proc _event)
-        (when (memq (process-status proc) '(exit signal))
-          (let ((exit-code (process-exit-status proc)))
-            (when (zerop exit-code)
-              (funcall callback))))))
-    process))
-
-(defun detached-monitor--async-get-file-content (file callback)
-  "Get content of FILE into asynchronously and call CALLBACK.
-CALLBACK is called with the content, or nil on error.
-Works with local and TRAMP paths."
-  (let* ((temp-buffer (generate-new-buffer " *detached-monitor-insert-file*"))
-          (process (start-file-process
-                     "detached-monitor-insert-file"
-                     temp-buffer
-                     "cat"
-                     (if (file-remote-p file)
-                       (file-remote-p file 'localname 'never)
-                       file))))
-    (set-process-sentinel
-      process
-      (lambda (proc _event)
-        (when (memq (process-status proc) '(exit signal))
-          (let ((exit-code (process-exit-status proc)))
-            (if (zerop exit-code)
-              (let ((content (with-current-buffer (process-buffer proc)
-                               (buffer-string))))
-                (funcall callback content))
-              (funcall callback nil)))
-          (kill-buffer (process-buffer proc)))))
-    process))
-
-(defun detached-monitor--async-append-to-file (content file callback)
-  "Append CONTENT to FILE asynchronously and call CALLBACK when done.
-CALLBACK is called with t on success, or nil on error.
-Works with local and TRAMP paths."
-  (let* ((temp-buffer (generate-new-buffer " *detached-monitor-append-file*"))
-          (default-directory (file-name-directory file))
-          (local-file (if (file-remote-p file)
-                        (file-remote-p file 'localname)
-                        file))
-          ;; Use shell-quote-argument to properly escape all special chars
-          (command (format "printf '%%s' %s >> %s"
-                     (shell-quote-argument content)
-                     (shell-quote-argument local-file)))
-          (process (start-file-process-shell-command
-                     "detached-monitor-append-file"
-                     temp-buffer
-                     command)))
-    (set-process-sentinel
-      process
-      (lambda (proc _event)
-        (when (memq (process-status proc) '(exit signal))
-          (let ((exit-code (process-exit-status proc)))
-            (funcall callback (zerop exit-code)))
-          (kill-buffer (process-buffer proc)))))
-    process))
-
-(defun detached-monitor--async-list-files (directory callback &optional predicate)
-  "List files in DIRECTORY asynchronously and call CALLBACK with results.
-CALLBACK is called with a list of filenames (strings) in the directory.
-PREDICATE is an optional function that takes a filename and returns non-nil
-to include it in the results. If nil, all files are included.
-Works with local and TRAMP paths."
-  (let* ((default-directory (file-name-directory directory))
-          (buffer (generate-new-buffer " *detached-monitor-list-files*"))
-          (local-directory-name (if (file-remote-p directory)
-                                  (file-remote-p directory 'localname 'never)
-                                  directory))
-          (process (start-file-process
-                     "detached-monitor-list-files"
-                     buffer
-                     "ls"
-                     "-1"  ; One file per line
-                     local-directory-name)))
-    (set-process-sentinel
-      process
-      (lambda (proc _event)
-        (when (memq (process-status proc) '(exit signal))
-          (let ((exit-code (process-exit-status proc)))
-            (if (zerop exit-code)
-              (with-current-buffer (process-buffer proc)
-                (let* ((all-files (split-string (buffer-string) "\n" t))
-                        (filtered-files (if predicate
-                                          (seq-filter predicate all-files)
-                                          all-files)))
-                  (funcall callback filtered-files)))
-              (funcall callback nil)))
-          (kill-buffer (process-buffer proc)))))
-    process))
-
-(defun detached-monitor--async-file-modification-time (filename callback)
-  "Get modification time of FILENAME asynchronously and call CALLBACK with result."
-  (let* ((default-directory (file-name-directory filename))
-          (buffer (generate-new-buffer " *detached-file-modification-time*"))
-          ;; ls -n is more portable
-          (process (start-file-process
-                     "detached-monitor-file-modification-time"
-                     buffer
-                     "perl" "-e"
-                     (format "print((stat('%s'))[9])"
-                       (or (file-remote-p filename 'localname 'never)
-                         filename)))))
-    (set-process-sentinel
-      process
-      (lambda (proc _event)
-        (when (memq (process-status proc) '(exit signal))
-          (unwind-protect
-            (if (zerop (process-exit-status proc))
-              (with-current-buffer (process-buffer proc)
-                (let ((timestamp-str (string-trim (buffer-string))))
-                  (if (string-match-p "^[0-9]+$" timestamp-str)
-                    (funcall callback (string-to-number timestamp-str))
-                    (funcall callback nil))))
-              (funcall callback nil))
-            (when (buffer-live-p (process-buffer proc))
-              (kill-buffer (process-buffer proc)))))))
-    process))
 
 (provide 'detached-monitor)
 
