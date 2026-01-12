@@ -272,7 +272,7 @@ With prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
     (save-excursion
       (detached-org-goto-src-block org-uuid)
       (forward-line -1)
-      (insert metadata-table))))
+      (insert (format "\n%s" metadata-table)))))
 
 (defun detached-org-show-process-metadata (process-id)
   "Show the process with PROCESS-ID's metadata."
@@ -481,6 +481,20 @@ Returns the generated content as a string."
               "\n")
             "\n")))
       result)))
+
+;;;; Minor modes
+
+(defvar detached-org-mode-map
+  (let ((map (make-sparse-keymap)))
+    map)
+  "Keymap for `detached-org-mode'.")
+
+;;;###autoload
+(define-minor-mode detached-org-mode
+  "Minor mode for detached in org-mode."
+  :lighter " Detached-Org"
+  :keymap (let ((map (make-sparse-keymap)))
+            map))
 
 (provide 'detached-org)
 
