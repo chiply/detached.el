@@ -697,18 +697,6 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
   "Return the first command of the process-id."
   (seq-first (detached-process-commands process-id)))
 
-(defun detached-monitor-process (process-id)
-  "Monitor the process with the PROCESS-ID."
-  ;; Start monitor in process directory
-  (let ((directory (detached-process-directory process-id)))
-    (unless (file-exists-p directory)
-      (make-directory directory t))
-    (detached-monitor-start (expand-file-name directory)))
-
-  ;; When the status is initialized trigger validation
-  (when (detached-process-initialized-p process-id)
-    (detached-monitor-validate-process process-id)))
-
 ;;;;; Adders
 
 (cl-defun detached-add-process (&key origin type log-type dtach-type

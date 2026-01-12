@@ -63,55 +63,25 @@
 ;;;; Functions
 
 (defun detached-monitor-setup ()
-  "Enable an idle timer which triggers `detached-monitor-update'."
+  "Enable an idle timer which triggers monitor update."
   (unless detached-monitor--update-timer
     (setq detached-monitor--update-timer
       (run-with-idle-timer detached-monitor-update-interval t
-        #'detached-monitor-update))
+        #'detached-monitor--update))
     (detached-debug-message 'info "monitor-setup" "monitor update (interval: %s seconds)"
       detached-monitor-update-interval)))
 
-(defun detached-monitor-update ()
-  "Start/stop monitoring directories with processes."
-  (let ((all-directories (detached-monitor--get-running-process-directories))
-         (monitored-directories (seq-map #'car detached-monitor--directories)))
-    (let* ((unmonitored-directories (seq-difference all-directories monitored-directories))
-            (unnecessary-monitors (seq-difference monitored-directories all-directories)))
+(defun detached-monitor-process (process-id)
+  "Monitor the process with the PROCESS-ID."
+  ;; Start monitor in process directory
+  (let ((directory (detached-process-directory process-id)))
+    (unless (file-exists-p directory)
+      (make-directory directory t))
+    (detached-monitor--start (expand-file-name directory)))
 
-      ;; Stop monitoring unnecessary directories
-      (when unnecessary-monitors
-        (detached-debug-message 'info "monitor-update" "unnecessary monitored directories to stop: %s" unnecessary-monitors)
-        (seq-do (lambda (directory)
-                  (detached-debug-message 'debug "monitor-update" "stopping monitoring of unnecessary directory: %s" directory)
-                  (detached-monitor-stop directory))
-          unnecessary-monitors))
-
-      ;; Start monitoring unmonitored directories
-      (when unmonitored-directories
-        (detached-debug-message 'info "monitor-update" "unmonitored directories to start: %s" unmonitored-directories)
-        (seq-do (lambda (directory)
-                  (if (string= "localhost" (detached-monitor--get-directory-host directory))
-                    (detached-monitor-start directory)
-                    (if-let ((is-connected (file-remote-p directory nil 't)))
-                      (detached-monitor-start directory)
-                      (detached-debug-message 'debug "monitor-update" "no connection to directory %s" directory))))
-          unmonitored-directories))
-      (unless (or unmonitored-directories unnecessary-monitors)
-        (detached-debug-message 'info "monitor-update" "nothing to do")))))
-
-(defun detached-monitor-start (directory)
-  "Start to monitor the DIRECTORY."
-  (if (detached-monitor--directory-watched-p directory)
-    (detached-debug-message 'info "monitor" "directory already monitored: %s" directory)
-    (detached-debug-message 'info "monitor" "start monitor in directory: %s" directory)
-    (detached-monitor--add-directory-watch directory)
-    (detached-monitor--sync-directory directory)
-    (thread-last (detached-monitor--get-running-processes-in-directory directory)
-      (seq-do #'detached-monitor-cleanup-socket))))
-
-(defun detached-monitor-stop (directory)
-  "Stop to monitor DIRECTORY."
-  (detached-monitor--stop-directory-watch directory))
+  ;; When the status is initialized trigger validation
+  (when (detached-process-initialized-p process-id)
+    (detached-monitor--validate-process process-id)))
 
 (defun detached-monitor-cleanup-socket (process-or-id)
   "Delete socket of PROCESS-OR-ID if it is not possible to connect to it.
@@ -159,7 +129,25 @@ possible to attach to them or not."
                         "deleting dangling socket: %s" socket)
                       (delete-file socket)))))))))
 
-(defun detached-monitor-validate-process (process-id)
+(defun detached-monitor-process-terminated-notification (process)
+  "Issue a notification when PROCESS is terminated.
+This function uses the `notifications' library."
+  (let ((status (if (= 0 (detached-process-exit-code process))
+                  'success
+                  'failure))
+         (host (detached-process-host process)))
+    (notifications-notify
+      :title (pcase status
+               ('success (format "Detached finished [%s]" host))
+               ('failure (format "Detached failed [%s]" host)))
+      :body (detached-process-identifier process)
+      :urgency (pcase status
+                 ('success 'normal)
+                 ('failure 'critical)))))
+
+;;;; Support functions
+
+(defun detached-monitor--validate-process (process-id)
   "Dispatch a function to validate process with PROCESS-ID.
 
 It can take some time for a dtach socket to be created.  Therefore all
@@ -195,23 +183,47 @@ process is missing its deleted from the database."
                         (detached-process-set process-id :status "running"))
                       (detached-debug-message 'debug "validator" "didn't update the status for process: %s" process-id))))))))))))
 
-(defun detached-monitor-process-terminated-notification (process)
-  "Issue a notification when PROCESS is terminated.
-This function uses the `notifications' library."
-  (let ((status (if (= 0 (detached-process-exit-code process))
-                  'success
-                  'failure))
-         (host (detached-process-host process)))
-    (notifications-notify
-      :title (pcase status
-               ('success (format "Detached finished [%s]" host))
-               ('failure (format "Detached failed [%s]" host)))
-      :body (detached-process-identifier process)
-      :urgency (pcase status
-                 ('success 'normal)
-                 ('failure 'critical)))))
+(defun detached-monitor--start (directory)
+  "Start to monitor the DIRECTORY."
+  (if (detached-monitor--directory-watched-p directory)
+    (detached-debug-message 'info "monitor" "directory already monitored: %s" directory)
+    (detached-debug-message 'info "monitor" "start monitor in directory: %s" directory)
+    (detached-monitor--add-directory-watch directory)
+    (detached-monitor--sync-directory directory)
+    (thread-last (detached-monitor--get-running-processes-in-directory directory)
+      (seq-do #'detached-monitor-cleanup-socket))))
 
-;;;; Support functions
+(defun detached-monitor--stop (directory)
+  "Stop to monitor DIRECTORY."
+  (detached-monitor--stop-directory-watch directory))
+
+(defun detached-monitor--update ()
+  "Start/stop monitoring directories with processes."
+  (let ((all-directories (detached-monitor--get-running-process-directories))
+         (monitored-directories (seq-map #'car detached-monitor--directories)))
+    (let* ((unmonitored-directories (seq-difference all-directories monitored-directories))
+            (unnecessary-monitors (seq-difference monitored-directories all-directories)))
+
+      ;; Stop monitoring unnecessary directories
+      (when unnecessary-monitors
+        (detached-debug-message 'info "monitor-update" "unnecessary monitored directories to stop: %s" unnecessary-monitors)
+        (seq-do (lambda (directory)
+                  (detached-debug-message 'debug "monitor-update" "stopping monitoring of unnecessary directory: %s" directory)
+                  (detached-monitor--stop directory))
+          unnecessary-monitors))
+
+      ;; Start monitoring unmonitored directories
+      (when unmonitored-directories
+        (detached-debug-message 'info "monitor-update" "unmonitored directories to start: %s" unmonitored-directories)
+        (seq-do (lambda (directory)
+                  (if (string= "localhost" (detached-monitor--get-directory-host directory))
+                    (detached-monitor--start directory)
+                    (if-let ((is-connected (file-remote-p directory nil 't)))
+                      (detached-monitor--start directory)
+                      (detached-debug-message 'debug "monitor-update" "no connection to directory %s" directory))))
+          unmonitored-directories))
+      (unless (or unmonitored-directories unnecessary-monitors)
+        (detached-debug-message 'info "monitor-update" "nothing to do")))))
 
 (defun detached-monitor--get-running-processes-in-directory (directory)
   "Return all the running processes in DIRECTORY."
