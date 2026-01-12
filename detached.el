@@ -297,10 +297,10 @@ Accepts the following ARGS:
           (body (plist-get args :body))
           (overrides (or (plist-get args :overrides) (list (quote (_ignore t))))))
     `(progn
-       (defun ,attach-name (process)
-         "Function to attach to PROCESS."
-         (cl-letf* ((default-directory (detached-process-working-directory process))
-                     (detached-process-id (detached-process-id process))
+       (defun ,attach-name (process-id)
+         "Function to attach to process with PROCESS-ID."
+         (cl-letf* ((default-directory (detached-process-working-directory process-id))
+                     (detached-process-id process-id)
                      ,@overrides)
            (with-detached-process :process-mode 'attach :body ,body))))))
 
@@ -325,21 +325,19 @@ Accepts the following ARGS:
                    detached-process-ignored-names))))
     (cond ((eq 'attach (detached--get-process-config :process-mode))
             (and detached-process-id
-              (let* ((process (detached-get-process detached-process-id))
-                      (dtach-command (detached--process-attach-cmd process)))
+              (let* ((dtach-command (detached--process-attach-cmd detached-process-id)))
                 (detached-debug-message 'debug "make-process" "attach process with args: %s" args)
                 (setq args (plist-put args :command dtach-command)))))
       ((eq 'create (detached--get-process-config :process-mode))
         (let* ((command (funcall (detached--get-process-config :command-transformer) (plist-get args :command)))
-                (process (detached-create-process command 'local))
-                (dtach-command (detached--process-create-cmd process)))
-          (setq detached-process-id (detached-process-id process))
+                (process-id (detached-create-process command 'local))
+                (dtach-command (detached--process-create-cmd process-id)))
+          (setq detached-process-id process-id)
           (detached-debug-message 'debug "make-process" "create process with args: %s" args)
           (setq args (plist-put args :command dtach-command))))
       ((eq 'tail (detached--get-process-config :process-mode))
         (and detached-process-id
-          (let* ((process (detached-get-process detached-process-id))
-                  (tail-command (detached--process-tail-cmd process)))
+          (let* ((tail-command (detached--process-tail-cmd detached-process-id)))
             (detached-debug-message 'debug "make-process" "tail process with args: %s" args)
             (setq args (plist-put args :command tail-command)))))
       (t (error "Invalid process mode")))
@@ -367,21 +365,19 @@ Accepts the following ARGS:
                 detached-process-ignored-names)
         (cond ((eq 'attach (detached--get-process-config :process-mode))
                 (and detached-process-id
-                  (let* ((process (detached-get-process detached-process-id))
-                          (dtach-command (detached--process-attach-cmd process)))
+                  (let* ((dtach-command (detached--process-attach-cmd detached-process-id)))
                     (detached-debug-message 'debug "start-file-process" "attach process with args: %s" args)
                     (setq args `(,name ,buffer ,@dtach-command)))))
           ((eq 'create (detached--get-process-config :process-mode))
             (let* ((command (funcall (detached--get-process-config :command-transformer) program-and-args))
-                    (process (detached-create-process command 'remote))
-                    (dtach-command (detached--process-create-cmd process)))
-              (setq detached-process-id (detached-process-id process))
+                    (process-id (detached-create-process command 'remote))
+                    (dtach-command (detached--process-create-cmd process-id)))
+              (setq detached-process-id process-id)
               (detached-debug-message 'debug "start-file-process" "create process with args: %s" args)
               (setq args `(,name ,buffer ,@dtach-command))))
           ((eq 'tail (detached--get-process-config :process-mode))
             (and detached-process-id
-              (let* ((process (detached-get-process detached-process-id))
-                      (tail-command (detached--process-tail-cmd process)))
+              (let* ((tail-command (detached--process-tail-cmd detached-process-id)))
                 (detached-debug-message 'debug "start-file-process" "tail process with args: %s" args)
                 (setq args `(,name ,buffer ,@tail-command)))))
           (t (error "Invalid process mode")))
@@ -416,8 +412,7 @@ Accepts the following ARGS:
               (input-id (detached-add-input
                           :command command
                           :process-id process-id
-                          :working-directory (expand-file-name working-directory)))
-              (process (detached-db-get-process process-id)))
+                          :working-directory (expand-file-name working-directory))))
 
         ;; Collect metadata
         (detached-collect-metadata input-id)
@@ -428,9 +423,9 @@ Accepts the following ARGS:
         (detached-monitor-start (expand-file-name process-directory))
 
         ;; Validate the process
-        (detached-monitor-validate-process process)
+        (detached-monitor-validate-process process-id)
 
-        process))))
+        process-id))))
 
 (defun detached-collect-metadata (input-id)
   "Collect metadata for INPUT-ID.
@@ -497,16 +492,16 @@ Each collector is responsible for calling `detached-add-metadata' itself."
   (intern
     (detached--get-process-data process-or-id :type)))
 
-(defun detached-process-identifier (process)
-  "Return identifier for PROCESS."
-  (if-let ((name (detached-process-name process)))
-    (if (detached-process-session-p process)
+(defun detached-process-identifier (process-or-id)
+  "Return identifier for PROCESS-OR-ID."
+  (if-let ((name (detached-process-name process-or-id)))
+    (if (detached-process-session-p process-or-id)
       (format "%s[%s]: %s"
         name
-        (1- (detached-process-number-of-input process))
-        (detached-process-command process))
+        (1- (detached-process-number-of-input process-or-id))
+        (detached-process-command process-or-id))
       name)
-    (detached-process-command process)))
+    (detached-process-command process-or-id)))
 
 (defun detached-process-dtach-type (process-or-id)
   "Return dtach type for PROCESS-OR-ID."
@@ -695,7 +690,33 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
   (when-let ((process-id (detached-process-id process-or-id)))
     (detached-db-get-process-history process-id)))
 
+(defun detached-process-first-command (process-id)
+  "Return the first command of the process-id."
+  (seq-first (detached-process-commands process-id)))
+
 ;;;;; Adders
+
+(cl-defun detached-add-process (&key origin type log-type dtach-type
+                                 directory name attach-fn output-parser-fn)
+  "Add process to detached database.
+ORIGIN and DIRECTORY are required.
+TYPE (default: command), LOG-TYPE (default: text),
+DTACH-TYPE (default: command),
+NAME, ATTACH-FN, and OUTPUT-PARSER-FN are optional."
+  (cl-check-type origin (not null) "origin is required")
+  (cl-check-type directory (not null) "directory is required")
+
+  (let ((process `(:origin ,(symbol-name origin)
+                    :directory ,directory
+                    :type ,(symbol-name (or type 'command))
+                    :log-type ,(symbol-name (or log-type 'text))
+                    :dtach-type ,(symbol-name (or dtach-type 'command))
+                    :start-time ,(time-to-seconds)
+                    :status "initialized")))
+    (when name (plist-put process :name name))
+    (when output-parser-fn (plist-put process :output-parser-fn output-parser-fn))
+    (when attach-fn (plist-put process :attach attach-fn))
+    (detached-db-add-process process)))
 
 (cl-defun detached-add-input (&key command process-id working-directory prompt)
   "Add input to detached database.
@@ -714,10 +735,9 @@ PROMPT is optional."
 
 (cl-defun detached-add-metadata (&key input-id key value is-displayable)
   "Add KEY VALUE and IS-DISPLAYABLE metadata to INPUT-ID.
-INPUT-ID, KEY and VALUE are required; IS-DISPLAYABLE is optional."
+INPUT-ID AND KEY required; VALUE and IS-DISPLAYABLE is optional."
   (cl-check-type input-id (not null) "input-id is required")
   (cl-check-type key (not null) "key is required")
-  (cl-check-type value (not null) "value is required")
 
   (detached-db-add-input-metadata
     `(:key ,key :value ,value :is-displayable ,is-displayable)
@@ -924,7 +944,7 @@ Signals an error if required parameters are not provided."
       :overrides (((symbol-function #'read-shell-command)
                     (lambda (&rest _args)
                       ;; Avoid recording the command when attaching
-                      (detached-process-command process))))))
+                      (detached-process-command process-id))))))
 
   ;; Hooks
   (add-hook 'shell-command-mode-hook #'detached--enable-in-buffer))
@@ -945,7 +965,7 @@ Signals an error if required parameters are not provided."
       :overrides (((symbol-function #'compilation-read-command)
                     (lambda (_command)
                       ;; Avoid recording the command when attaching
-                      (detached-process-command process)))))))
+                      (detached-process-command process-id)))))))
 
 (defun detached-setup-shell ()
   "Setup integration with `shell'."
@@ -955,11 +975,11 @@ Signals an error if required parameters are not provided."
       shell
       :body
       (let ((buffer
-              (or (detached-process-buffer (detached-process-id process) 'attach)
+              (or (detached-process-buffer process-id 'attach)
                 (get-buffer-create (generate-new-buffer-name "*detached shell*")))))
         (detached-shell buffer))
       :overrides (((getenv "HISTFILE") "")
-                   (shell-history-file-name (detached-process-hist process :relative-path t)))))
+                   (shell-history-file-name (detached-process-hist process-id :relative-path t)))))
 
   ;; Persistent hooks/advices (these have no effect if `detached' is not enabled in the buffer)
   (add-hook 'shell-mode-hook #'detached--comint-save-history-on-kill)
@@ -990,9 +1010,8 @@ Signals an error if required parameters are not provided."
 
 (defun detached-comint-output-parser (process-id)
   "Parse the output of the process with PROCESS-ID and update its inputs."
-  (when-let* ((process (detached-db-get-process process-id))
-               (inputs (seq-rest (detached-db-get-process-input process-id)))
-               (process-output (detached-process-output process))
+  (when-let* ((inputs (seq-rest (detached-db-get-process-input process-id)))
+               (process-output (detached-process-output process-id))
                (parsed-results (detached--comint-parse-output
                                  process-output inputs
                                  (detached-db-process-terminated-p process-id))))
@@ -1020,10 +1039,9 @@ Signals an error if required parameters are not provided."
 
     ;; Update session
     (when-let* ((id (detached-buffer-process-id))
-                 (process (detached-get-process id))
-                 (is-session (detached-process-session-p process))
+                 (is-session (detached-process-session-p id))
                  ;; TODO: Harmonize with other is-allowed
-                 (is-allowed (member (detached-process-origin process)
+                 (is-allowed (member (detached-process-origin id)
                                '(shell))))
 
       ;; Record input and its metadata
@@ -1040,7 +1058,7 @@ Signals an error if required parameters are not provided."
       (setq detached--buffer-history-count (1+ detached--buffer-history-count))
 
       ;; Write history to file
-      (let ((comint-input-ring-file-name (detached-process-hist process)))
+      (let ((comint-input-ring-file-name (detached-process-hist id)))
         (comint-write-input-ring)))))
 
 (defun detached-debug-message (level context format &rest args)
@@ -1062,37 +1080,38 @@ the source of the message. FORMAT and ARGS are passed to
 
 ;;;;; Process
 
-(defun detached-attach-process (process)
-  "Attach to detached PROCESS."
+(defun detached-attach-process (process-id)
+  "Attach to detached process with PROCESS-ID."
   (interactive (list
                  (if (eq major-mode 'detached-ui-process-mode)
                    (detached-db-get-process (tabulated-list-get-id))
                    (detached-ui-select-process
                      (lambda (candidate)
                        (detached-process-running-p candidate))))))
-  (if-let ((buffer (detached-process-buffer process 'attach)))
+  (if-let ((buffer (detached-process-buffer process-id 'attach)))
     (select-window
       (display-buffer buffer detached-display-buffer-action))
-    (if-let* ((detached-process-id (detached-process-id process))
-               (default-directory (detached-process-working-directory process))
-               (attach-fun (detached-process-attach-fn process)))
+    (if-let* ((detached-process-id process-id)
+               (default-directory (detached-process-working-directory process-id))
+               (attach-fun (detached-process-attach-fn process-id)))
       (if (functionp attach-fun)
-        (funcall attach-fun process)
+        (funcall attach-fun process-id)
         (message "Attach function `%s' doesn't exist" attach-fun))
       (message "No running process to attach to"))))
 
-(defun detached-tail-process (process)
-  "Tail a detached PROCESS."
+(defun detached-tail-process (process-id)
+  "Tail a detached process with PROCESS-ID."
   (interactive (list
                  (if (eq major-mode 'detached-ui-process-mode)
                    (detached-db-get-process (tabulated-list-get-id))
-                   (detached-ui-select-process (lambda (process)
-                                                 (detached-process-running-p process))))))
-  (if-let ((buffer (detached-process-buffer process 'tail)))
+                   (detached-ui-select-process
+                     (lambda (process)
+                       (detached-process-running-p process))))))
+  (if-let ((buffer (detached-process-buffer process-id 'tail)))
     (select-window
       (display-buffer buffer detached-display-buffer-action))
-    (if-let* ((detached-process-id (detached-process-id process))
-               (default-directory (detached-process-working-directory process))
+    (if-let* ((detached-process-id process-id)
+               (default-directory (detached-process-working-directory process-id))
                (buffer (get-buffer-create (detached--get-buffer-name detached-process-id 'tail))))
       (with-detached-process
         :process-mode 'tail
@@ -1104,55 +1123,55 @@ the source of the message. FORMAT and ARGS are passed to
                   (goto-char (point-max)))))
       (message "No running process to tail"))))
 
-(defun detached-view-process (process &optional compile)
-  "View the output of a detached PROCESS.
+(defun detached-view-process (process-id &optional compile)
+  "View the output of a detached process with PROCESS-ID.
 
 Optionally if COMPILE is t then mimic compilation mode."
   (interactive (list (if (eq major-mode 'detached-ui-process-mode)
                        (detached-db-get-process (tabulated-list-get-id))
                        (detached-ui-select-process))))
-  (when-let* ((detached-process-id (detached-process-id process))
+  (when-let* ((detached-process-id process-id)
                (detached--process-config `(:process-mode ,(if compile 'compile 'view)))
                (buffer (get-buffer-create (detached--get-buffer-name detached-process-id
                                             (if compile 'compile 'view)))))
     (with-current-buffer buffer
       (let ((buffer-read-only nil))
         (erase-buffer)
-        (if-let ((output (detached-db-get-process-output (detached-process-id process))))
+        (if-let ((output (detached-process-output process-id)))
           (insert output)
-          (insert-file-contents (detached-process-log process)))
+          (insert-file-contents (detached-process-log process-id)))
         (detached-output-mode)
         (detached--set-buffer-process)
         (detached--enable-in-buffer)
-        (setq default-directory (detached-process-working-directory process))
+        (setq default-directory (detached-process-working-directory process-id))
         (when compile
           (compilation-minor-mode)
           (setq-local font-lock-defaults '(compilation-mode-font-lock-keywords t))
-          (setq-local compile-command (detached-process-command process))
+          (setq-local compile-command (detached-process-command process-id))
           (font-lock-mode)))
       (goto-char (point-max))
       (select-window
         (display-buffer buffer detached-display-buffer-action)))))
 
-(defun detached-compile-process (process)
-  "View the output of a detached PROCESS in compilation mode."
+(defun detached-compile-process (process-id)
+  "View the output of a detached process with PROCESS-ID in compilation mode."
   (interactive (list
                  (if (eq major-mode 'detached-ui-process-mode)
                    (detached-db-get-process (tabulated-list-get-id))
                    (detached-ui-select-process))))
-  (when process
-    (detached-view-process process 'compile)))
+  (when process-id
+    (detached-view-process process-id 'compile)))
 
-(defun detached-terminate-process (process)
-  "Terminate the detached PROCESS."
+(defun detached-terminate-process (process-id)
+  "Terminate the detached process with PROCESS-ID."
   (interactive (list
                  (if (eq major-mode 'detached-ui-process-mode)
                    (detached-db-get-process (tabulated-list-get-id))
                    (detached-ui-select-process (lambda (process)
                                                  (detached-process-running-p process))))))
-  (if-let* ((id (detached-process-id process))
-             (default-directory (detached-process-working-directory id))
-             (buffer (get-buffer-create (detached--get-buffer-name id 'terminate))))
+  (if-let* ((default-directory (detached-process-working-directory process-id))
+             (id process-id)
+             (buffer (get-buffer-create (detached--get-buffer-name process-id 'terminate))))
     ;; TODO: Do we need to make sure we are monitoring the directory before issuing a termination?
     (cl-letf* (((getenv "HISTFILE") "")
                 (tramp-histfile-override t)
@@ -1165,9 +1184,7 @@ Optionally if COMPILE is t then mimic compilation mode."
                            ;; Attach process to shell
                            (detached-debug-message 'info "terminate" "running for process: %s" id)
                            (with-current-buffer buffer
-                             (cl-letf* ((dtach-command
-                                          (detached--process-attach-cmd
-                                            id :return-type 'string)))
+                             (cl-letf* ((dtach-command (detached--process-attach-cmd id :return-type 'string)))
                                (comint-simple-send (get-buffer-process (current-buffer)) dtach-command)
                                (detached-debug-message 'debug "terminate" "attach to process: %s" id)
                                (run-with-timer termination-delay nil
@@ -1191,30 +1208,30 @@ Optionally if COMPILE is t then mimic compilation mode."
       (make-comint-in-buffer (format "detached-terminate-%s" id) buffer detached-process-shell nil "-i"))
     (message "No running process to terminate")))
 
-(defun detached-delete-process (process)
-  "Delete PROCESS.
+(defun detached-delete-process (process-id)
+  "Delete process with PROCESS-ID.
 
 The command does not support deletion of running processes."
   (interactive (list (if (eq major-mode 'detached-ui-process-mode)
                        (detached-db-get-process (tabulated-list-get-id))
                        (detached-ui-select-process))))
-  (when process
-    (if (detached-process-running-p process)
+  (when process-id
+    (if (detached-process-running-p process-id)
       (message "Can't delete a running process")
       ;; TODO: Should trigger deletion of related buffers
-      (detached-db-delete-process (detached-process-id process)))))
+      (detached-db-delete-process process-id))))
 
-(defun detached-edit-process-note (process)
-  "Open a dedicated buffer to update the PROCESS note."
+(defun detached-edit-process-note (process-id)
+  "Open a dedicated buffer to update the process with PROCESS-ID's note."
   (interactive (list
                  (if (eq major-mode 'detached-ui-process-mode)
                    (detached-db-get-process (tabulated-list-get-id))
                    (detached-ui-select-process))))
-  (let ((detached-process-id (detached-process-id process)))
+  (let ((detached-process-id process-id))
     ;; NOTE: Process not needed for the rest
     (when-let* ((buffer (get-buffer-create (detached--get-buffer-name detached-process-id 'note)))
                  (detached--process-config `(:process-mode note)))
-      (let ((note (detached-process-note process)))
+      (let ((note (detached-process-note process-id)))
         (with-current-buffer buffer
           (erase-buffer)
           (insert (or (detached-note-content note) ""))
@@ -1239,25 +1256,25 @@ The command does not support deletion of running processes."
         :content content
         :mode major-mode))))
 
-(defun detached-copy-process-output (process)
-  "Copy PROCESS output to clipboard."
+(defun detached-copy-process-output (process-id)
+  "Copy process with PROCESS-ID's output to clipboard."
   (interactive (list
                  (if (eq major-mode 'detached-ui-process-mode)
                    (detached-db-get-process (tabulated-list-get-id))
                    (detached-ui-select-process))))
-  (when process
+  (when process-id
     (with-temp-buffer
-      (insert (detached-process-output process))
+      (insert (detached-process-output process-id))
       (kill-new (buffer-string)))))
 
-(defun detached-copy-process-command (process)
-  "Copy PROCESS command to clipboard."
+(defun detached-copy-process-command (process-id)
+  "Copy process with PROCESS-ID's command to clipboard."
   (interactive (list
                  (if (eq major-mode 'detached-ui-process-mode)
                    (detached-db-get-process (tabulated-list-get-id))
                    (detached-ui-select-process))))
-  (when process
-    (kill-new (detached-process-command process))))
+  (when process-id
+    (kill-new (detached-process-command process-id))))
 
 ;;;;; Shell
 
@@ -1312,8 +1329,8 @@ Optionally use provided BUFFER."
               (comint-send-input)))
     (message "`detached-shell-enabled' is nil")))
 
-(defun detached-shell-command-attach (process)
-  "Attach to a detached PROCESS command in `shell'."
+(defun detached-shell-command-attach (process-id)
+  "Attach to a detached process with PROCESS-ID's command in `shell'."
   (interactive (list
                  (detached-ui-select-process
                    (lambda (process)
@@ -1321,7 +1338,7 @@ Optionally use provided BUFFER."
                        (detached-process-command-p process)
                        (detached-process-current-host-p process)))))
     shell-mode)
-  (if-let* ((detached-process-id (detached-process-id process))
+  (if-let* ((detached-process-id process-id)
              (comint-input-sender #'detached--shell-input-sender))
     (with-detached-process
       :process-mode 'attach
@@ -1351,8 +1368,8 @@ Optionally use provided BUFFER."
     :dispatcher nil
     :body (call-interactively #'eshell-send-input)))
 
-(defun detached-eshell-attach (process)
-  "Attach to a detached PROCESS command in `eshell'."
+(defun detached-eshell-attach (process-id)
+  "Attach to a detached process with PROCESS-ID's command in `eshell'."
   (interactive (list
                  (detached-ui-select-process
                    (lambda (process)
@@ -1360,8 +1377,8 @@ Optionally use provided BUFFER."
                        (detached-process-command-p process)
                        (detached-process-current-host-p process)))))
     eshell-mode)
-  (if-let* ((detached-process-id (detached-process-id process))
-             (dtach-command (detached--process-attach-cmd process :return-type 'string)))
+  (if-let* ((detached-process-id process-id)
+             (dtach-command (detached--process-attach-cmd process-id :return-type 'string)))
     (cl-letf* (((symbol-function #'eshell-add-to-history) #'ignore))
       (let ((kill-ring nil))
         (eshell-kill-input))
@@ -1393,50 +1410,45 @@ Optionally use provided BUFFER."
 (defun detached-copy-output-in-buffer ()
   "Copy process output in buffer."
   (interactive nil detached-mode)
-  (if-let* ((process-id (detached-buffer-process-id))
-             (process (detached-get-process process-id)))
-    (detached-copy-process-output process)
+  (if-let* ((process-id (detached-buffer-process-id)))
+    (detached-copy-process-output process-id)
     (message "No detached process in current context")))
 
 (defun detached-copy-command-in-buffer ()
   "Copy process command in buffer."
   (interactive nil detached-mode)
-  (if-let* ((process-id (detached-buffer-process-id))
-             (process (detached-get-process process-id)))
-    (detached-copy-process-command process)
+  (if-let* ((process-id (detached-buffer-process-id)))
+    (detached-copy-process-command process-id)
     (message "No detached process in current context")))
 
 (defun detached-switch-to-view ()
   "Switch to view of the current detached process."
   (interactive nil detached-mode)
   (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
-             (process-id (detached-buffer-process-id))
-             (process (detached-get-process process-id)))
+             (process-id (detached-buffer-process-id)))
     (if (eq 'view (detached-buffer-process-mode))
       (message "Already in view")
-      (detached-view-process process))
+      (detached-view-process process-id))
     (message "No detached process in current context")))
 
 (defun detached-switch-to-compile ()
   "Switch to compilation view of the current detached process."
   (interactive nil detached-mode)
   (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
-             (process-id (detached-buffer-process-id))
-             (process (detached-get-process process-id)))
+             (process-id (detached-buffer-process-id)))
     (if (eq 'compile (detached-buffer-process-mode))
       (message "Already in compile")
-      (detached-compile-process process))
+      (detached-compile-process process-id))
     (message "No detached process in current context")))
 
 (defun detached-switch-to-attach ()
   "Switch to attach of the current detached process."
   (interactive nil detached-mode)
   (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
-             (process-id (detached-buffer-process-id))
-             (process (detached-get-process process-id)))
+             (process-id (detached-buffer-process-id)))
     (if (eq 'attach (detached-buffer-process-mode))
       (message "Already in attach")
-      (detached-attach-process process))
+      (detached-attach-process process-id))
     (message "No detached process in current context")))
 
 (defun detached-switch-to-tail ()
@@ -1444,9 +1456,8 @@ Optionally use provided BUFFER."
   (interactive nil detached-mode)
   (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
              (process-id (detached-buffer-process-id))
-             (process (detached-get-process process-id))
              (is-not-tail (not (eq 'tail (detached-buffer-process-mode)))))
-    (detached-tail-process process)
+    (detached-tail-process process-id)
     (message "No detached process in current context")))
 
 (defun detached-switch-to-note ()
@@ -1454,9 +1465,8 @@ Optionally use provided BUFFER."
   (interactive nil detached-mode)
   (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
              (process-id (detached-buffer-process-id))
-             (process (detached-get-process process-id))
              (is-not-note (not (eq 'note (detached-buffer-process-mode)))))
-    (detached-edit-process-note process)
+    (detached-edit-process-note process-id)
     (message "No detached process in current context")))
 
 (defun detached-switch-to-metadata ()
@@ -1484,73 +1494,73 @@ Optionally use provided BUFFER."
                 (_ 'other))))
     (setq detached-buffer-process `(:id ,detached-process-id :mode ,mode))))
 
-(cl-defun detached--process-create-cmd (process &key (return-type 'list))
-  "Return command to create a `detached' PROCESS.
+(cl-defun detached--process-create-cmd (process-id &key (return-type 'list))
+  "Return command to create a `detached' process with PROCESS-ID.
 
   Optionally specify the RETURN-TYPE."
   (with-connection-local-variables
     (let* ((return-string (eq return-type 'string))
-            (command  (if (eq (detached-process-log-type process) 'terminal)
+            (command  (if (eq (detached-process-log-type process-id) 'terminal)
                         `(,detached-dtach-program
-                           "-c" ,(detached-process-socket process :relative-path t)
+                           "-c" ,(detached-process-socket process-id :relative-path t)
                            "-z" "-r" "none" ,detached-process-shell "-c"
                            ,(if return-string
-                              (format "\"%s\"" (detached--process-script-cmd process return-string))
-                              (detached--process-script-cmd process return-string)))
+                              (format "\"%s\"" (detached--process-script-cmd process-id return-string))
+                              (detached--process-script-cmd process-id return-string)))
                         `(,detached-dtach-program
-                           "-c" ,(detached-process-socket process :relative-path t)
+                           "-c" ,(detached-process-socket process-id :relative-path t)
                            "-z" "-r" "none" ,detached-process-shell "-c"
                            ,(if return-string
-                              (format "\"%s\"" (detached--process-tee-cmd process return-string))
-                              (detached--process-tee-cmd process return-string))))))
+                              (format "\"%s\"" (detached--process-tee-cmd process-id return-string))
+                              (detached--process-tee-cmd process-id return-string))))))
       (if return-string
         (string-join command " ")
         command))))
 
-(defun detached--process-script-cmd (process &optional quote)
-  "Return script command for creating a PROCESS.
+(defun detached--process-script-cmd (process-id &optional quote)
+  "Return script command for creating a process with PROCESS-ID.
 
   Optionally QUOTE the command."
-  (format "script --quiet --flush --return --log-out %s%s"
-    (detached-process-log process :relative-path t)
-    (if (eq 'command (detached-process-dtach-type process))
-      (if quote
-        (format " --command \\\"%s\\\"" (detached-process-command process))
-        ;; TODO: Is it only quotes that needs to be escape or more is needed here?
-        (format " --command \"%s\"" (string-replace "\"" "\\\"" (detached-process-command process))))
-      "")))
+  (let* ((command (detached-process-first-command process-id)))
+    (format "script --quiet --flush --return --log-out %s%s"
+      (detached-process-log process-id :relative-path t)
+      (if (eq 'command (detached-process-dtach-type process-id))
+        (if quote
+          (format " --command \\\"%s\\\"" command)
+          ;; TODO: Is it only quotes that needs to be escape or more is needed here?
+          (format " --command \"%s\"" (string-replace "\"" "\\\"" command)))
+        ""))))
 
-(defun detached--process-tee-cmd (process &optional quote)
-  "Return tee command for creating a PROCESS.
+(defun detached--process-tee-cmd (process-id &optional quote)
+  "Return tee command for creating a process with PROCESS-ID.
 
   Optionally QUOTE the command."
   (format "{ %s; } 2>&1 | tee %s"
-    (if (eq 'command (detached-process-dtach-type process))
+    (if (eq 'command (detached-process-dtach-type process-id))
       (if quote
         (format "%s -c \\\"%s\\\""
           detached-process-shell
-          (detached-process-command process))
+          (detached-process-first-command process-id))
         (format "%s -c \"%s\""
           detached-process-shell
-          (detached-process-command process)))
-      (detached-process-command process))
-    (detached-process-log process :relative-path t)))
+          (detached-process-first-command process-id)))
+      (detached-process-first-command process-id))
+    (detached-process-log process-id :relative-path t)))
 
 (cl-defun detached--process-attach-cmd (process-or-id &key (return-type 'list))
   "Return command to attach to PROCESS-OR-ID.
 
   Optionally specify the RETURN-TYPE."
   (with-connection-local-variables
-    (let* ((socket (detached-process-socket process-or-id
-                     :relative-path t))
+    (let* ((socket (detached-process-socket process-or-id :relative-path t))
             (command `(,detached-dtach-program "-a" ,socket)))
       (if (eq 'list return-type)
         command
         (string-join command " ")))))
 
-(defun detached--process-tail-cmd (process)
-  "Return tail command for tailing a PROCESS."
-  (let* ((log (detached-process-log process
+(defun detached--process-tail-cmd (process-or-id)
+  "Return tail command for tailing a PROCESS-OR-ID."
+  (let* ((log (detached-process-log process-or-id
                 :relative-path t)))
     (if detached-tail-context-limit
       `(,detached-tail-program "-F" "-n" ,(number-to-string detached-tail-context-limit) ,log)
@@ -1571,13 +1581,11 @@ Optionally use provided BUFFER."
   "Return path to file with EXTENSION for PROCESS-OR-ID.
 
 Make the path relative to the process host if RELATIVE-PATH is t."
-  (let* ((process (if (numberp process-or-id)
-                    (detached-get-process process-or-id)
-                    process-or-id))
-          (file (expand-file-name (format "detached_process_%s%s" (detached-process-id process) extension)
-                  (detached-process-directory process))))
-    (if (and relative-path (detached-process-remote-p process))
-      (string-remove-prefix (file-remote-p (detached-process-directory process)) file)
+  (let* ((process-id (detached-process-id process-or-id))
+          (file (expand-file-name (format "detached_process_%s%s" process-id extension)
+                  (detached-process-directory process-id))))
+    (if (and relative-path (detached-process-remote-p process-id))
+      (string-remove-prefix (file-remote-p (detached-process-directory process-id)) file)
       file)))
 
 (defun detached--get-filename-process (filename)
@@ -1606,12 +1614,11 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   "Redraw the prompt if that is the last thing shown in process output."
   (when-let* ((regexp comint-prompt-regexp)
                (process-id detached-process-id)
-               (process (detached-get-process process-id))
                (is-attaching (eq 'attach (plist-get detached--process-config :process-mode)))
-               (is-session (detached-process-session-p process))
+               (is-session (detached-process-session-p process-id))
                (buffer (current-buffer)))
     (with-temp-buffer
-      (insert-file-contents-literally (detached-process-log process))
+      (insert-file-contents-literally (detached-process-log process-id))
       (goto-char (point-max))
       (when (string-match regexp (car (last (split-string (thing-at-point 'line) "\n"))))
         (with-current-buffer buffer
@@ -1623,8 +1630,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 (defun detached--comint-no-echo ()
   "Avoid having echo of input shown in current comint buffer."
   (when-let* ((process-id detached-process-id)
-               (process (detached-get-process process-id))
-               (is-session (detached-process-session-p process)))
+               (is-session (detached-process-session-p process-id)))
     (setq comint-process-echoes t)))
 
 (defun detached--comint-save-history-on-kill ()
@@ -1641,7 +1647,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
           (process (and detached-buffer-process (detached-get-process process-id))))
 
     ;; Write partial history to comint history file
-    (when (and (or (not process) (not (detached-process-session-p process)))
+    (when (and (or (not process) (not (detached-process-session-p process-id)))
             comint-input-ring-file-name)
       (with-temp-buffer
         (while (> count 0)
@@ -1653,17 +1659,17 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 
 (defun detached--comint-set-history ()
   "Set process history if process is a session."
-  (when-let* ((process (detached-get-process detached-process-id))
-               (is-session (detached-process-session-p process))
+  (when-let* ((process-id detached-process-id)
+               (is-session (detached-process-session-p process-id))
                ;; TODO: Create a customizable list of allowed origins
                ;; The reason for this is that we want to avoid
                ;; processes like ob-shell to write to the history even
                ;; though that is a session
-               (is-allowed (member (detached-process-origin process)
+               (is-allowed (member (detached-process-origin process-id)
                              '(shell))))
     (detached-db-execute
       "UPDATE processes SET history = CASE WHEN history IS NULL THEN ? ELSE history END WHERE ID = ?;"
-      `(,(expand-file-name comint-input-ring-file-name) ,(detached-process-id process)))))
+      `(,(expand-file-name comint-input-ring-file-name) ,process-id))))
 
 (defun detached--comint-parse-output (output inputs &optional process-terminated)
   "Parse OUTPUT and associate with INPUTS in order.
@@ -1753,13 +1759,13 @@ even if no following prompt is found."
   (with-connection-local-variables
     (if (eq 'attach (detached--get-process-config :process-mode))
       ;; Attach
-      (let* ((process (detached-get-process detached-process-id))
-              (dtach-command (detached--process-attach-cmd process :return-type 'string)))
+      (let* ((dtach-command
+               (detached--process-attach-cmd detached-process-id :return-type 'string)))
         (setq string dtach-command))
       ;; Create
-      (let* ((process (detached-create-process string))
-              (dtach-command (detached--process-create-cmd process :return-type 'string)))
-        (setq detached-process-id (detached-process-id process))
+      (let* ((process-id (detached-create-process string))
+              (dtach-command (detached--process-create-cmd process-id :return-type 'string)))
+        (setq detached-process-id process-id)
         (setq string dtach-command)))
     (detached--set-buffer-process)
     (detached-mode)
@@ -1790,9 +1796,9 @@ the `comint-input-ring' is used instead to the record the history."
   (if detached--process-config
     (let* ((command (buffer-substring-no-properties
 			          eshell-last-output-end (1- (point))))
-            (process (detached-create-process command))
-            (detached-process-id (detached-process-id process))
-            (dtach-command (detached--process-create-cmd process :return-type 'list)))
+            (process-id (detached-create-process command))
+            (detached-process-id process-id)
+            (dtach-command (detached--process-create-cmd process-id :return-type 'list)))
       (detached--set-buffer-process)
       (detached-mode)
       dtach-command)
@@ -1833,11 +1839,12 @@ the `comint-input-ring' is used instead to the record the history."
     (detached-mode)
     (detached--set-buffer-process)))
 
-(defun detached--disable-in-buffer (process)
-  "Disable detached in PROCESS's attached buffer."
+(defun detached--disable-in-buffer (process-or-id)
+  "Disable detached in PROCESS-OR-ID's attached buffer."
   (when-let* ((disable-modes '(shell-mode eshell-mode))
-               (is-command (detached-process-command-p process))
-               (attached-buffer (detached-process-buffer process 'attach)))
+               (process-id (detached-process-id process-or-id))
+               (is-command (detached-process-command-p process-id))
+               (attached-buffer (detached-process-buffer process-id 'attach)))
     (with-current-buffer attached-buffer
       (when (memq major-mode disable-modes)
         (setq detached-buffer-process nil)

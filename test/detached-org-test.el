@@ -23,7 +23,7 @@
               ((symbol-function #'detached-input-number)
                 (lambda (_) number)))
     (should (equal (format "detached-process:%s:%s" uuid number)
-              (detached-org-uuid 1 1)))))
+              (detached-org-uuid 1)))))
 
 (provide 'detached-org-test)
 

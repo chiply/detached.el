@@ -66,8 +66,8 @@ Each entry is (LANGUAGE . PLIST) where PLIST contains the header arguments."
 
 ;;;; Functions
 
-(defun detached-org-uuid (_process-id input-id)
-  "Generate an org-uuid for INPUT-ID from PROCESS-ID."
+(defun detached-org-uuid (input-id)
+  "Generate an org-uuid for INPUT-ID."
   (let ((input-uuid (detached-input-uuid input-id)))
     (format "detached-process:%s" input-uuid)))
 
@@ -76,8 +76,8 @@ Each entry is (LANGUAGE . PLIST) where PLIST contains the header arguments."
   (when (string-match (detached-org--uuid-regexp) str)
     (substring str (match-beginning 0) (match-end 0))))
 
-(defun detached-org-process (org-uuid)
-  "Get the process with the ORG-UUID."
+(defun detached-org-process-id (org-uuid)
+  "Get the PROCESS-ID from the ORG-UUID."
   (pcase-let* ((`(,process-id ,_input-id)
                  (detached-org--parse-uuid org-uuid)))
     (detached-process process-id)))
@@ -217,8 +217,8 @@ Returns the result content as a string, or nil if no result exists."
 
 ;;;; Commands
 
-(defun detached-org-view-process (process &optional session-name)
-  "Generate an org-mode buffer with source blocks from PROCESS inputs/outputs.
+(defun detached-org-view-process (process-id &optional session-name)
+  "Generate an org-mode buffer with source blocks from PROCESS-ID's inputs/outputs.
 Opens a new buffer with a Process ID heading and properties.
 
 With prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
@@ -227,9 +227,8 @@ With prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
                        (detached-ui-select-process))
                  (when current-prefix-arg
                    (read-string "Session name: "))))
-  (let* ((process-id (detached-process-id process))
-          (buffer (get-buffer-create
-                    (detached--get-buffer-name process-id 'org))))
+  (let* ((buffer (get-buffer-create
+                   (detached--get-buffer-name process-id 'org))))
     (detached-process-output-parser process-id)
     (with-current-buffer buffer
       (erase-buffer)
@@ -239,9 +238,9 @@ With prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
       (select-window
         (display-buffer buffer detached-display-buffer-action)))))
 
-(defun detached-org-insert-process (process &optional session-name)
-  "Insert process outputs as org source blocks into current buffer.
-Inserts as a subheading at point with Process ID heading and properties.
+(defun detached-org-insert-process (process-id &optional session-name)
+  "Insert PROCESS-ID's outputs as org source blocks into current buffer.
+Inserts as a subheading at point with PROCESS-ID heading and properties.
 
 With prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
   (interactive (list (if (eq major-mode 'detached-ui-process-mode)
@@ -250,8 +249,7 @@ With prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
                  (when current-prefix-arg
                    (read-string "Session name: ")))
     org-mode)
-  (let* ((process-id (detached-process-id process))
-          (level (1+ (or (org-current-level) 0))))
+  (let* ((level (1+ (or (org-current-level) 0))))
     (insert (detached-org--generate-babel-blocks process-id session-name level))))
 
 (defun detached-org-view-result ()
@@ -277,16 +275,16 @@ With prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
       (forward-line -1)
       (insert metadata-table))))
 
-(defun detached-org-show-process-metadata (process)
-  "Show the PROCESS metadata."
+(defun detached-org-show-process-metadata (process-id)
+  "Show the process with PROCESS-ID's metadata."
   (interactive (list
                  (if (eq major-mode 'detached-ui-process-mode)
                    (detached-process (tabulated-list-get-id))
                    (detached-ui-select-process))))
-  (when process
+  (when process-id
     ;; TODO: Does this even work anymore with how we have defined metadata?
     (let* ((detached--process-config `(:process-mode metadata))
-            (detached-process-id (detached-process-id process))
+            (detached-process-id process-id)
             (metadata (detached-process-metadata detached-process-id))
             (buffer (get-buffer-create
                       (detached--get-buffer-name detached-process-id 'metadata))))
@@ -405,7 +403,7 @@ Returns the generated content as a string."
           (save-excursion
             (forward-line -1)  ; Move back to the #+end_src line
             (org-babel-insert-result 
-              (detached-org-uuid process-id input-id)))
+              (detached-org-uuid input-id)))
           
           ;; Move to end of buffer for next block
           (goto-char (point-max))
@@ -444,12 +442,12 @@ Returns the generated content as a string."
 
 (defun detached-org--extract-output (org-uuid &optional prompt-regexp)
   "Extract the output related to ORG-UUID from the process."
-  (when-let* ((process (detached-org-process org-uuid)))
+  (when-let* ((process-id (detached-org-process-id org-uuid)))
     (let ((begin nil)
            (end nil)
            (result nil))
       (with-temp-buffer
-        (insert-file-contents (detached-process-log process))
+        (insert-file-contents (detached-process-log process-id))
         (goto-char (point-min))
         ;; Find the start of the identifier
         (when (re-search-forward (concat "start_" org-uuid "\n") nil t)
@@ -460,7 +458,7 @@ Returns the generated content as a string."
             (progn
               (setq end (match-beginning 0))
               (setq result (buffer-substring begin end)))
-            (when (string= "terminated" (detached-process-status process))
+            (when (string= "terminated" (detached-process-status process-id))
               ;; Process terminated and didn't output the end message to the log
               ;; Extract to end of log
               (setq end (point-max))

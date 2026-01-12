@@ -159,8 +159,8 @@ possible to attach to them or not."
                         "deleting dangling socket: %s" socket)
                       (delete-file socket)))))))))
 
-(defun detached-monitor-validate-process (process)
-  "Dispatch a function to validate PROCESS.
+(defun detached-monitor-validate-process (process-id)
+  "Dispatch a function to validate process with PROCESS-ID.
 
 It can take some time for a dtach socket to be created.  Therefore all
 processes are created with status initialized.  This function creates a
@@ -169,32 +169,31 @@ process is missing its deleted from the database."
   (run-with-timer detached-dtach-socket-creation-delay
     nil
     (lambda ()
-      (let ((process-id (detached-process-id process)))
-        (detached-debug-message 'info "validator" "running for process: %s" process-id)
-        (if (not (detached-process-initialized-p process-id))
-          (detached-debug-message 'debug "validator" "process already changed from initialized: %s" process-id)
-          (detached-monitor--async-path-exists-p (detached-process-log process)
-            (lambda (log-exists)
-              (if-let* ((log-missing-p (not log-exists)))
-                (progn
-                  (detached-debug-message 'debug "validator" "deleting process: %s" process-id)
-                  (detached-db-delete-process process-id))
-                (detached-monitor--async-path-exists-p (detached-process-socket process)
-                  (lambda (socket-exists)
-                    (detached-debug-message 'debug "validator" "checking if socket exist for process: %s" process-id)
-                    (let ((has-socket socket-exists)
-                           (is-initialized (detached-process-initialized-p process-id)))
-                      (if (and has-socket is-initialized)
-                        (progn
-                          ;; HACK: We don't expect this to happen
-                          ;; `file-notify-add-watch' should have caught
-                          ;; the .socket creation but for some reason it
-                          ;; doesn't sometimes, needs more
-                          ;; investigation. This mitigates the issue
-                          ;; somewhat.
-                          (detached-debug-message 'debug "validator" "updated the status to running for process: %s" process-id)
-                          (detached-process-set process-id :status "running"))
-                        (detached-debug-message 'debug "validator" "didn't update the status for process: %s" process-id)))))))))))))
+      (detached-debug-message 'info "validator" "running for process: %s" process-id)
+      (if (not (detached-process-initialized-p process-id))
+        (detached-debug-message 'debug "validator" "process already changed from initialized: %s" process-id)
+        (detached-monitor--async-path-exists-p (detached-process-log process-id)
+          (lambda (log-exists)
+            (if-let* ((log-missing-p (not log-exists)))
+              (progn
+                (detached-debug-message 'debug "validator" "deleting process: %s" process-id)
+                (detached-db-delete-process process-id))
+              (detached-monitor--async-path-exists-p (detached-process-socket process-id)
+                (lambda (socket-exists)
+                  (detached-debug-message 'debug "validator" "checking if socket exist for process: %s" process-id)
+                  (let ((has-socket socket-exists)
+                         (is-initialized (detached-process-initialized-p process-id)))
+                    (if (and has-socket is-initialized)
+                      (progn
+                        ;; HACK: We don't expect this to happen
+                        ;; `file-notify-add-watch' should have caught
+                        ;; the .socket creation but for some reason it
+                        ;; doesn't sometimes, needs more
+                        ;; investigation. This mitigates the issue
+                        ;; somewhat.
+                        (detached-debug-message 'debug "validator" "updated the status to running for process: %s" process-id)
+                        (detached-process-set process-id :status "running"))
+                      (detached-debug-message 'debug "validator" "didn't update the status for process: %s" process-id))))))))))))
 
 (defun detached-monitor-process-terminated-notification (process)
   "Issue a notification when PROCESS is terminated.

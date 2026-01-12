@@ -124,7 +124,7 @@ Optionally provide a PREDICATE to filter the candidates with."
                           metadata
                           (complete-with-action action candidates string predicate))))
           (cand (completing-read "Select process: " collection nil t)))
-    (gethash cand process-table)))
+    (detached-process-id (gethash cand process-table))))
 
 ;;;;; Tabulated List Interface
 
