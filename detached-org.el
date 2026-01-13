@@ -225,7 +225,7 @@ Opens a new buffer with a Process ID heading and properties.
 
 With prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
   (interactive (list (if (eq major-mode 'detached-ui-process-mode)
-                       (detached-process (tabulated-list-get-id))
+                       (tabulated-list-get-id)
                        (detached-ui-select-process))
                  (when current-prefix-arg
                    (read-string "Session name: "))))
@@ -246,7 +246,7 @@ Inserts as a subheading at point with PROCESS-ID heading and properties.
 
 With prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
   (interactive (list (if (eq major-mode 'detached-ui-process-mode)
-                       (detached-process (tabulated-list-get-id))
+                       (tabulated-list-get-id)
                        (detached-ui-select-process))
                  (when current-prefix-arg
                    (read-string "Session name: ")))
@@ -281,7 +281,7 @@ With prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
   "Show the process with PROCESS-ID's metadata."
   (interactive (list
                  (if (eq major-mode 'detached-ui-process-mode)
-                   (detached-process (tabulated-list-get-id))
+                   (tabulated-list-get-id)
                    (detached-ui-select-process))))
   (when process-id
     ;; TODO: Does this even work anymore with how we have defined metadata?

@@ -1085,7 +1085,7 @@ the source of the message. FORMAT and ARGS are passed to
   "Attach to detached process with PROCESS-ID."
   (interactive (list
                  (if (eq major-mode 'detached-ui-process-mode)
-                   (detached-db-get-process (tabulated-list-get-id))
+                   (tabulated-list-get-id)
                    (detached-ui-select-process
                      (lambda (candidate)
                        (detached-process-running-p candidate))))))
@@ -1104,7 +1104,7 @@ the source of the message. FORMAT and ARGS are passed to
   "Tail a detached process with PROCESS-ID."
   (interactive (list
                  (if (eq major-mode 'detached-ui-process-mode)
-                   (detached-db-get-process (tabulated-list-get-id))
+                   (tabulated-list-get-id)
                    (detached-ui-select-process
                      (lambda (process)
                        (detached-process-running-p process))))))
@@ -1129,7 +1129,7 @@ the source of the message. FORMAT and ARGS are passed to
 
 Optionally if COMPILE is t then mimic compilation mode."
   (interactive (list (if (eq major-mode 'detached-ui-process-mode)
-                       (detached-db-get-process (tabulated-list-get-id))
+                       (tabulated-list-get-id)
                        (detached-ui-select-process))))
   (when-let* ((detached-process-id process-id)
                (detached--process-config `(:process-mode ,(if compile 'compile 'view)))
@@ -1158,7 +1158,7 @@ Optionally if COMPILE is t then mimic compilation mode."
   "View the output of a detached process with PROCESS-ID in compilation mode."
   (interactive (list
                  (if (eq major-mode 'detached-ui-process-mode)
-                   (detached-db-get-process (tabulated-list-get-id))
+                   (tabulated-list-get-id)
                    (detached-ui-select-process))))
   (when process-id
     (detached-view-process process-id 'compile)))
@@ -1167,7 +1167,7 @@ Optionally if COMPILE is t then mimic compilation mode."
   "Terminate the detached process with PROCESS-ID."
   (interactive (list
                  (if (eq major-mode 'detached-ui-process-mode)
-                   (detached-db-get-process (tabulated-list-get-id))
+                   (tabulated-list-get-id)
                    (detached-ui-select-process (lambda (process)
                                                  (detached-process-running-p process))))))
   (if-let* ((default-directory (detached-process-working-directory process-id))
@@ -1214,7 +1214,7 @@ Optionally if COMPILE is t then mimic compilation mode."
 
 The command does not support deletion of running processes."
   (interactive (list (if (eq major-mode 'detached-ui-process-mode)
-                       (detached-db-get-process (tabulated-list-get-id))
+                       (tabulated-list-get-id)
                        (detached-ui-select-process))))
   (when process-id
     (if (detached-process-running-p process-id)
@@ -1226,7 +1226,7 @@ The command does not support deletion of running processes."
   "Open a dedicated buffer to update the process with PROCESS-ID's note."
   (interactive (list
                  (if (eq major-mode 'detached-ui-process-mode)
-                   (detached-db-get-process (tabulated-list-get-id))
+                   (tabulated-list-get-id)
                    (detached-ui-select-process))))
   (let ((detached-process-id process-id))
     ;; NOTE: Process not needed for the rest
@@ -1261,7 +1261,7 @@ The command does not support deletion of running processes."
   "Copy process with PROCESS-ID's output to clipboard."
   (interactive (list
                  (if (eq major-mode 'detached-ui-process-mode)
-                   (detached-db-get-process (tabulated-list-get-id))
+                   (tabulated-list-get-id)
                    (detached-ui-select-process))))
   (when process-id
     (with-temp-buffer
@@ -1272,7 +1272,7 @@ The command does not support deletion of running processes."
   "Copy process with PROCESS-ID's command to clipboard."
   (interactive (list
                  (if (eq major-mode 'detached-ui-process-mode)
-                   (detached-db-get-process (tabulated-list-get-id))
+                   (tabulated-list-get-id)
                    (detached-ui-select-process))))
   (when process-id
     (kill-new (detached-process-command process-id))))
