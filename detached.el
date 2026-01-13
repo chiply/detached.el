@@ -176,6 +176,12 @@ Possible values are error,  warn,  info, or  debug."
   :type 'symbol
   :group 'detached)
 
+(defcustom detached-after-add-input-output-hook nil
+  "Hook run after adding input-output.
+Each function is called with INPUT-ID as argument."
+  :type 'hook
+  :group 'detached)
+
 ;;;;; Public
 
 (defvar detached-process-id nil
@@ -761,7 +767,8 @@ INPUT-ID AND KEY required; VALUE and IS-DISPLAYABLE is optional."
 
   (when input-id
     (detached-db-add-input-output
-      `(:content ,output) input-id)))
+      `(:content ,output) input-id)
+    (run-hook-with-args 'detached-after-add-input-output-hook input-id)))
 
 (cl-defun detached-add-note (&key process-id content mode)
   "Add a note to the detached database.
