@@ -864,6 +864,10 @@ Signals an error if required parameters are not provided."
         (string= key (detached-metadata-key metadata)))
       metadatas)))
 
+(defun detached-input-completed-p (input-or-id)
+  "Return t if input is completed."
+  (detached--get-input-value input-or-id :completed))
+
 ;;;;; Metadata
 
 (defun detached-metadata-key (metadata)
@@ -1032,6 +1036,9 @@ Signals an error if required parameters are not provided."
             :output output
             :input-id input-id)
 
+          ;; Update status to completed unless it already is
+          (unless (detached-input-completed-p input-id)
+            (detached-input-set input-id :completed t))
           ;; Update the input with the extracted prompt
           (detached-input-set input-id :prompt prompt))))))
 

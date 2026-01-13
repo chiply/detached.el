@@ -61,6 +61,7 @@
                    "process_id INTEGER"
                    "working_directory TEXT" ;; TODO: Make mandatory
                    "prompt TEXT"
+                   "completed BOOLEAN"
                    "FOREIGN KEY (process_id) REFERENCES processes(id) ON DELETE CASCADE"))
      ("outputs" . ("id INTEGER PRIMARY KEY"
                     "content TEXT"))
