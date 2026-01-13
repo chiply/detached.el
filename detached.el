@@ -477,7 +477,9 @@ Each collector is responsible for calling `detached-add-metadata' itself."
 
 (defun detached-process-number-of-input (process-or-id)
   "Return number of inputs registered to PROCESS-OR-ID."
-  (detached--get-process-data process-or-id :input-count))
+  (or
+    (detached--get-process-data process-or-id :input-count)
+    (seq-length (detached-process-inputs process-or-id))))
 
 (defun detached-process-type (process-or-id)
   "Return the type of PROCESS-OR-ID."
