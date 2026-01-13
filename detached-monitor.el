@@ -52,6 +52,11 @@
   :type 'function
   :group 'detached)
 
+(defcustom detached-monitor-notification-delay 0.2
+  "The delay to issue the notification of process termination."
+  :type 'float
+  :group 'detached)
+
 ;;;;; Private
 
 (defvar detached-monitor--directories nil
@@ -94,7 +99,8 @@ possible to attach to them or not."
               (buffer (get-buffer-create
                         (detached--get-buffer-name detached-process-id 'cleanup))))
     (with-detached-process :process-mode 'attach
-      :body (cl-letf* (((getenv "HISTFILE") "")
+      :body (cl-letf* ((process-id detached-process-id)
+                        ((getenv "HISTFILE") "")
                         (tramp-histfile-override t)
                         (comint-input-ring-file-name nil)
                         (termination-delay 1.0)
@@ -105,16 +111,7 @@ possible to attach to them or not."
                                  "dispatching buffer kill for process: %s"
                                  detached-process-id)
                                (run-with-timer termination-delay nil
-                                 (lambda ()
-                                   (detached-debug-message 'debug "monitor-cleanup"
-                                     "killing buffer: %s" buffer)
-                                   (with-current-buffer buffer
-                                     ;; Kill process if there is one
-                                     (when-let ((process (get-buffer-process buffer)))
-                                       (kill-process process))
-                                     ;; Kill buffer
-                                     (let ((kill-buffer-query-functions nil))
-                                       (kill-buffer))))))))
+                                 (detached-monitor--cleanup-socket-kill-buffer buffer)))))
                         ;; Now create the comint buffer
                         (comint-buffer (make-comint-in-buffer
                                          (format "detached-socket-cleanup:%s" detached-process-id)
@@ -122,26 +119,42 @@ possible to attach to them or not."
                                          "detached")))
               (set-process-sentinel (get-buffer-process comint-buffer)
                 (lambda (_proc event)
+                  (message "Sentinell entered with event %s" event)
                   (when (string-match-p "^exited abnormally.*" event)
-                    ;; Delete socket
-                    (let ((socket (detached-process-socket (detached-process-id process-or-id) :relative-path nil)))
-                      (detached-debug-message 'debug "monitor-cleanup"
-                        "deleting dangling socket: %s" socket)
-                      (delete-file socket)))))))))
+                    (message "Exited abnormally with event:%s and process: %s" event process-id)
+                    (detached-monitor--cleanup-socket-delete-socket process-id))))))))
 
-(defun detached-monitor-process-terminated-notification (process)
-  "Issue a notification when PROCESS is terminated.
+(defun detached-monitor--cleanup-socket-delete-socket (process-id)
+  "Delete the socket for the PROCESS-ID."
+  (let ((socket (detached-process-socket process-id :relative-path nil)))
+    (detached-debug-message 'debug "monitor-cleanup" "deleting dangling socket: %s" socket)
+    (delete-file socket)))
+
+(defun detached-monitor--cleanup-socket-kill-buffer (buffer)
+  "Kill the BUFFER and its process."
+  (detached-debug-message 'debug "monitor-cleanup"
+    "killing buffer: %s" buffer)
+  (with-current-buffer buffer
+    ;; Kill process if there is one
+    (when-let ((process (get-buffer-process buffer)))
+      (kill-process process))
+    ;; Kill buffer
+    (let ((kill-buffer-query-functions nil))
+      (kill-buffer buffer))))
+
+(defun detached-monitor-process-terminated-notification (process-id)
+  "Issue a notification when process with PROCESS-ID is terminated.
 This function uses the `notifications' library."
-  ;; TODO: The process termination is launching multiple async processes to set the different properties of the process. The exit-code might not have been set when we enter here, how to deal with that?
-  (let ((status (if (= 0 (detached-process-exit-code process))
+  (detached-debug-message 'debug "notfication" "termination of process : %s" process-id)
+  (let ((status (if (= 0 (detached-process-exit-code process-id))
                   'success
                   'failure))
-         (host (detached-process-host process)))
+         (host (detached-process-host process-id)))
     (notifications-notify
       :title (pcase status
                ('success (format "Detached finished [%s]" host))
                ('failure (format "Detached failed [%s]" host)))
-      :body (detached-process-identifier process)
+      :body (detached-process-identifier process-id)
       :urgency (pcase status
                  ('success 'normal)
                  ('failure 'critical)))))
@@ -297,10 +310,10 @@ process is missing its deleted from the database."
           ;; Socket deleted - process is terminated
           ("socket"
             (detached-debug-message 'debug "monitor-handler" "socket deleted for process: %s" process-id)
-            (if-let ((process (detached-get-process process-id)))
+            (if (detached-process-exist-p process-id)
               (progn
                 (detached-debug-message 'debug "monitor-handler" "terminated process: %s" process-id)
-                (detached-monitor--process-terminated process))
+                (detached-monitor--process-terminated process-id))
               (detached-debug-message 'error "monitor-handler" "process %s existence in the database: %s"
                 process-id (detached-process-exist-p process-id))))
 
@@ -377,7 +390,7 @@ process is missing its deleted from the database."
 
 (defun detached-monitor--update-to-running (process)
   "Update PROCESS status to running if not already."
-  (unless (string= "running" (detached-process-status process))
+  (unless (detached-process-running-p process)
     (let ((id (detached-process-id process)))
       (detached-debug-message 'info "monitor-update" "update process to running: %s" id)
       (detached-process-set id :status "running"))))
@@ -402,104 +415,103 @@ process is missing its deleted from the database."
   (or (file-remote-p directory) "localhost"))
 
 
-(defun detached-monitor--set-process-exit-code (process)
-  "Parse PROCESS log and set its exit code.
+(defun detached-monitor--set-process-exit-code (process-id)
+  "Parse process with the PROCESS-ID's log and set its exit code.
 
 The default value is 0 if no exit code is found in the log."
-  (let ((id (detached-process-id process)))
-    (detached-debug-message 'info "set" "exit code for process %s" id)
-    (if (string= "text" (detached-process-log-type process))
-      (detached-process-set id :exit-code 0)
-      (detached-async-get-file-content
-        (detached-process-log process)
-        (lambda (content)
-          (let* ((regexp (rx "[COMMAND_EXIT_CODE=\"" (group (one-or-more digit)) "\"]"))
-                  (exit-code
-                    (with-temp-buffer
-                      (insert content)
-                      (goto-char (point-max))
-                      (forward-line -1)
-                      (beginning-of-line)
-                      (if (search-forward-regexp regexp nil t)
-                        (string-to-number (match-string 1))
-                        0))))
-            (detached-process-set id :exit-code exit-code)))))))
-
-(defun detached-monitor--set-process-end-time (process)
-  "Set the PROCESS end-time."
-  (let ((id (detached-process-id process)))
-    (detached-async-file-modification-time
-      (detached-process-log process)
-      (lambda (end-time)
-        (detached-debug-message 'info "set" "end-time for process %s" id)
-        (detached-process-set id :end-time end-time)))))
-
-(defun detached-monitor--set-process-output (process)
-  "Set the output of PROCESS."
-  (let ((id (detached-process-id process)))
-    (detached-debug-message 'info "set" "output for process %s" id)
+  (detached-debug-message 'info "set" "exit code for process %s" process-id)
+  (if (string= "text" (detached-process-log-type process-id))
+    (detached-process-set process-id :exit-code 0)
     (detached-async-get-file-content
-      (detached-process-log process)
+      (detached-process-log process-id)
       (lambda (content)
+        (let* ((regexp (rx "[COMMAND_EXIT_CODE=\"" (group (one-or-more digit)) "\"]"))
+                (exit-code
+                  (with-temp-buffer
+                    (insert content)
+                    (goto-char (point-max))
+                    (forward-line -1)
+                    (beginning-of-line)
+                    (if (search-forward-regexp regexp nil t)
+                      (string-to-number (match-string 1))
+                      0))))
+          (detached-process-set process-id :exit-code exit-code))))))
 
-        ;; Add output to the process
-        (detached-add-output
-          :output content
-          :process-id id)
+(defun detached-monitor--set-process-end-time (process-id)
+  "Set the process with PROCESS-ID's end-time."
+  (detached-async-file-modification-time
+    (detached-process-log process-id)
+    (lambda (end-time)
+      (detached-debug-message 'info "set" "end-time for process %s" process-id)
+      (detached-process-set process-id :end-time end-time))))
+;; Hello
 
-        ;; When the output is in the database we can delete the log
-        (detached-async-delete-file
-          (detached-process-log process)
-          (lambda ()
-            (detached-debug-message 'debug "set" "deleting log was successful for process %s" id)))
+(defun detached-monitor--set-process-output (process-id)
+  "Set the output of process with the PROCESS-ID."
+  (detached-debug-message 'info "set" "output for process %s" process-id)
+  (detached-async-get-file-content
+    (detached-process-log process-id)
+    (lambda (content)
 
-        ;; Parse output and assign to the inputs
-        (detached-parse-process-output id)))))
+      ;; Add output to the process
+      (detached-add-output
+        :output content
+        :process-id process-id)
+
+      ;; When the output is in the database we can delete the log
+      (detached-async-delete-file
+        (detached-process-log process-id)
+        (lambda ()
+          (detached-debug-message 'debug "set" "deleting log was successful for process %s" process-id)))
+
+      ;; Parse output and assign to the inputs
+      (detached-parse-process-output process-id))))
 
 (defun detached-monitor--process-terminated (process)
   "PROCESS has been terminated."
-  (if (detached-process-terminated-p (detached-process-id process))
-    (detached-debug-message 'error "terminate" "process already terminated: %s"
-      (detached-process-id process))
+  (let ((process-id (detached-process-id process)))
+    (if (detached-process-terminated-p process-id)
+      (detached-debug-message 'error "terminate" "process already terminated: %s" process-id)
 
-    ;; Update the process
-    (detached-process-set (detached-process-id process) :status "terminated")
-    (detached-monitor--set-process-exit-code process)
-    (detached-monitor--set-process-end-time process)
-    (detached-monitor--set-process-output process)
+      ;; Update the process
+      (detached-process-set process-id :status "terminated")
+      (detached-monitor--set-process-exit-code process-id)
+      (detached-monitor--set-process-end-time process-id)
+      (detached-monitor--set-process-output process-id)
 
-    ;; Write history
-    (detached-monitor--write-comint-history process)
+      ;; Write history
+      (detached-monitor--write-comint-history process-id)
 
-    ;; Shutdown tail processes
-    (detached-monitor--terminate-tail-process process)
+      ;; Shutdown tail processes
+      (detached-monitor--terminate-tail-process process-id)
 
-    ;; Disable in specific buffers
-    (detached--disable-in-buffer process)
+      ;; Disable in specific buffers
+      (detached--disable-in-buffer process-id)
 
-    ;; Notification
-    (funcall detached-monitor-notification-function process)))
+      ;; Notification
+      (run-with-timer detached-monitor-notification-delay nil
+        (lambda ()
+          (funcall detached-monitor-notification-function process-id))))))
 
 ;;;;; Comint
 
-(defun detached-monitor--write-comint-history (process)
-  "Write PROCESS `comint' history to file."
-  (when-let* ((is-session (detached-process-session-p process))
-               (history-is-set (detached-process-history process))
-               (id (detached-process-id process))
-               (history (seq-rest (detached-process-commands id)))
+(defun detached-monitor--write-comint-history (process-id)
+  "Write process with PROCESS-ID's `comint' history to file."
+  (when-let* ((is-session (detached-process-session-p process-id))
+               (history-is-set (detached-process-history process-id))
+               (history (seq-rest (detached-process-commands process-id)))
                (separator comint-input-ring-separator))
-    (detached-debug-message 'debug "write-history" "append history [%s] for process: %s" history id)
+    (detached-debug-message 'debug "write-history" "append history [%s] for process: %s" history process-id)
     (detached-async-append-to-file
       (format "%s\n" (string-join history separator))
-      (detached-process-history process)
+      (detached-process-history process-id)
       (lambda (success)
         (detached-debug-message 'debug "write-history" "history appended with success: %s" success)
-        (delete-file (detached-process-hist process))))))
+        (delete-file (detached-process-hist process-id))))))
 
-(defun detached-monitor--terminate-tail-process (process)
-  "Terminate any tail buffer of PROCESS."
-  (when-let ((buffer (detached-process-buffer process 'tail)))
+(defun detached-monitor--terminate-tail-process (process-id)
+  "Terminate any tail buffer of with PROCESS-ID."
+  (when-let ((buffer (detached-process-buffer process-id 'tail)))
     (with-current-buffer
       (kill-process (get-buffer-process (current-buffer))))))
 
