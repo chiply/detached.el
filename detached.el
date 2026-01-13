@@ -1201,23 +1201,30 @@ Optionally if COMPILE is t then mimic compilation mode."
                                (run-with-timer termination-delay nil
                                  (lambda ()
                                    ;; Send interuption
-                                   (with-current-buffer buffer
-                                     (let ((kill-buffer-query-functions nil))
-                                       (if (detached-process-session-p id)
-                                         (call-interactively #'comint-send-eof)
-                                         (call-interactively #'comint-interrupt-subjob))
-                                       (detached-debug-message 'debug "terminate" "send EOF to process: %s" id)
-                                       (run-with-timer termination-delay nil
-                                         (lambda ()
-                                           ;; Kill shell buffer
-                                           (detached-debug-message 'debug "terminate" "send kill buffer for process: %s" id)
-                                           (detached-monitor-cleanup-socket id)
-                                           (with-current-buffer buffer
-                                             (let ((kill-buffer-query-functions nil))
-                                               (kill-buffer)))))))))))))))))
+                                   (detached--terminate-process-send-interrupt id buffer)
+                                   ;; Cleanup
+                                   (run-with-timer termination-delay nil
+                                     (detached--terminate-process-cleanup id buffer))))))))))))
       ;; Start an interactive shell
       (make-comint-in-buffer (format "detached-terminate-%s" id) buffer detached-process-shell nil "-i"))
     (message "No running process to terminate")))
+
+(defun detached--terminate-process-send-interrupt (process-id buffer)
+  "Interrupt process with PROCESS-ID in BUFFER."
+  (with-current-buffer buffer
+    (let ((kill-buffer-query-functions nil))
+      (if (detached-process-session-p process-id)
+        (call-interactively #'comint-send-eof)
+        (call-interactively #'comint-interrupt-subjob))
+      (detached-debug-message 'debug "terminate" "send EOF to process: %s" process-id))))
+
+(defun detached--terminate-process-cleanup (process-id buffer)
+  "Cleanup after a process with PROCESS-ID has been interrupted."
+  (detached-debug-message 'debug "terminate" "send kill buffer for process: %s" process-id)
+  (detached-monitor-cleanup-socket process-id)
+  (with-current-buffer buffer
+    (let ((kill-buffer-query-functions nil))
+      (kill-buffer))))
 
 (defun detached-delete-process (process-id)
   "Delete process with PROCESS-ID.
