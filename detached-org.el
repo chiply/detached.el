@@ -111,7 +111,8 @@ Each entry is (LANGUAGE . PLIST) where PLIST contains the header arguments."
   "Add OUTPUT to the ORG-UUID if it hasn't already been done."
   (pcase-let* ((`(,_process-id ,input-id)
                  (detached-org--parse-uuid org-uuid)))
-    (unless (detached-input-output input-id)
+    (when-let ((input-completed (detached-input-completed-p input-id))
+                (no-previous-output (not (detached-input-output input-id))))
       (detached-add-output
         :output output
         :input-id input-id))))
@@ -341,7 +342,7 @@ process outputs in the buffer."
     (buffer-string)))
 
 (defun detached-org--metadata-src-block (org-uuid metadata-key &optional lang)
-  "Return metadata for ORG-UUID with METADATA-KEY wrapped in an org babel src block.
+  "Return metadata for ORG-UUID with METADATA-KEY wrapped in a src block.
 The metadata value is wrapped in a #+begin_src/#+end_src block with
 language LANG. If LANG is not provided, defaults to \"text\".
 Returns nil if metadata is not found."
@@ -453,14 +454,54 @@ Returns the generated content as a string."
     (seq-partition plist 2)
     " "))
 
+(defun detached-org-output-parser (process-id prompt-regexp)
+  "Parse the output of the process with the PROCESS-ID and update its inputs."
+  (when-let* ((inputs (seq-rest (detached-db-get-process-input process-id)))
+               (process-output (detached-process-output process-id))
+               (parsed-results (detached-org--parse-output inputs prompt-regexp)))
+
+    ;; Update each input with its output and prompt (unless it has already been done)
+    (dolist (result parsed-results)
+      (let ((input-id (plist-get result :input-id))
+             (completed (plist-get result :completed))
+             (prompt (plist-get result :prompt))
+             (output (plist-get result :output)))
+
+        (when-let ((input-completed completed)
+                    (no-previous-output (not (detached-db-get-input-output input-id))))
+
+          ;; Add the output for this input
+          (detached-add-output
+            :output output
+            :input-id input-id)
+
+          ;; Update status to completed unless it already is
+          (unless (detached-input-completed-p input-id)
+            (detached-input-set input-id :completed t))
+
+          ;; Update the input with the extracted prompt
+          (detached-input-set input-id :prompt prompt))))))
+
+(defun detached-org--parse-output (inputs prompt-regexp)
+  "Parse output and associate with INPUTS in order.
+Returns a list of plists with :input-id, :prompt, :incomplete and :output."
+  (seq-map
+    (lambda (input)
+      (detached-org--extract-output
+        (detached-org-uuid (detached-input-id input))
+        prompt-regexp))
+    inputs))
+
 (defun detached-org--extract-output (org-uuid &optional prompt-regexp)
   "Extract the output related to ORG-UUID from the process."
-  (when-let* ((process-id (detached-org-process-id org-uuid)))
+  (when-let* ((process-id (detached-org-process-id org-uuid))
+               (input-id (detached-org-input-id org-uuid)))
     (let ((begin nil)
            (end nil)
-           (result nil))
+           (result nil)
+           (completed t))
       (with-temp-buffer
-        (insert-file-contents (detached-process-log process-id))
+        (insert (detached-process-output process-id))
         (goto-char (point-min))
         ;; Find the start of the identifier
         (when (re-search-forward (concat "start_" org-uuid "\n") nil t)
@@ -471,11 +512,11 @@ Returns the generated content as a string."
             (progn
               (setq end (match-beginning 0))
               (setq result (buffer-substring begin end)))
-            (when (string= "terminated" (detached-process-status process-id))
-              ;; Process terminated and didn't output the end message to the log
-              ;; Extract to end of log
-              (setq end (point-max))
-              (setq result (buffer-substring begin end))))))
+            ;; Process terminated and didn't output the end message to the log
+            ;; Extract to end of log
+            (setq completed nil)
+            (setq end (point-max))
+            (setq result (buffer-substring begin end)))))
       (when (and result prompt-regexp)
         (setq result
           (org-trim
@@ -483,7 +524,10 @@ Returns the generated content as a string."
               (mapcar #'org-trim (org-babel-comint--prompt-filter result prompt-regexp))
               "\n")
             "\n")))
-      result)))
+      `(:input-id ,input-id
+         :completed ,completed
+         :prompt ">" ;; TODO: Add real prompt
+         :output ,result))))
 
 ;;;; Minor modes
 

@@ -1039,6 +1039,7 @@ Signals an error if required parameters are not provided."
           ;; Update status to completed unless it already is
           (unless (detached-input-completed-p input-id)
             (detached-input-set input-id :completed t))
+
           ;; Update the input with the extracted prompt
           (detached-input-set input-id :prompt prompt))))))
 
