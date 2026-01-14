@@ -129,8 +129,7 @@
 
  Connect it to process with PROCESS-ID."
   (let ((output-id (detached-db--add-output output)))
-    (detached-db-insert "process_outputs"
-      `(:process-id ,process-id :output-id ,output-id))
+    (detached-db--add-process-output-relation process-id output-id)
     output-id))
 
 (defun detached-db-add-input-output (output input-id)
@@ -138,8 +137,7 @@
 
   Connect it to the input with INPUT-ID."
   (let ((output-id (detached-db--add-output output)))
-    (detached-db-insert "input_outputs"
-      `(:input-id ,input-id :output-id ,output-id))
+    (detached-db--add-input-output-relation input-id output-id)
     output-id))
 
 (defun detached-db-add-input-metadata (metadata input-id)
@@ -435,6 +433,32 @@ Returns the number of rows updated."
     (detached-db-transaction
       (detached-db-execute query-insert (list output hash))
       (caar (detached-db-select query-select (list hash))))))
+
+(defun detached-db--add-process-output-relation (process-id output-id)
+  "Add a relation between PROCESS-ID and OUTPUT-ID.
+    Avoids duplicate relations."
+  (let* ((query-insert "INSERT OR IGNORE INTO process_outputs (process_id, output_id) VALUES (?, ?)")
+          (query-check "SELECT EXISTS (SELECT 1 FROM process_outputs WHERE process_id = ? AND output_id = ?)"))
+    (detached-db-transaction
+      ;; Check if the relation already exists
+      (if (= 0 (caar (detached-db-select query-check (list process-id output-id))))
+        ;; Insert the relation if it doesn't exist
+        (detached-db-execute query-insert (list process-id output-id)))
+      ;; Return t to signal success
+      t)))
+
+(defun detached-db--add-input-output-relation (input-id output-id)
+  "Add a relation between INPUT-ID and OUTPUT-ID.
+    Avoids duplicate relations."
+  (let* ((query-insert "INSERT OR IGNORE INTO input_outputs (input_id, output_id) VALUES (?, ?)")
+          (query-check "SELECT EXISTS (SELECT 1 FROM input_outputs WHERE input_id = ? AND output_id = ?)"))
+    (detached-db-transaction
+      ;; Check if the relation already exists
+      (if (= 0 (caar (detached-db-select query-check (list input-id output-id))))
+        ;; Insert the relation if it doesn't exist
+        (detached-db-execute query-insert (list input-id output-id)))
+      ;; Return t to signal success
+      t)))
 
 (defun detached-db--add-metadata (metadata &optional is-displayable)
   "Add METADATA (Lisp data) as a BLOB into the `metadatas` table.
