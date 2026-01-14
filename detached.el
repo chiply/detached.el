@@ -707,13 +707,14 @@ NAME, ATTACH-FN, and OUTPUT-PARSER-FN are optional."
   (cl-check-type origin (not null) "origin is required")
   (cl-check-type directory (not null) "directory is required")
 
-  (let ((process `(:origin ,(symbol-name origin)
-                    :directory ,directory
-                    :type ,(symbol-name (or type 'command))
-                    :log-type ,(symbol-name (or log-type 'text))
-                    :dtach-type ,(symbol-name (or dtach-type 'command))
-                    :start-time ,(time-to-seconds)
-                    :status "initialized")))
+  (let* ((process `(:origin ,(symbol-name origin)
+                     :directory ,directory
+                     :type ,(symbol-name (or type 'command))
+                     :log-type ,(symbol-name (or log-type 'text))
+                     :dtach-type ,(symbol-name (or dtach-type 'command))
+                     :start-time ,(time-to-seconds)
+                     :status "initialized")))
+    (detached-debug-message 'debug "add" "process with this default content: %s" process)
     (detached-debug-message 'debug "add" "process with output parser:%s" output-parser-fn)
     (when name
       (setq process (plist-put process :name name)))
