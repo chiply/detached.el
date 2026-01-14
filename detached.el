@@ -750,12 +750,10 @@ INPUT-ID AND KEY required; VALUE and IS-DISPLAYABLE is optional."
     (error "At least one of process-id or input-id must be provided"))
 
   (when process-id
-    (detached-db-add-process-output
-      `(:content ,output) process-id))
+    (detached-db-add-process-output output process-id))
 
   (when input-id
-    (detached-db-add-input-output
-      `(:content ,output) input-id)
+    (detached-db-add-input-output output input-id)
     (run-hook-with-args 'detached-after-add-input-output-hook input-id)))
 
 (cl-defun detached-add-note (&key process-id content mode)
