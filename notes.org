@@ -692,3 +692,15 @@ Create a =custom= tabulaed list interface.
 
 #+RESULTS:
 : #<buffer Detached Running Processes>
+*** Reading history
+
+#+begin_src emacs-lisp
+  (advice-add 'comint-read-input-ring :around #'detached-comint-read-input-ring)
+
+  (defun detached-comint-read-input-ring (fn &rest args)
+    "Alter the `comint-input-ring-file-name' before calling FN with ARGS."
+    (if detached-process-id
+      (message "Reading history for process: %s" detached-process-id)
+      (message "Reading history"))
+    (apply fn args))
+#+end_src
