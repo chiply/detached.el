@@ -716,6 +716,7 @@ NAME, ATTACH-FN, and OUTPUT-PARSER-FN are optional."
     (when output-parser-fn
       (plist-put process :output-parser-fn (symbol-name output-parser-fn)))
     (when attach-fn (plist-put process :attach (symbol-name attach-fn)))
+    (detached-debug-message 'debug "add" "process with content: %s" process)
     (detached-db-add-process process)))
 
 (cl-defun detached-add-input (&key command process-id working-directory prompt)
