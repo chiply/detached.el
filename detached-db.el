@@ -205,18 +205,6 @@ If PROCESS-IDS is provided (a list of integers), only return those processes."
          LIMIT 1"
       `(,process-id))))
 
-(defun detached-db-get-process-by-uuid (uuid)
-  "Return process with UUID."
-  (car
-    (detached-db-get
-      "SELECT p.*, i.command, i.working_directory
-         FROM processes AS p
-         LEFT JOIN inputs AS i ON i.process_id = p.id
-         WHERE p.uuid = ?
-         ORDER BY i.id DESC
-         LIMIT 1"
-      `(,uuid))))
-
 (defun detached-db-get-process-note (process-id)
   "Return the process with PROCESS-ID note."
   (car
