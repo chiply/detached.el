@@ -972,14 +972,16 @@ Signals an error if required parameters are not provided."
 (defun detached-setup-shell ()
   "Setup integration with `shell'."
   ;; Attach functions
+  ;; TODO: Currently attaching does't get the correct history
   (eval-when-compile
     (define-detached-attach-function
       shell
       :body
       (let ((buffer
               (or (detached-process-buffer process-id 'attach)
-                (get-buffer-create (generate-new-buffer-name "*detached shell*")))))
-        (detached-shell buffer))
+                (get-buffer-create
+                  (generate-new-buffer-name (format "*%s*" (detached-process-name process-id)))))))
+        (shell buffer))
       :overrides (((getenv "HISTFILE") "")
                    (shell-history-file-name (detached-process-hist process-id :relative-path t)))))
 
