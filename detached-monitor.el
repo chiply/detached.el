@@ -415,57 +415,45 @@ process is missing its deleted from the database."
   (or (file-remote-p directory) "localhost"))
 
 
-(defun detached-monitor--set-process-exit-code (process-id)
-  "Parse process with the PROCESS-ID's log and set its exit code.
+(defun detached-monitor--set-process-exit-code (output process-id)
+  "Parse OUTPUT of the PROCESS-ID and set its exit code.
 
-The default value is 0 if no exit code is found in the log."
+The default value is 0 if no exit code is found in the OUTPUT."
   (detached-debug-message 'info "set" "exit code for process %s" process-id)
   (if (string= "text" (detached-process-log-type process-id))
     (detached-process-set process-id :exit-code 0)
-    (detached-async-get-file-content
-      (detached-process-log process-id)
-      (lambda (content)
-        (let* ((regexp (rx "[COMMAND_EXIT_CODE=\"" (group (one-or-more digit)) "\"]"))
-                (exit-code
-                  (with-temp-buffer
-                    (insert content)
-                    (goto-char (point-max))
-                    (forward-line -1)
-                    (beginning-of-line)
-                    (if (search-forward-regexp regexp nil t)
-                      (string-to-number (match-string 1))
-                      0))))
-          (detached-process-set process-id :exit-code exit-code))))))
+    (let* ((regexp (rx "[COMMAND_EXIT_CODE=\"" (group (one-or-more digit)) "\"]"))
+            (exit-code
+              (with-temp-buffer
+                (insert output)
+                (goto-char (point-max))
+                (forward-line -1)
+                (beginning-of-line)
+                (if (search-forward-regexp regexp nil t)
+                  (string-to-number (match-string 1))
+                  0))))
+      (detached-process-set process-id :exit-code exit-code))))
 
 (defun detached-monitor--set-process-end-time (process-id)
-  "Set the process with PROCESS-ID's end-time."
+  "Set the process with PROCESS-ID's end-time and delete the file."
   (detached-async-file-modification-time
     (detached-process-log process-id)
     (lambda (end-time)
-      (detached-debug-message 'info "set" "end-time for process %s" process-id)
-      (detached-process-set process-id :end-time end-time))))
-;; Hello
-
-(defun detached-monitor--set-process-output (process-id)
-  "Set the output of process with the PROCESS-ID."
-  (detached-debug-message 'info "set" "output for process %s" process-id)
-  (detached-async-get-file-content
-    (detached-process-log process-id)
-    (lambda (content)
-
-      ;; Add output to the process
-      (detached-add-output
-        :output content
-        :process-id process-id)
-
-      ;; When the output is in the database we can delete the log
+      (when end-time
+        (detached-debug-message 'info "set" "end-time for process %s" process-id)
+        (detached-process-set process-id :end-time end-time))
       (detached-async-delete-file
         (detached-process-log process-id)
         (lambda ()
-          (detached-debug-message 'debug "set" "deleting log was successful for process %s" process-id)))
+          (detached-debug-message 'debug "set" "deleting log was successful for process %s" process-id))))))
 
-      ;; Parse output and assign to the inputs
-      (detached-parse-process-output process-id))))
+(defun detached-monitor--set-output (output process-id)
+  "Set the OUTPUT OF process with the PROCESS-ID."
+  (detached-debug-message 'info "set" "output for process %s" process-id)
+  (detached-add-output
+    :output output
+    :process-id process-id)
+  (detached-parse-process-output process-id))
 
 (defun detached-monitor--process-terminated (process)
   "PROCESS has been terminated."
@@ -475,9 +463,7 @@ The default value is 0 if no exit code is found in the log."
 
       ;; Update the process
       (detached-process-set process-id :status "terminated")
-      (detached-monitor--set-process-exit-code process-id)
-      (detached-monitor--set-process-end-time process-id)
-      (detached-monitor--set-process-output process-id)
+      (detached-monitor--post-process-output process-id)
 
       ;; Write history
       (detached-monitor--write-comint-history process-id)
@@ -486,12 +472,22 @@ The default value is 0 if no exit code is found in the log."
       (detached-monitor--terminate-tail-process process-id)
 
       ;; Disable in specific buffers
-      (detached--disable-in-buffer process-id)
+      (detached--disable-in-buffer process-id))))
 
-      ;; Notification
-      (run-with-timer detached-monitor-notification-delay nil
-        (lambda ()
-          (funcall detached-monitor-notification-function process-id))))))
+(defun detached-monitor--post-process-output (process-id)
+  "Post-process the output of the PROCESS-ID."
+  (detached-async-get-file-content
+    (detached-process-log process-id)
+    (lambda (output)
+      (if output
+        (progn
+          (detached-monitor--set-process-end-time process-id)
+          (detached-monitor--set-process-exit-code output process-id)
+          (detached-monitor--set-output output process-id)
+          (funcall detached-monitor-notification-function process-id))
+        (detached-debug-message 'warning "process-output" "output file missing for process: %s" process-id)
+        (detached-db-add-process-output "Missing process output" process-id)
+        (detached-process-set process-id :exit-code -1)))))
 
 ;;;;; Comint
 
@@ -507,7 +503,9 @@ The default value is 0 if no exit code is found in the log."
       (detached-process-history process-id)
       (lambda (success)
         (detached-debug-message 'debug "write-history" "history appended with success: %s" success)
-        (delete-file (detached-process-hist process-id))))))
+        (detached-async-delete-file
+          (detached-process-hist process-id)
+          #'ignore)))))
 
 (defun detached-monitor--terminate-tail-process (process-id)
   "Terminate any tail buffer of with PROCESS-ID."

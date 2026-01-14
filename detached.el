@@ -1588,7 +1588,7 @@ Works with local and TRAMP paths."
 
 (defun detached-async-get-file-content (file callback)
   "Get content of FILE into asynchronously and call CALLBACK.
-CALLBACK is never called on error.
+CALLBACK is called with nil on error.
 Works with local and TRAMP paths."
   (let* ((detached--process-config nil)
           (temp-buffer (generate-new-buffer " *detached-async-insert-file*"))
@@ -1604,10 +1604,11 @@ Works with local and TRAMP paths."
       (lambda (proc _event)
         (when (memq (process-status proc) '(exit signal))
           (let ((exit-code (process-exit-status proc)))
-            (when (zerop exit-code)
+            (if (zerop exit-code)
               (let ((content (with-current-buffer (process-buffer proc)
                                (buffer-string))))
-                (funcall callback content))))
+                (funcall callback content))
+              (funcall callback nil)))
           (kill-buffer (process-buffer proc)))))
     process))
 
