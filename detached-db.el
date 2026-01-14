@@ -59,7 +59,7 @@
                    "command TEXT"
                    "start_time REAL"
                    "process_id INTEGER"
-                   "working_directory TEXT" ;; TODO: Make mandatory
+                   "working_directory TEXT"
                    "prompt TEXT"
                    "completed BOOLEAN"
                    "FOREIGN KEY (process_id) REFERENCES processes(id) ON DELETE CASCADE"))
