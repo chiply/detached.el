@@ -64,7 +64,8 @@
                    "completed BOOLEAN"
                    "FOREIGN KEY (process_id) REFERENCES processes(id) ON DELETE CASCADE"))
      ("outputs" . ("id INTEGER PRIMARY KEY"
-                    "content TEXT"))
+                    "content TEXT"
+                    "hash TEXT UNIQUE"))
      ("metadatas" . ("id INTEGER PRIMARY KEY"
                       "is_displayable BOOLEAN"
                       "content BLOB"
@@ -127,7 +128,7 @@
   "Add OUTPUT to the database.
 
  Connect it to process with PROCESS-ID."
-  (let ((output-id (detached-db-insert "outputs" output)))
+  (let ((output-id (detached-db--add-output output)))
     (detached-db-insert "process_outputs"
       `(:process-id ,process-id :output-id ,output-id))
     output-id))
@@ -136,7 +137,7 @@
   "Add OUTPUT to the database.
 
   Connect it to the input with INPUT-ID."
-  (let ((output-id (detached-db-insert "outputs" output)))
+  (let ((output-id (detached-db--add-output output)))
     (detached-db-insert "input_outputs"
       `(:input-id ,input-id :output-id ,output-id))
     output-id))
@@ -424,6 +425,16 @@ Returns the number of rows updated."
 ;;;; Support functions
 
 ;;;;; Add
+
+(defun detached-db--add-output (output)
+  "Add OUTPUT into the `outputs` table.
+  Ensures unique hash-based deduplication of content. Returns the ID of the row."
+  (let* ((hash (secure-hash 'sha256 output))               ; Compute SHA-256 hash
+          (query-insert "INSERT OR IGNORE INTO outputs (content, hash) VALUES (?, ?)")
+          (query-select "SELECT id FROM outputs WHERE hash = ?"))
+    (detached-db-transaction
+      (detached-db-execute query-insert (list output hash))
+      (caar (detached-db-select query-select (list hash))))))
 
 (defun detached-db--add-metadata (metadata &optional is-displayable)
   "Add METADATA (Lisp data) as a BLOB into the `metadatas` table.

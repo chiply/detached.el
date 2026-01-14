@@ -88,6 +88,14 @@
       (should-error (detached-db-add-note note2)
         :type 'sqlite-error))))
 
+(ert-deftest detached-db-add-output ()
+  "Test that adding output works."
+  (detached-db-test-with-temp-database
+    ;; Ensure deduplication works
+    (should (eq 1 (detached-db--add-output "Foo")))
+    (should (eq 2 (detached-db--add-output "Bar")))
+    (should (eq 1 (detached-db--add-output "Foo")))))
+
 ;;;;; Get
 
 (ert-deftest detached-db-test-get-process-output ()
@@ -95,7 +103,7 @@
   (detached-db-test-with-temp-database
     (let* ((process1-id (detached-db-add-process '(:origin "shell")))
             (process2-id (detached-db-add-process '(:origin "shell")))
-            (output1 `(:content "The output of the process")))
+            (output1 "The output of the process"))
       (detached-db-add-process-output output1 process1-id)
       (should (equal (detached-db-get-process-output process1-id)
                 "The output of the process"))
@@ -107,7 +115,7 @@
     (let* ((process1-id (detached-db-add-process `(:origin "shell")))
             (input1-id (detached-db-add-input `(:process-id ,process1-id :start-time 1)))
             (input2-id (detached-db-add-input `(:process-id ,process1-id :start-time 2)))
-            (output1 `(:content "The output of the input1")))
+            (output1 "The output of the input1"))
       (detached-db-add-input-output output1 input1-id)
       (should (equal (detached-db-get-input-output input1-id)
                 "The output of the input1"))
@@ -328,13 +336,13 @@
             
             ;; Add outputs
             (output1-id
-              (detached-db-add-process-output '(:content "Output for Process 1") process1-id))
+              (detached-db-add-process-output "Output for Process 1" process1-id))
             (output2-id
-              (detached-db-add-process-output '(:content "Output for Process 2") process2-id))
+              (detached-db-add-process-output "Output for Process 2" process2-id))
             (output3-id
-              (detached-db-add-input-output '(:content "Output for Input 1") input1-id))
+              (detached-db-add-input-output "Output for Input 1" input1-id))
             (output4-id
-              (detached-db-add-input-output '(:content "Output for Input 2") input2-id))
+              (detached-db-add-input-output "Output for Input 2" input2-id))
             
             ;; Add notes
             (note1-id
