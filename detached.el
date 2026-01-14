@@ -1292,29 +1292,38 @@ The command does not support deletion of running processes."
 ;;;;; Shell
 
 ;;;###autoload
-(defun detached-shell (&optional buffer)
+(defun detached-shell (&optional buffer name)
   "Launch a detached `shell'.
 
-Optionally use provided BUFFER."
+Optionally use provided BUFFER and NAME."
   (interactive)
+  ;; TODO: Buffer is not used, should it?
   (if detached-shell-enabled
     (let* ((default-directory (if current-prefix-arg
                                 (read-directory-name
 		                          "Default directory: " default-directory default-directory
 		                          t nil)
                                 default-directory))
-            (buffer (or buffer (if current-prefix-arg
-                                 (get-buffer-create (generate-new-buffer-name "*detached shell*"))
-                                 (get-buffer-create "*detached shell*")))))
-      (with-current-buffer buffer
-        (if (eq major-mode 'shell-mode)
-          (select-window
-            (display-buffer buffer detached-display-buffer-action))
+            (name (or name "detached-shell"))
+            (detached-display-buffer-action display-comint-buffer-action))
+      ;; Attach if there is already a process with the desired name
+      (if-let ((process-id
+                 (and (not current-prefix-arg)
+                   (detached-ui-select-process
+                     (lambda (process)
+                       (and (detached-process-running-p process)
+                         (string= (detached-process-name process) name)))))))
+        (detached-attach-process process-id)
+        ;; Create new process
+        (let* ((buffer-name (format "*%s*" name))
+                (buffer (if current-prefix-arg
+                          (get-buffer-create (generate-new-buffer-name buffer-name))
+                          (get-buffer-create buffer-name))))
           (with-detached-process
             :origin 'shell
             :process-type 'session
             :dtach-type 'session
-            :name "detached shell"
+            :name name
             :command-transformer #'detached-command-list-transformer
             :output-parser-fn #'detached-shell-output-parser
             :body (shell buffer)))))
@@ -1330,15 +1339,10 @@ if one already exists."
   (interactive)
   (require 'comint)
   (let* ((default-directory (project-root (project-current t)))
-          (default-project-shell-name (project-prefixed-buffer-name "detached-shell"))
-          (shell-buffer (get-buffer default-project-shell-name)))
-    (if (and shell-buffer (not current-prefix-arg))
-      (if-let ((shell-buffer-is-active (comint-check-proc shell-buffer)))
-        (pop-to-buffer shell-buffer display-comint-buffer-action)
-        (detached-shell (get-buffer-create shell-buffer)))
-      (let ((shell-buffer
-              (generate-new-buffer-name default-project-shell-name)))
-        (detached-shell (get-buffer-create shell-buffer))))))
+          (buffer-name (project-prefixed-buffer-name "detached-shell"))
+          (default-project-shell-name
+            (replace-regexp-in-string "^\\*\\(.*\\)\\*$" "\\1" buffer-name)))
+    (detached-shell buffer-name default-project-shell-name)))
 
 (defun detached-shell-send-and-exit ()
   "Send input and exit once it is complete."
