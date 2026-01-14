@@ -714,10 +714,13 @@ NAME, ATTACH-FN, and OUTPUT-PARSER-FN are optional."
                     :dtach-type ,(symbol-name (or dtach-type 'command))
                     :start-time ,(time-to-seconds)
                     :status "initialized")))
-    (when name (plist-put process :name name))
+    (detached-debug-message 'debug "add" "process with output parser:%s" output-parser-fn)
+    (when name
+      (setq process (plist-put process :name name)))
     (when output-parser-fn
-      (plist-put process :output-parser-fn (symbol-name output-parser-fn)))
-    (when attach-fn (plist-put process :attach (symbol-name attach-fn)))
+      (setq process (plist-put process :output-parser-fn (symbol-name output-parser-fn))))
+    (when attach-fn
+      (setq process (plist-put process :attach (symbol-name attach-fn))))
     (detached-debug-message 'debug "add" "process with content: %s" process)
     (detached-db-add-process process)))
 
@@ -733,7 +736,8 @@ PROMPT is optional."
                   :command ,command
                   :start-time ,(time-to-seconds)
                   :working-directory ,working-directory)))
-    (when prompt (plist-put input :prompt prompt))
+    (when prompt
+      (setq input (plist-put input :prompt prompt)))
     (detached-db-add-input input)))
 
 (cl-defun detached-add-metadata (&key input-id key value is-displayable)

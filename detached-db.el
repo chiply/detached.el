@@ -111,7 +111,7 @@
 
 (defun detached-db-add-process (process)
   "Add PROCESS to the database and return its id."
-  (plist-put process :uuid (detached-db--uuid))
+  (setq process (plist-put process :uuid (detached-db--uuid)))
   (let ((id (detached-db-insert "processes" process)))
     (detached-debug-message 'debug "db-add" "added process with id: %s" id)
     id))
@@ -506,10 +506,11 @@ Returns the number of rows updated."
   "Internal function to execute process query with WHERE-CLAUSE and PARAMS."
   (let ((metadata-parser
           (lambda (it)
-            (plist-put it :metadata
-              (seq-map #'read
-                (json-parse-string
-                  (plist-get it :metadata)))))))
+            (setq it
+              (plist-put it :metadata
+                (seq-map #'read
+                  (json-parse-string
+                    (plist-get it :metadata))))))))
     (seq-map
       metadata-parser
       (detached-db-get

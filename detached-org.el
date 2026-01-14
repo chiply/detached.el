@@ -396,7 +396,8 @@ Returns the generated content as a string."
                 (args-plist (copy-sequence (cdr lang-config)))
                 ;; Override session if provided
                 (args-plist (if session-name
-                              (plist-put args-plist :session session-name)
+                              (setq args-plist
+                                (plist-put args-plist :session session-name))
                               args-plist))
                 (args-string (detached-org--plist-to-header-args args-plist)))
           (insert (format ":header-args:%s: %s\n" lang args-string))))
