@@ -101,30 +101,34 @@ Optionally provide a PREDICATE to filter the candidates with."
           (sorted-processes (seq-sort-by #'detached-process-start-time #'> processes))
           (filtered-processes (if predicate
                                 (seq-filter predicate sorted-processes)
-                                sorted-processes))
-          (process-table (make-hash-table :test #'equal :size (length filtered-processes)))
-          (candidates (seq-map
-                        (lambda (process)
-                          (let* ((command (detached-process-identifier process))
-                                  (process-id (plist-get process :id))
-                                  (candidate (format "%s %s" command
+                                sorted-processes)))
+    (cond ((null filtered-processes) nil)
+          ((= (length filtered-processes) 1)
+           (detached-process-id (car filtered-processes)))
+          (t
+           (let* ((process-table (make-hash-table :test #'equal :size (length filtered-processes)))
+                  (candidates (seq-map
+                                (lambda (process)
+                                  (let* ((command (detached-process-identifier process))
+                                          (process-id (plist-get process :id))
+                                          (candidate (format "%s %s" command
                                                (propertize (format "[%s]" process-id)
                                                  'display ""))))
-                            (puthash candidate process process-table)
-                            candidate))
-                        filtered-processes))
-          (metadata `(metadata
-                       (category . detached)
-                       (cycle-sort-function . identity)
-                       (display-sort-function . identity)
-                       (affixation-function . ,(lambda (cands)
-                                                 (detached-ui--affixation-function cands process-table)))))
-          (collection (lambda (string predicate action)
-                        (if (eq action 'metadata)
-                          metadata
-                          (complete-with-action action candidates string predicate))))
-          (cand (completing-read "Select process: " collection nil t)))
-    (detached-process-id (gethash cand process-table))))
+                                    (puthash candidate process process-table)
+                                    candidate))
+                                filtered-processes))
+                  (metadata `(metadata
+                               (category . detached)
+                               (cycle-sort-function . identity)
+                               (display-sort-function . identity)
+                               (affixation-function . ,(lambda (cands)
+                                                         (detached-ui--affixation-function cands process-table)))))
+                  (collection (lambda (string predicate action)
+                                (if (eq action 'metadata)
+                                  metadata
+                                  (complete-with-action action candidates string predicate))))
+                  (cand (completing-read "Select process: " collection nil t)))
+             (detached-process-id (gethash cand process-table)))))))
 
 ;;;;; Tabulated List Interface
 
