@@ -85,11 +85,6 @@
                           "PRIMARY KEY (input_id, output_id)"
                           "FOREIGN KEY (input_id) REFERENCES inputs(id) ON DELETE CASCADE"
                           "FOREIGN KEY (output_id) REFERENCES outputs(id)"))
-     ("process_metadatas" . ("process_id INTEGER"
-                              "metadata_id INTEGER"
-                              "PRIMARY KEY (process_id, metadata_id)"
-                              "FOREIGN KEY (process_id) REFERENCES processes(id) ON DELETE CASCADE"
-                              "FOREIGN KEY (metadata_id) REFERENCES metadatas(id) ON DELETE RESTRICT"))
      ("input_metadatas" . ("input_id INTEGER"
                             "metadata_id INTEGER"
                             "PRIMARY KEY (input_id, metadata_id)"
@@ -145,15 +140,6 @@
     (detached-db-insert "input_outputs"
       `(:input-id ,input-id :output-id ,output-id))
     output-id))
-
-(defun detached-db-add-process-metadata (metadata process-id)
-  "Add METADATA to the database.
-
- Connect it to process with PROCESS-ID."
-  (let* ((is-displayable (plist-get metadata :is-displayable))
-          (metadata-id (detached-db--add-metadata metadata is-displayable)))
-    (detached-db--add-process-metadata-relation process-id metadata-id)
-    metadata-id))
 
 (defun detached-db-add-input-metadata (metadata input-id)
   "Add METADATA to the database.
@@ -236,18 +222,6 @@ If PROCESS-IDS is provided (a list of integers), only return those processes."
   (car
     (detached-db-get "SELECT * FROM notes WHERE process_id = ?"
       `(,process-id))))
-
-(defun detached-db-get-process-metadata (process-id)
-  "Retrieve all metadata associated with PROCESS-ID and parse it as Lisp."
-  (let* ((query "SELECT m.content
-                   FROM process_metadatas AS pm
-                   INNER JOIN metadatas AS m ON pm.metadata_id = m.id
-                   WHERE pm.process_id = ?")
-          (results (detached-db-select query (list process-id))))
-    ;; Deserialize each BLOB content back into Lisp
-    (mapcar (lambda (row)
-              (read (car row)))
-      results)))
 
 (defun detached-db-get-process-output (process-id)
   "Return the output for the process with PROCESS-ID."
@@ -475,19 +449,6 @@ Returns the number of rows updated."
       (detached-db-execute query-insert (list blob hash is-displayable))
       (caar (detached-db-select query-select (list hash))))))
 
-(defun detached-db--add-process-metadata-relation (process-id metadata-id)
-  "Add a relation between PROCESS-ID and METADATA-ID.
-    Avoids duplicate relations."
-  (let* ((query-insert "INSERT OR IGNORE INTO process_metadatas (process_id, metadata_id) VALUES (?, ?)")
-          (query-check "SELECT EXISTS (SELECT 1 FROM process_metadatas WHERE process_id = ? AND metadata_id = ?)"))
-    (detached-db-transaction
-      ;; Check if the relation already exists
-      (if (= 0 (caar (detached-db-select query-check (list process-id metadata-id))))
-        ;; Insert the relation if it doesn't exist
-        (detached-db-execute query-insert (list process-id metadata-id)))
-      ;; Return t to signal success
-      t)))
-
 (defun detached-db--add-input-metadata-relation (input-id metadata-id)
   "Add a relation between INPUT-ID and METADATA-ID.
     Avoids duplicate relations."
@@ -507,8 +468,7 @@ Returns the number of rows updated."
   "Delete all metadata that are not referenced by any process or input."
   (detached-db-execute
     "DELETE FROM metadatas
-     WHERE id NOT IN (SELECT metadata_id FROM process_metadatas)
-       AND id NOT IN (SELECT metadata_id FROM input_metadatas);"))
+     WHERE id NOT IN (SELECT metadata_id FROM input_metadatas);"))
 
 (defun detached-db--delete-unreferenced-output ()
   "Delete all output that are not referenced by any process or input."

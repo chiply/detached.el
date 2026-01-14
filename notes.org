@@ -435,32 +435,6 @@ Load dependencies.
 | :id | 2 | :origin | compile |
 | :id | 3 | :origin | shell   |
 
-*** Metadata
-
-#+begin_src emacs-lisp
-  (let ((commit1 `(:name "git-commit" :value "3069770a561fb542fb4ab695611701a956624070"))
-         (commit2 `(:name "git-commit" :value "ac79149051adda203f030d0a4685ed1f1cbf5bdd"))
-         (fun `(:name "fun" :value (lambda () (message "Foo was here")))))
-    
-    (detached-db-test-with-temp-database
-      ;; Add a process
-      (detached-db-insert "processes" '(:origin "shell" :note-id 0))
-
-      ;; Add metadata
-      (detached-db-add-process-metadata commit1 1)
-      (detached-db-add-process-metadata commit1 1)
-      (detached-db-add-process-metadata commit2 1)
-      (detached-db-add-process-metadata fun 1)
-
-      ;; Retrieve all metadata for process (notice how it deduplicates commit1)
-      (detached-db-get-process-metadata 1)))
-#+end_src
-
-#+RESULTS:
-| :name | git-commit | :value | 3069770a561fb542fb4ab695611701a956624070 |
-| :name | git-commit | :value | ac79149051adda203f030d0a4685ed1f1cbf5bdd |
-| :name | fun        | :value | (lambda nil (message Foo was here))      |
-
 *** Output
 
 #+begin_src emacs-lisp

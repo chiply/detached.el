@@ -446,13 +446,6 @@ Each collector is responsible for calling `detached-add-metadata' itself."
   "Get the process with ID."
   (detached-db-get-process id))
 
-(defun detached-get-process-metadata-by-key (key process-or-id)
-  "Return the process with PROCESS-OR-ID's metadata with KEY."
-  (seq-find
-    (lambda (metadata)
-      (string= key (plist-get metadata :key)))
-    (detached-db-get-process-metadata (detached-process-id process-or-id))))
-
 (defun detached-process-origin (process-or-id)
   "Return the origin of the PROCESS-OR-ID."
   (intern
@@ -666,11 +659,6 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
 (defun detached-process-note (process-or-id)
   "Return note about PROCESS-OR-ID."
   (detached-db-get-process-note
-    (detached-process-id process-or-id)))
-
-(defun detached-process-metadata (process-or-id)
-  "Return metadata for PROCESS-OR-ID."
-  (detached-db-get-process-metadata
     (detached-process-id process-or-id)))
 
 (defun detached-process-project-root (process-or-id)

@@ -88,31 +88,6 @@
       (should-error (detached-db-add-note note2)
         :type 'sqlite-error))))
 
-(ert-deftest detached-db-test-add-process-metadata ()
-  "Test that adding process metadata works."
-  (detached-db-test-with-temp-database
-    (let* (;; Add processes
-            (process1-id (detached-db-add-process '(:origin "shell")))
-            (process2-id (detached-db-add-process '(:origin "compile")))
-
-            ;; Define metadata
-            (commit1 `(:key "git-commit" :value "3069770a561fb542fb4ab695611701a956624070"))
-            (commit2 `(:key "git-commit" :value "ac79149051adda203f030d0a4685ed1f1cbf5bdd"))
-            (fun `(:key "fun" :value (lambda () (message "`detached' test")))))
-
-      ;; Add metadata
-      (should (detached-db-add-process-metadata commit1 process1-id))
-      (should (detached-db-add-process-metadata commit1 process1-id))
-      (should (detached-db-add-process-metadata commit2 process1-id))
-      (should (detached-db-add-process-metadata fun process1-id))
-
-      ;; Retrieve all metadata for process
-      ;; (notice how it deduplicates commit1)
-      (should (equal `(,commit1 ,commit2 ,fun) (detached-db-get-process-metadata process1-id)))
-
-      ;; Should not get any metdata for process2
-      (should (null (detached-db-get-process-metadata process2-id))))))
-
 ;;;;; Get
 
 (ert-deftest detached-db-test-get-process-output ()
@@ -291,15 +266,7 @@
             (note1-id
               (detached-db-add-note `(:process-id ,process1-id :title "Checking out home")))
             (note2-id
-              (detached-db-add-note `(:process-id ,process2-id :title "Compiling")))
-
-            ;; Add process metadatas
-            (process1-metadata1-id
-              (detached-db-add-process-metadata '(:git-commit "99a7f77f6f0292decea91782fd69778c75566219" :is-displayable t) process1-id))
-            (process1-metadata2-id
-              (detached-db-add-process-metadata '(:git-clean-directory nil :is-displayable t) process1-id))
-            (process2-metadata3-id
-              (detached-db-add-process-metadata '(:git-commit "a4814b389dc465d3a05c83ec0fabe3fb3fb50718" :is-displayable t) process2-id )))
+              (detached-db-add-note `(:process-id ,process2-id :title "Compiling"))))
 
       ;; Test
       (let* ((processes (detached-db-get-processes))
@@ -383,23 +350,10 @@
             (note2-id
               (detached-db-add-note `(:process-id ,process2-id :title "Note 2")))
             
-            ;; Add process metadatas
-            ;; Metadata1 process1 exclusive
-            ;; Metadata2 shared between processes
-            ;; Metadata3 process2 exclusive
-            (process1-metadata1-id
-              (detached-db-add-process-metadata '(:content "Metadata 1" :hash "hash1") process1-id))
-            (process1-metadata2-id
-              (detached-db-add-process-metadata '(:content "Metadata 2" :hash "hash2") process1-id))
-            (process2-metadata2-id
-              (detached-db-add-process-metadata '(:content "Metadata 2" :hash "hash2") process2-id))
-            (process2-metadata3-id
-              (detached-db-add-process-metadata '(:content "Metadata 3" :hash "hash3") process2-id))
-
             ;; Add input metadatas
-            ;; Metadata4 input1 exclusive
-            ;; Metadata5 shared between inputs
-            ;; Metadata6 input2 exclusive
+            ;; Metadata1 input1 exclusive
+            ;; Metadata2 shared between inputs
+            ;; Metadata3 input2 exclusive
             (input1-metadata1-id
               (detached-db-add-input-metadata '(:content "Metadata 1" :hash "hash1") input1-id))
             (input1-metadata2-id
@@ -407,7 +361,7 @@
             (input2-metadata2-id
               (detached-db-add-input-metadata '(:content "Metadata 2" :hash "hash2") input2-id))
             (input2-metadata3-id
-              (detached-db-add-input-metadata '(:content "Metadata 3" :hash "hash3") input1-id)))
+              (detached-db-add-input-metadata '(:content "Metadata 3" :hash "hash3") input2-id)))
 
       ;; Step 2: Test cascading delete
       ;; Delete process1 and ensure its dependencies are also deleted, leaving process2 unaffected.
@@ -417,8 +371,6 @@
       (should (null (detached-db-get "SELECT * FROM notes WHERE id = (?);" `(,note1-id))))
       (should (null (detached-db-get "SELECT * FROM outputs WHERE id = (?);" `(,output1-id))))
       (should (null (detached-db-get "SELECT * FROM outputs WHERE id = (?);" `(,output3-id))))
-      (should (null (detached-db-get "SELECT * FROM metadatas WHERE id = (?);" `(,process1-metadata1-id))))
-      (should (detached-db-get "SELECT * FROM metadatas WHERE id = (?);" `(,process1-metadata2-id)))
       (should (null (detached-db-get "SELECT * FROM metadatas WHERE id = (?);" `(,input1-metadata1-id))))
       (should (detached-db-get "SELECT * FROM metadatas WHERE id = (?);" `(,input1-metadata2-id)))
       ;; Verify no effect on process2
@@ -427,8 +379,6 @@
       (should (not (null (detached-db-get "SELECT * FROM notes WHERE id = (?);" `(,note2-id)))))
       (should (not (null (detached-db-get "SELECT * FROM outputs WHERE id = (?);" `(,output2-id)))))
       (should (not (null (detached-db-get "SELECT * FROM outputs WHERE id = (?);" `(,output4-id)))))
-      (should (not (null (detached-db-get "SELECT * FROM metadatas WHERE id = (?);" `(,process2-metadata2-id)))))
-      (should (not (null (detached-db-get "SELECT * FROM metadatas WHERE id = (?);" `(,process2-metadata3-id)))))
       (should (not (null (detached-db-get "SELECT * FROM metadatas WHERE id = (?);" `(,input2-metadata2-id)))))
       (should (not (null (detached-db-get "SELECT * FROM metadatas WHERE id = (?);" `(,input2-metadata3-id))))))))
 

@@ -285,10 +285,11 @@ With prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
                    (tabulated-list-get-id)
                    (detached-ui-select-process))))
   (when process-id
-    ;; TODO: Does this even work anymore with how we have defined metadata?
+    ;; TODO: This does not work anymore
     (let* ((detached--process-config `(:process-mode metadata))
             (detached-process-id process-id)
-            (metadata (detached-process-metadata detached-process-id))
+            (metadata nil)
+            ;; (metadata (detached-process-metadata detached-process-id))
             (buffer (get-buffer-create
                       (detached--get-buffer-name detached-process-id 'metadata))))
       (with-current-buffer buffer
