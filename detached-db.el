@@ -113,7 +113,7 @@
   "Add PROCESS to the database and return its id."
   (plist-put process :uuid (detached-db--uuid))
   (let ((id (detached-db-insert "processes" process)))
-    (detached-debug-message 'debug "db-add" "added process with id: " id)
+    (detached-debug-message 'debug "db-add" "added process with id: %s" id)
     id))
 
 (defun detached-db-add-input (input)
