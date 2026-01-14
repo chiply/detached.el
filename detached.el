@@ -398,6 +398,8 @@ Accepts the following ARGS:
   (let* ((working-directory (detached--get-process-working-directory host))
           (process-directory (file-name-as-directory (detached--get-process-directory host))))
     (with-connection-local-variables
+      (detached-debug-message 'debug "create" "process with following config: %s" detached--process-config)
+      (detached-debug-message 'debug "create" "output-parser-fn: %s" (detached--get-process-config :output-parser-fn))
       (let* ((attach-fn
                (if-let ((attach (detached--get-process-config :attach)))
                  attach
