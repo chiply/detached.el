@@ -1232,7 +1232,6 @@ Optionally if COMPILE is t then mimic compilation mode."
           (insert output)
           (insert-file-contents (detached-process-log process-id)))
         (detached-output-mode)
-        (detached--set-buffer-process)
         (detached--enable-in-buffer)
         (setq default-directory (detached-process-working-directory process-id))
         (when compile
