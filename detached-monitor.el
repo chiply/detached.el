@@ -97,7 +97,8 @@ possible to attach to them or not."
   (cl-letf* ((detached-process-id (detached-process-id process-or-id))
               (default-directory (detached-process-directory detached-process-id))
               (buffer (get-buffer-create
-                        (detached--get-buffer-name detached-process-id 'cleanup))))
+                        (format " *%s*"
+                          (detached--get-buffer-name detached-process-id 'cleanup)))))
     (with-detached-process :process-mode 'attach
       :body (cl-letf* ((process-id detached-process-id)
                         ((getenv "HISTFILE") "")
@@ -111,7 +112,8 @@ possible to attach to them or not."
                                  "dispatching buffer kill for process: %s"
                                  detached-process-id)
                                (run-with-timer termination-delay nil
-                                 (detached-monitor--cleanup-socket-kill-buffer buffer)))))
+                                 (lambda ()
+                                   (detached-monitor--cleanup-socket-kill-buffer buffer))))))
                         ;; Now create the comint buffer
                         (comint-buffer (make-comint-in-buffer
                                          (format "detached-socket-cleanup:%s" detached-process-id)
@@ -119,9 +121,11 @@ possible to attach to them or not."
                                          "detached")))
               (set-process-sentinel (get-buffer-process comint-buffer)
                 (lambda (_proc event)
-                  (message "Sentinell entered with event %s" event)
+                  (detached-debug-message 'debug "monitor-cleanup"
+                    "sentinell entered with event %s" event)
                   (when (string-match-p "^exited abnormally.*" event)
-                    (message "Exited abnormally with event:%s and process: %s" event process-id)
+                    (detached-debug-message 'debug "monitor-cleanup"
+                      "process: %s exited abnormally" process-id)
                     (detached-monitor--cleanup-socket-delete-socket process-id))))))))
 
 (defun detached-monitor--cleanup-socket-delete-socket (process-id)
@@ -132,8 +136,7 @@ possible to attach to them or not."
 
 (defun detached-monitor--cleanup-socket-kill-buffer (buffer)
   "Kill the BUFFER and its process."
-  (detached-debug-message 'debug "monitor-cleanup"
-    "killing buffer: %s" buffer)
+  (detached-debug-message 'debug "monitor-cleanup" "killing buffer: %s" buffer)
   (with-current-buffer buffer
     ;; Kill process if there is one
     (when-let ((process (get-buffer-process buffer)))
