@@ -1361,7 +1361,7 @@ Optionally use provided BUFFER and NAME."
 		                          "Default directory: " default-directory default-directory
 		                          t nil)
                                 default-directory))
-            (name (or name "detached-shell"))
+            (name (or name "shell"))
             (detached-display-buffer-action display-comint-buffer-action))
       ;; Attach if there is already a process with the desired name
       (if-let ((process-id
@@ -1396,7 +1396,7 @@ if one already exists."
   (interactive)
   (require 'comint)
   (let* ((default-directory (project-root (project-current t)))
-          (buffer-name (project-prefixed-buffer-name "detached-shell"))
+          (buffer-name (project-prefixed-buffer-name "shell"))
           (default-project-shell-name
             (replace-regexp-in-string "^\\*\\(.*\\)\\*$" "\\1" buffer-name)))
     (detached-shell buffer-name default-project-shell-name)))
