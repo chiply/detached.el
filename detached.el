@@ -2061,6 +2061,8 @@ the `comint-input-ring' is used instead to the record the history."
 (defun detached--enable-in-buffer ()
   "Function to conditionally enable `detached-mode' in current buffer."
   (when detached-process-id
+    (unless (numberp detached-process-id)
+      (error "`detached-process-id' must be a number"))
     (detached-mode)
     (detached--set-buffer-process)))
 
