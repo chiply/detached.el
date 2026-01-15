@@ -93,42 +93,43 @@
 
 ;;;;; Completing-Read
 
-(defun detached-ui-select-process (&optional predicate)
+(defun detached-ui-select-process (&optional predicate auto-select)
   "Select a process through `completing-read'.
 
-Optionally provide a PREDICATE to filter the candidates with."
+Optionally provide a PREDICATE to filter the candidates with.
+Optionally provide AUTO-SELECT to t if a single candidate should be selected automatically."
   (let* ((processes (detached-get-processes))
           (sorted-processes (seq-sort-by #'detached-process-start-time #'> processes))
           (filtered-processes (if predicate
                                 (seq-filter predicate sorted-processes)
                                 sorted-processes)))
     (cond ((null filtered-processes) nil)
-          ((= (length filtered-processes) 1)
-           (detached-process-id (car filtered-processes)))
-          (t
-           (let* ((process-table (make-hash-table :test #'equal :size (length filtered-processes)))
-                  (candidates (seq-map
-                                (lambda (process)
-                                  (let* ((command (detached-process-identifier process))
-                                          (process-id (plist-get process :id))
-                                          (candidate (format "%s %s" command
-                                               (propertize (format "[%s]" process-id)
-                                                 'display ""))))
-                                    (puthash candidate process process-table)
-                                    candidate))
-                                filtered-processes))
-                  (metadata `(metadata
-                               (category . detached)
-                               (cycle-sort-function . identity)
-                               (display-sort-function . identity)
-                               (affixation-function . ,(lambda (cands)
-                                                         (detached-ui--affixation-function cands process-table)))))
-                  (collection (lambda (string predicate action)
-                                (if (eq action 'metadata)
-                                  metadata
-                                  (complete-with-action action candidates string predicate))))
-                  (cand (completing-read "Select process: " collection nil t)))
-             (detached-process-id (gethash cand process-table)))))))
+      ((and (= (length filtered-processes) 1) auto-select)
+        (detached-process-id (car filtered-processes)))
+      (t
+        (let* ((process-table (make-hash-table :test #'equal :size (length filtered-processes)))
+                (candidates (seq-map
+                              (lambda (process)
+                                (let* ((command (detached-process-identifier process))
+                                        (process-id (plist-get process :id))
+                                        (candidate (format "%s %s" command
+                                                     (propertize (format "[%s]" process-id)
+                                                       'display ""))))
+                                  (puthash candidate process process-table)
+                                  candidate))
+                              filtered-processes))
+                (metadata `(metadata
+                             (category . detached)
+                             (cycle-sort-function . identity)
+                             (display-sort-function . identity)
+                             (affixation-function . ,(lambda (cands)
+                                                       (detached-ui--affixation-function cands process-table)))))
+                (collection (lambda (string predicate action)
+                              (if (eq action 'metadata)
+                                metadata
+                                (complete-with-action action candidates string predicate))))
+                (cand (completing-read "Select process: " collection nil t)))
+          (detached-process-id (gethash cand process-table)))))))
 
 ;;;;; Tabulated List Interface
 
