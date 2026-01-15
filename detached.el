@@ -1542,14 +1542,6 @@ if one already exists."
     (detached-edit-process-note process-id)
     (message "No detached process in current context")))
 
-(defun detached-switch-to-metadata ()
-  "Switch to buffer with metadata from PROCESS."
-  (interactive nil detached-mode)
-  (if-let* ((detached-display-buffer-action '(display-buffer-same-window))
-             (detached-process-id (detached-buffer-process-id)))
-    (detached-org-show-process-metadata (detached-db-get-process detached-process-id))
-    (message "No detached process in current context")))
-
 ;;;;; Async functions
 
 (defun detached-async-shell-command-output (command callback)

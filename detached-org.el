@@ -289,36 +289,6 @@ With prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
       (forward-line -1)
       (insert (format "\n%s" metadata-table)))))
 
-(defun detached-org-show-process-metadata (process-id)
-  "Show the process with PROCESS-ID's metadata."
-  (interactive (list
-                 (if (eq major-mode 'detached-ui-process-mode)
-                   (tabulated-list-get-id)
-                   (detached-ui-select-process))))
-  (when process-id
-    ;; TODO: This does not work anymore
-    (let* ((detached--process-config `(:process-mode metadata))
-            (detached-process-id process-id)
-            (metadata nil)
-            ;; (metadata (detached-process-metadata detached-process-id))
-            (buffer (get-buffer-create
-                      (detached--get-buffer-name detached-process-id 'metadata))))
-      (with-current-buffer buffer
-        (erase-buffer)
-        (insert "| Name | Value |\n")
-        (insert "|------+-------|\n")
-        (dolist (entry metadata)
-          (when-let ((name (plist-get entry :key))
-                      (value (plist-get entry :value))
-                      (is-displayable (plist-get entry :is-displayable)))
-            (insert (format "| %s | %s |\n" name value))))
-        (goto-char (point-min))
-        (org-mode)
-        (org-table-align)
-        (detached--enable-in-buffer)
-        (select-window
-          (display-buffer buffer detached-display-buffer-action))))))
-
 (defun detached-org-update-babel-result (&optional all)
   "Update the result of the org babel block at point.
 With prefix argument ALL, update all babel blocks with detached
