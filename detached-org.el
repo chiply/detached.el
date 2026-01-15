@@ -417,9 +417,8 @@ Returns the generated content as a string."
 
       (insert ":END:\n\n")
 
-      ;; TODO: Debug why this breaks
-      ;; (when-let ((note-content (detached-note-content process-note)))
-      ;;   (insert "\n\n%s\n\n" note-content))
+      (when-let ((note-content (detached-note-content process-note)))
+        (insert (format "%s\n\n" note-content)))
       
       ;; Iterate through inputs
       (dolist (input inputs)
