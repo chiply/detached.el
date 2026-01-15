@@ -195,9 +195,6 @@ Each function is called with INPUT-ID as argument."
 (defvar detached--process-config nil
   "The configuration for the detached process.")
 
-(defvar-local detached--buffer-history-count 0
-  "The history count in the current buffer.")
-
 ;;;; Macros
 
 (defmacro with-detached-process (&rest args)
@@ -1063,9 +1060,7 @@ Signals an error if required parameters are not provided."
                    (shell-history-file-name (detached-process-hist process-id :relative-path t)))))
 
   ;; Persistent hooks/advices (these have no effect if `detached' is not enabled in the buffer)
-  (add-hook 'shell-mode-hook #'detached--comint-save-history-on-kill)
   (add-hook 'shell-mode-hook #'detached--comint-redraw-prompt)
-  (add-hook 'shell-mode-hook #'detached--comint-set-history)
   (add-hook 'shell-mode-hook #'detached--comint-no-echo)
   (add-hook 'shell-mode-hook #'detached--enable-in-buffer)
   (advice-add 'comint-read-input-ring :around #'detached-comint-read-input-ring)
@@ -1138,14 +1133,7 @@ Signals an error if required parameters are not provided."
                             :command (ring-ref comint-input-ring 0)
                             :process-id id
                             :working-directory working-directory)))
-            (detached-collect-metadata input-id))))
-
-      ;; Only update this if we are running `detached'
-      (setq detached--buffer-history-count (1+ detached--buffer-history-count))
-
-      ;; Write history to file
-      (let ((comint-input-ring-file-name (detached-process-hist id)))
-        (comint-write-input-ring)))))
+            (detached-collect-metadata input-id)))))))
 
 (defun detached-debug-message (level context format &rest args)
   "Log a debug message at LEVEL with CONTEXT, FORMAT, and ARGS.
@@ -1435,41 +1423,6 @@ if one already exists."
               (comint-simple-send proc new-string))))
          (detached--process-config (list :process-mode 'exit)))
     (comint-send-input)))
-
-(defun detached-shell-command ()
-  "Start a detached process in `shell'."
-  (interactive nil shell-mode)
-  (if detached-shell-enabled
-    (with-detached-process
-      :origin 'shell
-      :body (let ((comint-input-sender #'detached--shell-input-sender))
-              (comint-send-input)))
-    (message "`detached-shell-enabled' is nil")))
-
-(defun detached-shell-command-attach (process-id)
-  "Attach to a detached process with PROCESS-ID's command in `shell'."
-  (interactive (list
-                 (detached-ui-select-process
-                   (lambda (process)
-                     (and (detached-process-running-p process)
-                       (detached-process-command-p process)
-                       (detached-process-current-host-p process)))))
-    shell-mode)
-  (if-let* ((detached-process-id process-id)
-             (comint-input-sender #'detached--shell-input-sender))
-    (with-detached-process
-      :process-mode 'attach
-      :body (comint-send-input))
-    (message "No active command to attach to on %s" (detached--get-host))))
-
-(defun detached-shell-command-detach ()
-  "Detach current process in `shell'."
-  (interactive nil shell-mode)
-  (when-let* ((is-attached detached-buffer-process)
-               (shell-process (get-buffer-process (current-buffer))))
-    (comint-simple-send shell-process "\C-\\")
-    (detached--disable-in-buffer (detached-get-process
-                                   (detached-buffer-process-id)))))
 
 (defun detached-shell-output-parser (process-id)
   "Parse the output of the process with PROCESS-ID and update its inputs."
@@ -1937,44 +1890,6 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   (when-let* ((process-id detached-process-id)
                (is-session (detached-process-session-p process-id)))
     (setq comint-process-echoes t)))
-
-(defun detached--comint-save-history-on-kill ()
-  "Add hook to save history when killing current buffer."
-  (add-hook 'kill-buffer-hook #'detached--comint-save-history 0 t))
-
-(defun detached--comint-save-history ()
-  "Save history from current `comint' process."
-  (let* ((ring comint-input-ring)
-          (index (ring-length ring))
-          (count detached--buffer-history-count)
-          (partial-history-file comint-input-ring-file-name)
-          (process-id (detached-buffer-process-id))
-          (process (and detached-buffer-process (detached-get-process process-id))))
-
-    ;; Write partial history to comint history file
-    (when (and (or (not process) (not (detached-process-session-p process-id)))
-            comint-input-ring-file-name)
-      (with-temp-buffer
-        (while (> count 0)
-          (setq count (1- count))
-          (insert (ring-ref ring (+ index count)) comint-input-ring-separator))
-        (detached-debug-message 'debug "save-history"
-          "partial history: %s to file: %s" (buffer-string) partial-history-file)
-        (append-to-file (point-min) (point-max) partial-history-file)))))
-
-(defun detached--comint-set-history ()
-  "Set process history if process is a session."
-  (when-let* ((process-id detached-process-id)
-               (is-session (detached-process-session-p process-id))
-               ;; TODO: Create a customizable list of allowed origins
-               ;; The reason for this is that we want to avoid
-               ;; processes like ob-shell to write to the history even
-               ;; though that is a session
-               (is-allowed (member (detached-process-origin process-id)
-                             '(shell))))
-    (detached-db-execute
-      "UPDATE processes SET history = CASE WHEN history IS NULL THEN ? ELSE history END WHERE ID = ?;"
-      `(,(expand-file-name comint-input-ring-file-name) ,process-id))))
 
 (defun detached--comint-parse-output (output inputs &optional process-terminated)
   "Parse OUTPUT and associate with INPUTS in order.
