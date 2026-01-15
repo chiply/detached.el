@@ -70,6 +70,7 @@
 (defun detached-monitor-setup ()
   "Enable an idle timer which triggers monitor update."
   (unless detached-monitor--update-timer
+    (detached-monitor--update)
     (setq detached-monitor--update-timer
       (run-with-idle-timer detached-monitor-update-interval t
         #'detached-monitor--update))
