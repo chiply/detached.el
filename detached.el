@@ -695,6 +695,13 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
       (detached-db-get-process-persistent-history process-id)
       :content)))
 
+(defun detached-process-monitored-p (process-or-id)
+  "Return t if PROCESS-OR-ID is being monitored."
+  (not
+    (null
+      (detached-monitor--get-directory-watch
+        (detached-process-directory process-or-id)))))
+
 (defun detached-comint-read-input-ring (fn &rest args)
   "Alter the `comint-input-ring-file-name' before calling FN with ARGS."
   (if-let* ((has-process detached-process-id)
