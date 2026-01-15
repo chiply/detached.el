@@ -817,13 +817,13 @@ Signals an error if required parameters are not provided."
   (cl-check-type process-id (not null) "process-id is required")
   (cl-check-type content string)
   (cl-check-type mode (not null) "mode is required")
-
-  (detached-db-add-note
-    (list
-      :content content
-      :title (detached--note-title-parser content)
-      :mode (symbol-name mode)
-      :process-id process-id)))
+  (let ((parsed-content (detached--note-parser content)))
+    (detached-db-add-note
+      (list
+        :content (plist-get parsed-content :body)
+        :title (plist-get parsed-content :title)
+        :mode (symbol-name mode)
+        :process-id process-id))))
 
 (cl-defun detached-add-persistent-history (&key process-id file content)
   "Add a process persistent history to the detached database.
@@ -851,6 +851,10 @@ Signals an error if required parameters are not provided."
 (defun detached-input-set (input-id key value)
   "Set the KEY to the VALUE of the input with the INPUT-ID."
   (detached-db-update-input `(,key ,value) input-id))
+
+(defun detached-note-set (process-id key value)
+  "Set the KEY to the VALUE of the note with the PROCESS-ID."
+  (detached-db-update-process-note `(,key ,value) process-id))
 
 ;;;;; Input
 
@@ -1320,10 +1324,11 @@ The command does not support deletion of running processes."
   (when-let* ((process-id (detached-buffer-process-id))
                (content (buffer-string)))
     (if (detached-db-process-has-note-p process-id)
-      (detached-db-update-process-note
-        (list :content content
-          :title (detached--note-title-parser content))
-        process-id)
+      (let* ((parsed-content (detached--note-parser content))
+              (title (plist-get parsed-content :title))
+              (body (plist-get parsed-content :body)))
+        (detached-note-set process-id :title title)
+        (detached-note-set process-id :content body))
       (detached-add-note
         :process-id process-id
         :content content
@@ -2039,11 +2044,12 @@ the `comint-input-ring' is used instead to the record the history."
     (when (string-match regex file)
       (string-to-number (match-string 1 file)))))
 
-(defun detached--note-title-parser (content)
-  "Return the title of the content."
-  (string-trim
-    (replace-regexp-in-string "^[*#]*\\s-*" ""
-      (car (split-string content "\n")))))
+(defun detached--note-parser (content)
+  "Return a plist with title and body of the content."
+  (let ((lines (split-string content "\n")))
+    (let ((title (string-trim (replace-regexp-in-string "^[*#]*\\s-*" "" (car lines))))
+           (body (string-trim (string-join (cdr lines) "\n"))))
+      (list :title title :body body))))
 
 (defun detached--enable-in-buffer ()
   "Function to conditionally enable `detached-mode' in current buffer."

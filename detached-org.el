@@ -393,13 +393,16 @@ Returns the generated content as a string."
             (detached-process-inputs process-id)))
          (language (or (alist-get (detached-process-origin process-id)
                          detached-org-origin-lang)
-                     (alist-get 'default detached-org-origin-lang))))
+                     (alist-get 'default detached-org-origin-lang)))
+         (process-note (detached-process-note process-id)))
     (with-temp-buffer
       (org-mode)
       
       ;; Insert heading with properties
       (insert (make-string level ?*))
-      (insert (format " Process ID %d\n" process-id))
+      (if-let* ((note-title (detached-note-title process-note)))
+        (insert (format " %s\n" note-title))
+        (insert (format " Process ID %d\n" process-id)))
       (insert ":PROPERTIES:\n")
 
       ;; Insert header-args for the determined language if it exists in detached-org-header-args
@@ -413,6 +416,10 @@ Returns the generated content as a string."
         (insert (format ":header-args:%s: %s\n" language args-string)))
 
       (insert ":END:\n\n")
+
+      ;; TODO: Debug why this breaks
+      ;; (when-let ((note-content (detached-note-content process-note)))
+      ;;   (insert "\n\n%s\n\n" note-content))
       
       ;; Iterate through inputs
       (dolist (input inputs)
