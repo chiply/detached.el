@@ -702,6 +702,17 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
       (detached-monitor--get-directory-watch
         (detached-process-directory process-or-id)))))
 
+(defun detached-process-at-point ()
+  "Return the process-id for process at point."
+  (cond ((detached-buffer-process-id)
+          (detached-buffer-process-id))
+    ((eq 'detached-ui-process-mode major-mode)
+      (tabulated-list-get-id))
+    ((and (eq 'org-mode major-mode)
+       (detached-org-uuid-at-point))
+      (detached-org-process-id (detached-org-uuid-at-point)))
+    (t nil)))
+
 (defun detached-comint-read-input-ring (fn &rest args)
   "Alter the `comint-input-ring-file-name' before calling FN with ARGS."
   (if-let* ((has-process detached-process-id)
@@ -1160,11 +1171,9 @@ the source of the message. FORMAT and ARGS are passed to
 (defun detached-attach-process (process-id)
   "Attach to detached process with PROCESS-ID."
   (interactive (list
-                 (if (eq major-mode 'detached-ui-process-mode)
-                   (tabulated-list-get-id)
-                   (detached-ui-select-process
-                     (lambda (candidate)
-                       (detached-process-running-p candidate))))))
+                 (detached-select-process-dwim
+                   (lambda (process)
+                     (detached-process-running-p process)))))
   (if-let ((buffer (detached-process-buffer process-id 'attach)))
     (select-window
       (display-buffer buffer detached-display-buffer-action))
@@ -1200,13 +1209,18 @@ the source of the message. FORMAT and ARGS are passed to
                   (goto-char (point-max)))))
       (message "No running process to tail"))))
 
+(defun detached-select-process-dwim (&optional process-predicate)
+  "Select process."
+  (if current-prefix-arg
+    (detached-ui-select-process process-predicate)
+    (or (detached-process-at-point)
+      (detached-ui-select-process process-predicate))))
+
 (defun detached-view-process (process-id &optional compile)
   "View the output of a detached process with PROCESS-ID.
 
 Optionally if COMPILE is t then mimic compilation mode."
-  (interactive (list (if (eq major-mode 'detached-ui-process-mode)
-                       (tabulated-list-get-id)
-                       (detached-ui-select-process))))
+  (interactive (list (detached-select-process-dwim)))
   (when-let* ((detached-process-id process-id)
                (detached--process-config (list :process-mode (if compile 'compile 'view)))
                (buffer (get-buffer-create (detached--get-buffer-name detached-process-id
@@ -1232,20 +1246,16 @@ Optionally if COMPILE is t then mimic compilation mode."
 
 (defun detached-compile-process (process-id)
   "View the output of a detached process with PROCESS-ID in compilation mode."
-  (interactive (list
-                 (if (eq major-mode 'detached-ui-process-mode)
-                   (tabulated-list-get-id)
-                   (detached-ui-select-process))))
+  (interactive (list (detached-select-process-dwim)))
   (when process-id
     (detached-view-process process-id 'compile)))
 
 (defun detached-terminate-process (process-id)
   "Terminate the detached process with PROCESS-ID."
   (interactive (list
-                 (if (eq major-mode 'detached-ui-process-mode)
-                   (tabulated-list-get-id)
-                   (detached-ui-select-process (lambda (process)
-                                                 (detached-process-running-p process))))))
+                 (detached-select-process-dwim
+                   (lambda (process)
+                     (detached-process-running-p process)))))
   (if-let* ((default-directory (detached-process-working-directory process-id))
              (id process-id)
              (buffer (get-buffer-create (detached--get-buffer-name process-id 'terminate))))
@@ -1296,9 +1306,7 @@ Optionally if COMPILE is t then mimic compilation mode."
   "Delete process with PROCESS-ID.
 
 The command does not support deletion of running processes."
-  (interactive (list (if (eq major-mode 'detached-ui-process-mode)
-                       (tabulated-list-get-id)
-                       (detached-ui-select-process))))
+  (interactive (list (detached-select-process-dwim)))
   (when process-id
     (if (detached-process-running-p process-id)
       (message "Can't delete a running process")
@@ -1307,12 +1315,8 @@ The command does not support deletion of running processes."
 
 (defun detached-edit-process-note (process-id)
   "Open a dedicated buffer to update the process with PROCESS-ID's note."
-  (interactive (list
-                 (if (eq major-mode 'detached-ui-process-mode)
-                   (tabulated-list-get-id)
-                   (detached-ui-select-process))))
+  (interactive (list (detached-select-process-dwim)))
   (let ((detached-process-id process-id))
-    ;; NOTE: Process not needed for the rest
     (when-let* ((buffer (get-buffer-create (detached--get-buffer-name detached-process-id 'note)))
                  (detached--process-config (list :process-mode 'note)))
       (let ((note (detached-process-note process-id)))
@@ -1343,10 +1347,7 @@ The command does not support deletion of running processes."
 
 (defun detached-copy-process-output (process-id)
   "Copy process with PROCESS-ID's output to clipboard."
-  (interactive (list
-                 (if (eq major-mode 'detached-ui-process-mode)
-                   (tabulated-list-get-id)
-                   (detached-ui-select-process))))
+  (interactive (list (detached-select-process-dwim)))
   (when process-id
     (with-temp-buffer
       (insert (detached-process-output process-id))
@@ -1354,10 +1355,7 @@ The command does not support deletion of running processes."
 
 (defun detached-copy-process-command (process-id)
   "Copy process with PROCESS-ID's command to clipboard."
-  (interactive (list
-                 (if (eq major-mode 'detached-ui-process-mode)
-                   (tabulated-list-get-id)
-                   (detached-ui-select-process))))
+  (interactive (list (detached-select-process-dwim)))
   (when process-id
     (kill-new (detached-process-command process-id))))
 
@@ -1384,7 +1382,8 @@ Optionally use provided BUFFER and NAME."
                    (detached-ui-select-process
                      (lambda (process)
                        (and (detached-process-running-p process)
-                         (string= (detached-process-name process) name)))))))
+                         (string= (detached-process-name process) name)))
+                     'auto-select))))
         (detached-attach-process process-id)
         ;; Create new process
         (let* ((buffer-name (format "*%s*" name))
