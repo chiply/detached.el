@@ -253,7 +253,6 @@
                    :directory "/tmp/detached"
                    :start_time 1
                    :end_time 3
-                   :duration 2
                    :exit-code 0)))
             (process2-id
               (detached-db-add-process
@@ -263,7 +262,6 @@
                    :directory "/tmp/detached"
                    :start_time 5
                    :end_time 6
-                   :duration 1
                    :exit-code 128)))
 
             ;; Add inputs
@@ -287,13 +285,13 @@
               (process1 (seq-elt processes 1)))
         (should (equal process1
                   '(:id 1 :origin "shell" :status "running" :name "process1" :directory
-                     "/tmp/detached" :start-time 1.0 :end-time 3.0 :duration 2.0
+                     "/tmp/detached" :start-time 1.0 :end-time 3.0
                      :exit-code 0 :attach nil :type nil :input-count 1 :note-title
                      "Checking out home" :metadata nil
                      :command "cd /home" :working-directory "/tmp")))
         (should (equal process2
                   '(:id 2 :origin "compile" :status "terminated" :name "process2"
-                     :directory "/tmp/detached" :start-time 5.0 :end-time 6.0 :duration 1.0
+                     :directory "/tmp/detached" :start-time 5.0 :end-time 6.0
                      :exit-code 128 :attach nil :type nil :input-count 1 :note-title "Compiling" :metadata nil
                      :command "ls -la" :working-directory "/home")))))))
 

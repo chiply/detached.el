@@ -551,7 +551,6 @@ Each collector is responsible for calling `detached-add-metadata' itself."
 
 (defun detached-process-duration (process-or-id)
   "Return duration of PROCESS-OR-ID."
-  ;; TODO: Update to use duration of process once it is implemented
   (- (or (detached-process-end-time process-or-id)
        (time-to-seconds))
     (detached-process-start-time process-or-id)))

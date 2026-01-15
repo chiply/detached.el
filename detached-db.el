@@ -50,7 +50,6 @@
                      "output_parser_fn TEXT"
                      "start_time REAL"
                      "end_time REAL"
-                     "duration REAL"
                      "status TEXT"
                      "exit_code INTEGER"
                      "history TEXT" ;; TODO: Rename
@@ -533,7 +532,7 @@ Returns the number of rows updated."
           "SELECT
          processes.id, processes.origin, processes.status,
          processes.name, processes.directory,
-         processes.start_time, processes.end_time, processes.duration,
+         processes.start_time, processes.end_time,
          processes.exit_code, processes.attach, processes.type,
          (SELECT COUNT(*)
           FROM inputs
