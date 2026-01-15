@@ -707,15 +707,14 @@ NAME, ATTACH-FN, and OUTPUT-PARSER-FN are optional."
   (cl-check-type origin (not null) "origin is required")
   (cl-check-type directory (not null) "directory is required")
 
-  (let* ((process `(:origin ,(symbol-name origin)
-                     :directory ,directory
-                     :type ,(symbol-name (or type 'command))
-                     :log-type ,(symbol-name (or log-type 'text))
-                     :dtach-type ,(symbol-name (or dtach-type 'command))
-                     :start-time ,(time-to-seconds)
-                     :status "initialized")))
-    (detached-debug-message 'debug "add" "process with this default content: %s" process)
-    (detached-debug-message 'debug "add" "process with output parser:%s" output-parser-fn)
+  (let* ((process (list
+                    :origin (symbol-name origin)
+                    :directory directory
+                    :type (symbol-name (or type 'command))
+                    :log-type (symbol-name (or log-type 'text))
+                    :dtach-type (symbol-name (or dtach-type 'command))
+                    :start-time (time-to-seconds)
+                    :status "initialized")))
     (when name
       (setq process (plist-put process :name name)))
     (when output-parser-fn
@@ -733,10 +732,11 @@ PROMPT is optional."
   (cl-check-type process-id (not null) "process-id is required")
   (cl-check-type working-directory (not null) "working-directory is required")
 
-  (let ((input `(:process-id ,process-id
-                  :command ,command
-                  :start-time ,(time-to-seconds)
-                  :working-directory ,working-directory)))
+  (let ((input (list
+                 :process-id process-id
+                 :command command
+                 :start-time (time-to-seconds)
+                 :working-directory working-directory)))
     (when prompt
       (setq input (plist-put input :prompt prompt)))
     (detached-db-add-input input)))
@@ -748,7 +748,7 @@ INPUT-ID AND KEY required; VALUE and IS-DISPLAYABLE is optional."
   (cl-check-type key (not null) "key is required")
 
   (detached-db-add-input-metadata
-    `(:key ,key :value ,value :is-displayable ,is-displayable)
+    (list :key key :value value :is-displayable is-displayable)
     input-id))
 
 (cl-defun detached-add-output (&key output process-id input-id)
@@ -777,10 +777,11 @@ Signals an error if required parameters are not provided."
   (cl-check-type mode (not null) "mode is required")
 
   (detached-db-add-note
-    `(:content ,content
-       :title ,(detached--note-title-parser content)
-       :mode ,(symbol-name mode)
-       :process-id ,process-id)))
+    (list
+      :content content
+      :title (detached--note-title-parser content)
+      :mode (symbol-name mode)
+      :process-id process-id)))
 
 ;;;;; Setters
 
@@ -1145,7 +1146,7 @@ Optionally if COMPILE is t then mimic compilation mode."
                        (tabulated-list-get-id)
                        (detached-ui-select-process))))
   (when-let* ((detached-process-id process-id)
-               (detached--process-config `(:process-mode ,(if compile 'compile 'view)))
+               (detached--process-config (list :process-mode (if compile 'compile 'view)))
                (buffer (get-buffer-create (detached--get-buffer-name detached-process-id
                                             (if compile 'compile 'view)))))
     (with-current-buffer buffer
@@ -1251,7 +1252,7 @@ The command does not support deletion of running processes."
   (let ((detached-process-id process-id))
     ;; NOTE: Process not needed for the rest
     (when-let* ((buffer (get-buffer-create (detached--get-buffer-name detached-process-id 'note)))
-                 (detached--process-config `(:process-mode note)))
+                 (detached--process-config (list :process-mode 'note)))
       (let ((note (detached-process-note process-id)))
         (with-current-buffer buffer
           (erase-buffer)
@@ -1269,8 +1270,8 @@ The command does not support deletion of running processes."
                (content (buffer-string)))
     (if (detached-db-process-has-note-p process-id)
       (detached-db-update-process-note
-        `(:content ,content
-           :title ,(detached--note-title-parser content))
+        (list :content content
+          :title (detached--note-title-parser content))
         process-id)
       (detached-add-note
         :process-id process-id
@@ -1361,7 +1362,7 @@ if one already exists."
             ;; when in `detached' shell mode.
             (let ((new-string (format "exec sh -c %s" (shell-quote-argument string))))
               (comint-simple-send proc new-string))))
-         (detached--process-config `(:process-mode exit)))
+         (detached--process-config (list :process-mode 'exit)))
     (comint-send-input)))
 
 (defun detached-shell-command ()
@@ -1725,7 +1726,7 @@ Works with local and TRAMP paths."
                 ('note 'note)
                 ('metadata 'metadata)
                 (_ 'other))))
-    (setq detached-buffer-process `(:id ,detached-process-id :mode ,mode))))
+    (setq detached-buffer-process (list :id detached-process-id :mode mode))))
 
 (cl-defun detached--process-create-cmd (process-id &key (return-type 'list))
   "Return command to create a `detached' process with PROCESS-ID.
@@ -1734,18 +1735,18 @@ Works with local and TRAMP paths."
   (with-connection-local-variables
     (let* ((return-string (eq return-type 'string))
             (command  (if (eq (detached-process-log-type process-id) 'terminal)
-                        `(,detached-dtach-program
-                           "-c" ,(detached-process-socket process-id :relative-path t)
-                           "-z" "-r" "none" ,detached-process-shell "-c"
-                           ,(if return-string
-                              (format "\"%s\"" (detached--process-script-cmd process-id return-string))
-                              (detached--process-script-cmd process-id return-string)))
-                        `(,detached-dtach-program
-                           "-c" ,(detached-process-socket process-id :relative-path t)
-                           "-z" "-r" "none" ,detached-process-shell "-c"
-                           ,(if return-string
-                              (format "\"%s\"" (detached--process-tee-cmd process-id return-string))
-                              (detached--process-tee-cmd process-id return-string))))))
+                        (list detached-dtach-program
+                          "-c" (detached-process-socket process-id :relative-path t)
+                          "-z" "-r" "none" detached-process-shell "-c"
+                          (if return-string
+                            (format "\"%s\"" (detached--process-script-cmd process-id return-string))
+                            (detached--process-script-cmd process-id return-string)))
+                        (list detached-dtach-program
+                          "-c" (detached-process-socket process-id :relative-path t)
+                          "-z" "-r" "none" detached-process-shell "-c"
+                          (if return-string
+                            (format "\"%s\"" (detached--process-tee-cmd process-id return-string))
+                            (detached--process-tee-cmd process-id return-string))))))
       (if return-string
         (string-join command " ")
         command))))
@@ -1786,7 +1787,7 @@ Works with local and TRAMP paths."
   Optionally specify the RETURN-TYPE."
   (with-connection-local-variables
     (let* ((socket (detached-process-socket process-or-id :relative-path t))
-            (command `(,detached-dtach-program "-a" ,socket)))
+            (command (list detached-dtach-program "-a" socket)))
       (if (eq 'list return-type)
         command
         (string-join command " ")))))
@@ -1796,10 +1797,10 @@ Works with local and TRAMP paths."
   (let* ((log (detached-process-log process-or-id
                 :relative-path t)))
     (if detached-tail-context-limit
-      `(,detached-tail-program "-F" "-n" ,(number-to-string detached-tail-context-limit) ,log)
-      `(,detached-process-shell "-c" ,(format "%s %s; %s -F -n 0 %s"
-                                        detached-cat-program log
-                                        detached-tail-program log)))))
+      (list detached-tail-program "-F" "-n" (number-to-string detached-tail-context-limit) log)
+      (list detached-process-shell "-c" (format "%s %s; %s -F -n 0 %s"
+                                          detached-cat-program log
+                                          detached-tail-program log)))))
 
 (defun detached--set-process-config (key value)
   "Set KEY to VALUE in process config."

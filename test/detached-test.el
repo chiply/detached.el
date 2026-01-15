@@ -176,13 +176,13 @@
                     :log-type 'text )))
 
       ;; Terminal process log
-      (should (equal `("dtach" "-c" "/tmp/foo/detached_process_1.socket" "-z" "-r" "none" "bash" "-c" "script")
+      (should (equal '("dtach" "-c" "/tmp/foo/detached_process_1.socket" "-z" "-r" "none" "bash" "-c" "script")
                 (detached--process-create-cmd terminal-log-process-id)))
       (should (string= "dtach -c /tmp/foo/detached_process_1.socket -z -r none bash -c \"script\""
                 (detached--process-create-cmd terminal-log-process-id :return-type 'string)))
 
       ;; Text process log
-      (should (equal `("dtach" "-c" "/tmp/foo/detached_process_2.socket" "-z" "-r" "none" "bash" "-c" "tee")
+      (should (equal '("dtach" "-c" "/tmp/foo/detached_process_2.socket" "-z" "-r" "none" "bash" "-c" "tee")
                 (detached--process-create-cmd text-log-process-id)))
       (should (string= "dtach -c /tmp/foo/detached_process_2.socket -z -r none bash -c \"tee\""
                 (detached--process-create-cmd text-log-process-id :return-type 'string))))))
