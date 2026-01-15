@@ -67,10 +67,12 @@ Each entry is (LANGUAGE . PLIST) where PLIST contains the header arguments."
 (defcustom detached-org-origin-lang
   '((ob-python . python)
      (default . shell))
-  "Alist mapping Org Babel source block origins to programming languages for detached execution.
-Each element is of the form (ORIGIN . LANGUAGE), where ORIGIN is a symbol representing the
-block execution origin, and LANGUAGE is the language symbol used by detached. The 'default key
-is a special entry used as a fallback language when no specific mapping is found."
+  "Alist mapping Org Babel source block origins to programming
+languages for detached execution.  Each element is of the form
+(ORIGIN. LANGUAGE). The default key is a special entry used as a
+fallback language when no specific mapping is found."
+  :type '(alist :key-type symbol
+           :value-type symbol)
   :group 'detached-org)
 
 ;;;; Functions
