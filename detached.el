@@ -722,13 +722,16 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
       ;; Load persistent history
       (let* ((persistent-history (detached-process-persistent-history-content detached-process-id))
               (process-history (seq-rest (detached-process-commands 1)))
+              (process-history-content (concat (string-join process-history "\n") "\n"))
               (temp-file (make-temp-file "detached-input-ring-")))
         (with-temp-file temp-file
           (insert persistent-history)
-          (when process-history (insert (string-join process-history "\n"))))
+          (when process-history (insert process-history-content)))
         (unwind-protect
-          (let ((comint-input-ring-file-name temp-file))
+          (progn
+            (setq comint-input-ring-file-name temp-file)
             (apply fn args))
+          (setq comint-input-ring-file-name nil)
           (delete-file temp-file)))))
 
   ;; Normal case
