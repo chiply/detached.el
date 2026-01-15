@@ -469,10 +469,6 @@ Each collector is responsible for calling `detached-add-metadata' itself."
   "Return the exit code for PROCESS-OR-ID."
   (detached--get-process-data process-or-id :exit-code))
 
-(defun detached-process-history (process-or-id)
-  "Return the recorded history file of PROCESS-OR-ID."
-  (detached--get-process-data process-or-id :history))
-
 (defun detached-process-number-of-input (process-or-id)
   "Return number of inputs registered to PROCESS-OR-ID."
   (or
@@ -610,12 +606,6 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 
 Make the path relative to the process host if RELATIVE-PATH is t."
   (detached--process-file process-or-id :extension ".detached" :relative-path relative-path))
-
-(cl-defun detached-process-hist (process-or-id &key (relative-path nil))
-  "Return path to hist file for PROCESS-OR-ID.
-
-Make the path relative to the process host if RELATIVE-PATH is t."
-  (detached--process-file process-or-id :extension ".hist" :relative-path relative-path))
 
 (defun detached-process-buffer (process-or-id &optional mode)
   "Return the buffer where PROCESS-OR-ID is in the specific MODE.
@@ -1055,8 +1045,8 @@ Signals an error if required parameters are not provided."
                 (get-buffer-create
                   (generate-new-buffer-name (format "*%s*" (detached-process-name process-id)))))))
         (shell buffer))
-      :overrides (((getenv "HISTFILE") "")
-                   (shell-history-file-name (detached-process-hist process-id :relative-path t)))))
+      ;; TODO: Is this override needed? since we have the advice?
+      :overrides (((getenv "HISTFILE") ""))))
 
   ;; Persistent hooks/advices (these have no effect if `detached' is not enabled in the buffer)
   (add-hook 'shell-mode-hook #'detached--comint-redraw-prompt)
@@ -1249,7 +1239,7 @@ Optionally if COMPILE is t then mimic compilation mode."
     (cl-letf* (((getenv "HISTFILE") "")
                 (tramp-histfile-override t)
                 (comint-input-ring-file-name nil)
-                (termination-delay 1.0)
+                (termination-delay 3.0)
                 (comint-exec-hook
                   `(,(lambda ()
                        (run-with-timer termination-delay nil

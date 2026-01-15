@@ -494,18 +494,17 @@ The default value is 0 if no exit code is found in the OUTPUT."
 (defun detached-monitor--write-comint-history (process-id)
   "Write process with PROCESS-ID's `comint' history to file."
   (when-let* ((is-session (detached-process-session-p process-id))
-               (history-is-set (detached-process-history process-id))
-               (history (seq-rest (detached-process-commands process-id)))
+               (process-history (seq-rest (detached-process-commands process-id)))
+               (persistent-history-file (detached-process-persistent-history-file process-id))
                (separator comint-input-ring-separator))
-    (detached-debug-message 'debug "write-history" "append history [%s] for process: %s" history process-id)
+    (detached-debug-message 'debug "write-history" "append history [%s] for process: %s" process-history process-id)
     (detached-async-append-to-file
-      (format "%s\n" (string-join history separator))
-      (detached-process-history process-id)
+      (format "%s\n" (string-join process-history separator))
+      persistent-history-file
       (lambda (success)
-        (detached-debug-message 'debug "write-history" "history appended with success: %s" success)
-        (detached-async-delete-file
-          (detached-process-hist process-id)
-          #'ignore)))))
+        (when success
+          (detached-debug-message 'debug "write-history" "delete persistent-history for process: %s" process-id)
+          (detached-db-execute "DELETE FROM persistent_history WHERE process_id = ?;" `(,process-id)))))))
 
 (defun detached-monitor--terminate-tail-process (process-id)
   "Terminate any tail buffer of with PROCESS-ID."

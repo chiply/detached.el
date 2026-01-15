@@ -51,9 +51,7 @@
                      "start_time REAL"
                      "end_time REAL"
                      "status TEXT"
-                     "exit_code INTEGER"
-                     "history TEXT" ;; TODO: Rename
-                     ))
+                     "exit_code INTEGER"))
      ("inputs" . ("id INTEGER PRIMARY KEY"
                    "command TEXT"
                    "start_time REAL"
