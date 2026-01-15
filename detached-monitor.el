@@ -495,14 +495,15 @@ The default value is 0 if no exit code is found in the OUTPUT."
   "Write process with PROCESS-ID's `comint' history to file."
   (when-let* ((is-session (detached-process-session-p process-id))
                (process-history (seq-rest (detached-process-commands process-id)))
-               (persistent-history-file (detached-process-persistent-history-file process-id))
-               (separator comint-input-ring-separator))
+               (process-history-content (format "%s\n" (string-join process-history comint-input-ring-separator)))
+               (persistent-history-file (detached-process-persistent-history-file process-id)))
     (detached-debug-message 'debug "write-history" "append history [%s] for process: %s" process-history process-id)
     (detached-async-append-to-file
-      (format "%s\n" (string-join process-history separator))
+      process-history-content
       persistent-history-file
       (lambda (success)
-        (when success
+        (if (not success)
+          (detached-debug-message 'warning "write-history" "failed to write persistent-history for process: %s" process-id)
           (detached-debug-message 'debug "write-history" "delete persistent-history for process: %s" process-id)
           (detached-db-execute "DELETE FROM persistent_history WHERE process_id = ?;" `(,process-id)))))))
 

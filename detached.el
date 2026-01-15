@@ -836,7 +836,7 @@ Signals an error if required parameters are not provided."
 
   (detached-db-add-process-persistent-history
     (list :process-id process-id
-      :file file
+      :file (expand-file-name file)
       :content content)))
 
 ;;;;; Setters
