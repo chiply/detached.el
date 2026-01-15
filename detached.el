@@ -526,7 +526,7 @@ Each collector is responsible for calling `detached-add-metadata' itself."
 
 (defun detached-process-attach-fn (process-or-id)
   "Return the attach function for PROCESS-OR-ID."
-  (intern (detached--get-process-data process-or-id :attach)))
+  (intern (detached--get-process-data process-or-id :attach-fn)))
 
 (defun detached-parse-process-output (process-or-id)
   "Parse the output of the PROCESS-OR-ID."
@@ -762,7 +762,7 @@ NAME, ATTACH-FN, and OUTPUT-PARSER-FN are optional."
     (when output-parser-fn
       (setq process (plist-put process :output-parser-fn (symbol-name output-parser-fn))))
     (when attach-fn
-      (setq process (plist-put process :attach (symbol-name attach-fn))))
+      (setq process (plist-put process :attach-fn (symbol-name attach-fn))))
     (detached-debug-message 'debug "add" "process with content: %s" process)
     (detached-db-add-process process)))
 

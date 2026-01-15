@@ -286,13 +286,13 @@
         (should (equal process1
                   '(:id 1 :origin "shell" :status "running" :name "process1" :directory
                      "/tmp/detached" :start-time 1.0 :end-time 3.0
-                     :exit-code 0 :attach nil :type nil :input-count 1 :note-title
+                     :exit-code 0 :attach-fn nil :type nil :input-count 1 :note-title
                      "Checking out home" :metadata nil
                      :command "cd /home" :working-directory "/tmp")))
         (should (equal process2
                   '(:id 2 :origin "compile" :status "terminated" :name "process2"
                      :directory "/tmp/detached" :start-time 5.0 :end-time 6.0
-                     :exit-code 128 :attach nil :type nil :input-count 1 :note-title "Compiling" :metadata nil
+                     :exit-code 128 :attach-fn nil :type nil :input-count 1 :note-title "Compiling" :metadata nil
                      :command "ls -la" :working-directory "/home")))))))
 
 ;;;;; Delete

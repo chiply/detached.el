@@ -46,7 +46,7 @@
                      "dtach_type TEXT"
                      "directory TEXT"
                      "name TEXT"
-                     "attach TEXT" ;; TODO: Rename
+                     "attach_fn TEXT"
                      "output_parser_fn TEXT"
                      "start_time REAL"
                      "end_time REAL"
@@ -531,7 +531,7 @@ Returns the number of rows updated."
          processes.id, processes.origin, processes.status,
          processes.name, processes.directory,
          processes.start_time, processes.end_time,
-         processes.exit_code, processes.attach, processes.type,
+         processes.exit_code, processes.attach_fn, processes.type,
          (SELECT COUNT(*)
           FROM inputs
           WHERE inputs.process_id = processes.id) AS input_count,
