@@ -1322,7 +1322,7 @@ The command does not support deletion of running processes."
       (let ((note (detached-process-note process-id)))
         (with-current-buffer buffer
           (erase-buffer)
-          (when-let ((title (detached-note-title note)))
+          (let ((title (detached-note-title note)))
             (insert (concat "* " (unless (string-empty-p title) title))))
           (when-let ((body (detached-note-content note))
                       (not-empty (not (string-empty-p body))))
