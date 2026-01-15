@@ -407,14 +407,14 @@ Accepts the following ARGS:
                   :type (detached--get-process-config :process-type)
                   :log-type (detached--get-process-config :log-type)
                   :dtach-type (detached--get-process-config :dtach-type)
-                  :directory (expand-file-name process-directory)
+                  :directory process-directory
                   :name (detached--get-process-config :name)
                   :attach-fn attach-fn
                   :output-parser-fn (detached--get-process-config :output-parser-fn)))
               (input-id (detached-add-input
                           :command command
                           :process-id process-id
-                          :working-directory (expand-file-name working-directory))))
+                          :working-directory working-directory)))
 
         ;; Collect metadata
         (detached-collect-metadata input-id)
@@ -748,7 +748,7 @@ NAME, ATTACH-FN, and OUTPUT-PARSER-FN are optional."
 
   (let* ((process (list
                     :origin (symbol-name origin)
-                    :directory directory
+                    :directory (expand-file-name directory)
                     :type (symbol-name (or type 'command))
                     :log-type (symbol-name (or log-type 'text))
                     :dtach-type (symbol-name (or dtach-type 'command))
@@ -775,7 +775,7 @@ PROMPT is optional."
                  :process-id process-id
                  :command command
                  :start-time (time-to-seconds)
-                 :working-directory working-directory)))
+                 :working-directory (expand-file-name working-directory))))
     (when prompt
       (setq input (plist-put input :prompt prompt)))
     (detached-db-add-input input)))
