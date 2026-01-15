@@ -164,10 +164,11 @@ Optionally provide a PREDICATE to filter the candidates with."
 
 (defun detached-ui-status-str (process)
   "Return string if PROCESS has failed."
-  (pcase (detached-process-status process)
-    ("terminated" (if (= (detached-process-exit-code process) 0) "" "!"))
-    ("running" "*")
-    (_ "")))
+  (cond ((detached-process-terminated-p process)
+          (if (detached-process-failed-p process) "!" ""))
+    ((detached-process-running-p process)
+      (if (detached-process-monitored-p process) "*" "?"))
+    (t "")))
 
 (defun detached-ui-creation-str (process)
   "Return PROCESS's creation time."
