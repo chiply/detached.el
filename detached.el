@@ -695,6 +695,59 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
   "Return the first command of the process-id."
   (seq-first (detached-process-commands process-id)))
 
+(defun detached-process-persistent-history-file (process-or-id)
+  "Return the persistent history file for the PROCESS-OR-ID."
+  (when-let ((process-id (detached-process-id process-or-id)))
+    (plist-get
+      (detached-db-get-process-persistent-history process-id)
+      :file)))
+
+(defun detached-process-persistent-history-content (process-or-id)
+  "Return the persistent history content for the PROCESS-OR-ID."
+  (when-let ((process-id (detached-process-id process-or-id)))
+    (plist-get
+      (detached-db-get-process-persistent-history process-id)
+      :content)))
+
+(defun detached-comint-read-input-ring (fn &rest args)
+  "Alter the `comint-input-ring-file-name' before calling FN with ARGS."
+  (if-let* ((has-process detached-process-id)
+             (is-session (detached-process-session-p detached-process-id)))
+
+    ;; Detached session
+    (if-let* ((no-persistent-history (not (detached-process-persistent-history-file detached-process-id)))
+               (persistent-history-supported
+                 (member (detached-process-origin detached-process-id)
+                   '(shell)))
+               (persistent-file comint-input-ring-file-name)
+               (persistent-content
+                 (with-temp-buffer
+                   (insert-file-contents-literally persistent-file)
+                   (buffer-string))))
+
+      ;; Initialize persistent history
+      (progn
+        (detached-add-persistent-history
+          :process-id detached-process-id
+          :file persistent-file
+          :content persistent-content)
+        (apply fn args))
+
+      ;; Load persistent history
+      (let* ((persistent-history (detached-process-persistent-history-content detached-process-id))
+              (process-history (seq-rest (detached-process-commands 1)))
+              (temp-file (make-temp-file "detached-input-ring-")))
+        (with-temp-file temp-file
+          (insert persistent-history)
+          (when process-history (insert (string-join process-history "\n"))))
+        (unwind-protect
+          (let ((comint-input-ring-file-name temp-file))
+            (apply fn args))
+          (delete-file temp-file)))))
+
+  ;; Normal case
+  (apply fn args))
+
 ;;;;; Adders
 
 (cl-defun detached-add-process (&key origin type log-type dtach-type
@@ -782,6 +835,23 @@ Signals an error if required parameters are not provided."
       :title (detached--note-title-parser content)
       :mode (symbol-name mode)
       :process-id process-id)))
+
+(cl-defun detached-add-persistent-history (&key process-id file content)
+  "Add a process persistent history to the detached database.
+
+PROCESS-ID is the unique identifier for the detached process (required).
+FILE is the name of the persistent history file (required).
+CONTENT is the content of the persistent history file (required).
+
+Signals an error if required parameters are not provided."
+  (cl-check-type process-id (not null) "process-id is required")
+  (cl-check-type file string)
+  (cl-check-type content string)
+
+  (detached-db-add-process-persistent-history
+    (list :process-id process-id
+      :file file
+      :content content)))
 
 ;;;;; Setters
 
@@ -998,6 +1068,7 @@ Signals an error if required parameters are not provided."
   (add-hook 'shell-mode-hook #'detached--comint-set-history)
   (add-hook 'shell-mode-hook #'detached--comint-no-echo)
   (add-hook 'shell-mode-hook #'detached--enable-in-buffer)
+  (advice-add 'comint-read-input-ring :around #'detached-comint-read-input-ring)
   (advice-add 'shell :around #'detached--shell-override-history))
 
 ;;;;; Other

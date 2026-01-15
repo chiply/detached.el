@@ -98,6 +98,18 @@
 
 ;;;;; Get
 
+(ert-deftest detached-db-get-process-persistent-history ()
+  "Test that getting the history of a process works."
+  (detached-db-test-with-temp-database
+    (let* ((process1-id (detached-db-add-process '(:origin "shell")))
+            (process2-id (detached-db-add-process '(:origin "compile")))
+            (history-id (detached-db-add-process-persistent-history
+                          (list :process-id process1-id
+                            :file "~/.bash_history"
+                            :content "ls\nls-la"))))
+      (should (detached-db-get-process-persistent-history process1-id))
+      (should (not (detached-db-get-process-persistent-history process2-id))))))
+
 (ert-deftest detached-db-test-get-process-output ()
   "Test that getting a process output works."
   (detached-db-test-with-temp-database

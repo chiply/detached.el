@@ -76,6 +76,11 @@
                   "content TEXT"
                   "mode TEXT"
                   "FOREIGN KEY (process_id) REFERENCES processes(id) ON DELETE CASCADE"))
+     ("persistent_history" . ("id INTEGER PRIMARY KEY"
+                               "process_id INTEGER UNIQUE"
+                               "file TEXT"
+                               "content TEXT"
+                               "FOREIGN KEY (process_id) REFERENCES processes(id) ON DELETE CASCADE"))
      ("process_outputs" . ("process_id INTEGER"
                             "output_id INTEGER"
                             "PRIMARY KEY (process_id, output_id)"
@@ -123,6 +128,10 @@
 (defun detached-db-add-note (note)
   "Add NOTE to the database and return its id."
   (detached-db-insert "notes" note))
+
+(defun detached-db-add-process-persistent-history (history)
+  "Add HISTORY to the database and return its id."
+  (detached-db-insert "persistent_history" history))
 
 (defun detached-db-add-process-output (output process-id)
   "Add OUTPUT to the database.
@@ -208,6 +217,12 @@ If PROCESS-IDS is provided (a list of integers), only return those processes."
   "Return the process with PROCESS-ID note."
   (car
     (detached-db-get "SELECT * FROM notes WHERE process_id = ?"
+      `(,process-id))))
+
+(defun detached-db-get-process-persistent-history (process-id)
+  "Return the persistent-history for process with PROCESS-ID."
+  (car
+    (detached-db-get "SELECT * FROM persistent_history WHERE process_id = ?"
       `(,process-id))))
 
 (defun detached-db-get-process-output (process-id)
