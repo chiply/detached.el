@@ -64,6 +64,15 @@ Each entry is (LANGUAGE . PLIST) where PLIST contains the header arguments."
            :value-type plist)
   :group 'detached-org)
 
+(defcustom detached-org-origin-lang
+  '((ob-python . python)
+     (default . shell))
+  "Alist mapping Org Babel source block origins to programming languages for detached execution.
+Each element is of the form (ORIGIN . LANGUAGE), where ORIGIN is a symbol representing the
+block execution origin, and LANGUAGE is the language symbol used by detached. The 'default key
+is a special entry used as a fallback language when no specific mapping is found."
+  :group 'detached-org)
+
 ;;;; Functions
 
 (defun detached-org-uuid (input-id)
@@ -381,7 +390,10 @@ Returns the generated content as a string."
   (let ((inputs
           (if (detached-process-session-p process-id)
             (seq-rest (detached-process-inputs process-id))
-            (detached-process-inputs process-id))))
+            (detached-process-inputs process-id)))
+         (language (or (alist-get (detached-process-origin process-id)
+                         detached-org-origin-lang)
+                     (alist-get 'default detached-org-origin-lang))))
     (with-temp-buffer
       (org-mode)
       
@@ -390,17 +402,15 @@ Returns the generated content as a string."
       (insert (format " Process ID %d\n" process-id))
       (insert ":PROPERTIES:\n")
 
-      ;; Insert header-args for each configured language
-      (dolist (lang-config detached-org-header-args)
-        (let* ((lang (car lang-config))
-                (args-plist (copy-sequence (cdr lang-config)))
-                ;; Override session if provided
-                (args-plist (if session-name
-                              (setq args-plist
-                                (plist-put args-plist :session session-name))
-                              args-plist))
-                (args-string (detached-org--plist-to-header-args args-plist)))
-          (insert (format ":header-args:%s: %s\n" lang args-string))))
+      ;; Insert header-args for the determined language if it exists in detached-org-header-args
+      (when-let* ((lang-config (alist-get language detached-org-header-args))
+                   (args-plist (copy-sequence lang-config))
+                   ;; Override session if provided
+                   (args-plist (if session-name
+                                 (plist-put args-plist :session session-name)
+                                 args-plist))
+                   (args-string (detached-org--plist-to-header-args args-plist)))
+        (insert (format ":header-args:%s: %s\n" language args-string)))
 
       (insert ":END:\n\n")
       
@@ -411,7 +421,7 @@ Returns the generated content as a string."
                 (working-dir (plist-get input :working-directory)))
           
           ;; Insert source block
-          (insert (format "#+begin_src shell :dir %s\n" (or working-dir "~")))
+          (insert (format "#+begin_src %s :dir %s\n" language (or working-dir "~")))
           (insert command)
           (insert "\n#+end_src\n")
           
