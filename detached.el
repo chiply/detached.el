@@ -659,6 +659,35 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
 
 ;;;;; Process revised
 
+(defun detached--process-description (process-id)
+  (let* ((processes (detached-db-get-processes (list process-id)))
+          (process (seq-first processes))
+          (process-table (make-hash-table :test #'equal
+                           :size (length processes)))
+          (candidates (seq-map #'detached-process-identifier processes))
+          (identifier (detached-process-identifier process)))
+    (puthash identifier process process-table)
+    (string-join
+      (seq-first
+        (detached-ui--affixation-function candidates process-table))
+      "")))
+
+(defun detached-describe-process (process-id)
+  "Describe process with PROCESS-ID."
+  (interactive (list (detached-select-process-dwim)))
+  (let ((description (detached--process-description process-id))
+         (buffer (get-buffer-create
+                   (detached--get-buffer-name "description"))))
+    (with-current-buffer buffer
+      (let ((inhibit-read-only t))
+        (erase-buffer)
+        (cd (detached-process-working-directory process-id))
+        (insert description))
+      (view-mode)
+      (select-window
+        (display-buffer buffer))
+      (goto-char (point-min)))))
+
 (defun detached-process (process-id)
   "Return the process with the PROCESS-ID."
   (detached-db-get-process process-id))
@@ -2132,6 +2161,7 @@ Optionally create hidden buffer if HIDDEN is t."
     (define-key map (kbd "t") 'detached-tail-process)
     (define-key map (kbd "v") 'detached-view-process)
     (define-key map (kbd "w") 'detached-copy-process-output)
+    (define-key map (kbd ".") 'detached-describe-process)
     map)
   "Keymap for detached commands.")
 
