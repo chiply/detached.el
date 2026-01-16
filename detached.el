@@ -1222,6 +1222,7 @@ the source of the message. FORMAT and ARGS are passed to
                    (detached-ui-select-process
                      (lambda (process)
                        (detached-process-running-p process))))))
+  ;; TODO: Should we kill the current tailed process before tailing a new?
   (if-let ((buffer (detached-process-buffer process-id 'tail)))
     (select-window
       (display-buffer buffer detached-display-buffer-action))
