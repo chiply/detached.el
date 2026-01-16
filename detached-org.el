@@ -232,10 +232,12 @@ Returns the result content as a string, or nil if no result exists."
 ;;;; Commands
 
 (defun detached-org-view-process (process-id &optional session-name)
-  "Generate an org-mode buffer with source blocks from PROCESS-ID's inputs/outputs.
-Opens a new buffer with a Process ID heading and properties.
+  "Generate an org-mode buffer with source blocks from PROCESS-ID's
+inputs/outputs.  Opens a new buffer with a Process ID heading and
+properties.
 
-With double prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
+With double prefix argument, prompt for SESSION-NAME to use in the org
+  babel blocks."
   (interactive (list (detached-select-process-dwim)
                  (when (equal current-prefix-arg '(16))
                    (read-string "Session name: "))))
@@ -252,10 +254,12 @@ With double prefix argument, prompt for SESSION-NAME to use in the org babel blo
         (display-buffer buffer detached-display-buffer-action)))))
 
 (defun detached-org-insert-process (process-id &optional session-name)
-  "Insert PROCESS-ID's outputs as org source blocks into current buffer.
-Inserts as a subheading at point with PROCESS-ID heading and properties.
+  "Insert PROCESS-ID's outputs as org source blocks into current
+buffer.  Inserts as a subheading at point with PROCESS-ID heading and
+properties.
 
-With double prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
+With double prefix argument, prompt for SESSION-NAME to use in the org
+  babel blocks."
   (interactive (list (detached-select-process-dwim)
                  (when (equal current-prefix-arg '(16))
                    (read-string "Session name: ")))
