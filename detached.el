@@ -1222,9 +1222,11 @@ the source of the message. FORMAT and ARGS are passed to
 Optionally if COMPILE is t then mimic compilation mode."
   (interactive (list (detached-select-process-dwim)))
   (when-let* ((detached-process-id process-id)
-               (detached--process-config (list :process-mode (if compile 'compile 'view)))
-               (buffer (get-buffer-create (detached--get-buffer-name
-                                            (if compile 'compile 'view)))))
+               (detached--process-config
+                 (list :process-mode (if compile 'compile 'view)))
+               (buffer (get-buffer-create
+                         (detached--get-buffer-name
+                           (if compile 'compile 'view)))))
     (with-current-buffer buffer
       (let ((buffer-read-only nil))
         (erase-buffer)
@@ -1233,7 +1235,7 @@ Optionally if COMPILE is t then mimic compilation mode."
           (insert-file-contents (detached-process-log process-id)))
         (detached-output-mode)
         (detached--enable-in-buffer)
-        (setq default-directory (detached-process-working-directory process-id))
+        (cd (detached-process-working-directory process-id))
         (when compile
           (compilation-minor-mode)
           (setq-local font-lock-defaults '(compilation-mode-font-lock-keywords t))

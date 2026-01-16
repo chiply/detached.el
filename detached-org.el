@@ -244,6 +244,7 @@ With double prefix argument, prompt for SESSION-NAME to use in the org babel blo
     (detached-parse-process-output process-id)
     (with-current-buffer buffer
       (erase-buffer)
+      (cd (detached-process-working-directory process-id))
       (org-mode)
       (insert (detached-org--generate-babel-blocks process-id session-name 1))
       (goto-char (point-min))
@@ -267,12 +268,16 @@ With double prefix argument, prompt for SESSION-NAME to use in the org babel blo
   (interactive nil org-mode)
   (when-let* ((org-uuid (detached-org-uuid-at-point))
                (output (detached-org-output org-uuid))
-               (buffer (get-buffer-create (format "*%s*" org-uuid))))
+               (buffer (get-buffer-create (detached--get-buffer-name 'org-results))))
     (with-current-buffer buffer
-      (erase-buffer)
-      (org-mode)
-      (insert output)
+      (let ((inhibit-read-only t))
+        (erase-buffer)
+        (cd (detached-process-working-directory
+              (detached-org-process-id org-uuid)))
+        (org-mode)
+        (insert output))
       (goto-char (point-min))
+      (view-mode)
       (pop-to-buffer (current-buffer)))))
 
 (defun detached-org-insert-metadata ()
