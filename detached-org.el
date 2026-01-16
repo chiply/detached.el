@@ -394,7 +394,8 @@ Returns the generated content as a string."
 
       (insert ":END:\n\n")
 
-      (when-let ((note-content (detached-note-content process-note)))
+      (when-let* ((note-content (detached-note-content process-note))
+                   (not-empty (not (string-empty-p note-content))))
         (insert (format "%s\n\n" note-content)))
       
       ;; Iterate through inputs
