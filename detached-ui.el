@@ -311,7 +311,8 @@ property in LIST-FORMAT."
 (define-derived-mode detached-ui-process-mode tabulated-list-mode "Detached"
   "Major mode for browsing detached processes in a table."
   (setq tabulated-list-padding 2)
-  (set-keymap-parent detached-ui-process-mode-map detached-action-map))
+  (set-keymap-parent detached-ui-process-mode-map detached-action-map)
+  (define-key detached-ui-process-mode-map (kbd "g") #'revert-buffer))
 
 (provide 'detached-ui)
 
