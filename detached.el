@@ -2178,6 +2178,21 @@ Optionally create hidden buffer if HIDDEN is t."
   :lighter " Detached-Note"
   :keymap (let ((map (make-sparse-keymap)))
             map))
+(defvar detached-action-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "a") 'detached-attach-process)
+    (define-key map (kbd "c") 'detached-compile-process)
+    (define-key map (kbd "D") 'detached-delete-process)
+    (define-key map (kbd "K") 'detached-terminate-process)
+    (define-key map (kbd "l") 'detached-ui-list-processes)
+    (define-key map (kbd "n") 'detached-edit-process-note)
+    (define-key map (kbd "o") 'detached-org-view-process)
+    (define-key map (kbd "s") 'detached-shell)
+    (define-key map (kbd "t") 'detached-tail-process)
+    (define-key map (kbd "v") 'detached-view-process)
+    (define-key map (kbd "w") 'detached-copy-process-output)
+    map)
+  "Keymap for detached commands.")
 
 (provide 'detached)
 
