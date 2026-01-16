@@ -1198,7 +1198,7 @@ the source of the message. FORMAT and ARGS are passed to
       (display-buffer buffer detached-display-buffer-action))
     (if-let* ((detached-process-id process-id)
                (default-directory (detached-process-working-directory process-id))
-               (buffer (get-buffer-create (detached--get-buffer-name detached-process-id 'tail))))
+               (buffer (get-buffer-create (detached--get-buffer-name 'tail))))
       (with-detached-process
         :process-mode 'tail
         :body (progn (make-comint-in-buffer (format "detached-tail-%s" detached-process-id)
@@ -1223,7 +1223,7 @@ Optionally if COMPILE is t then mimic compilation mode."
   (interactive (list (detached-select-process-dwim)))
   (when-let* ((detached-process-id process-id)
                (detached--process-config (list :process-mode (if compile 'compile 'view)))
-               (buffer (get-buffer-create (detached--get-buffer-name detached-process-id
+               (buffer (get-buffer-create (detached--get-buffer-name
                                             (if compile 'compile 'view)))))
     (with-current-buffer buffer
       (let ((buffer-read-only nil))
@@ -1257,7 +1257,7 @@ Optionally if COMPILE is t then mimic compilation mode."
                      (detached-process-running-p process)))))
   (if-let* ((default-directory (detached-process-working-directory process-id))
              (id process-id)
-             (buffer (get-buffer-create (detached--get-buffer-name process-id 'terminate))))
+             (buffer (generate-new-buffer (detached--get-buffer-name 'terminate))))
     ;; TODO: Do we need to make sure we are monitoring the directory before issuing a termination?
     (cl-letf* (((getenv "HISTFILE") "")
                 (tramp-histfile-override t)
@@ -1316,7 +1316,7 @@ The command does not support deletion of running processes."
   "Open a dedicated buffer to update the process with PROCESS-ID's note."
   (interactive (list (detached-select-process-dwim)))
   (let ((detached-process-id process-id))
-    (when-let* ((buffer (get-buffer-create (detached--get-buffer-name detached-process-id 'note)))
+    (when-let* ((buffer (get-buffer-create (detached--get-buffer-name 'note)))
                  (detached-process-id process-id)
                  (detached--process-config (list :process-mode 'note)))
       (let ((note (detached-process-note process-id)))
@@ -2034,9 +2034,14 @@ the `comint-input-ring' is used instead to the record the history."
     (<= (or (cdr (assq level levels)) 0)
       (or (cdr (assq detached-debug-level levels)) 0))))
 
-(defun detached--get-buffer-name (process-or-id mode)
-  "Get the buffer-name for PROCESS-OR-ID when in MODE."
-  (format "detached-process[%s]:%s" mode process-or-id))
+(defun detached--get-buffer-name (suffix &optional hidden)
+  "Get the buffer-name with SUFFIX.
+
+Optionally create hidden buffer if HIDDEN is t."
+  (let ((name (format "*detached-process-%s*" suffix)))
+    (when hidden
+      (setq name (concat " " name)))
+    name))
 
 (defun detached--file-process-id (filename)
   "Return the process-id from the FILENAME if it matches the expected pattern."

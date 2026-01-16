@@ -97,9 +97,8 @@ therefore incorrectly is considered running unless we test if it is
 possible to attach to them or not."  
   (cl-letf* ((detached-process-id (detached-process-id process-or-id))
               (default-directory (detached-process-directory detached-process-id))
-              (buffer (get-buffer-create
-                        (format " *%s*"
-                          (detached--get-buffer-name detached-process-id 'cleanup)))))
+              (buffer (generate-new-buffer
+                        (detached--get-buffer-name 'cleanup 'hidden))))
     (with-detached-process :process-mode 'attach
       :body (cl-letf* ((process-id detached-process-id)
                         ((getenv "HISTFILE") "")

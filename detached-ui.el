@@ -97,7 +97,8 @@
   "Select a process through `completing-read'.
 
 Optionally provide a PREDICATE to filter the candidates with.
-Optionally provide AUTO-SELECT to t if a single candidate should be selected automatically."
+Optionally provide AUTO-SELECT to t if a single candidate should be
+selected automatically."
   (let* ((processes (detached-get-processes))
           (sorted-processes (seq-sort-by #'detached-process-start-time #'> processes))
           (filtered-processes (if predicate
