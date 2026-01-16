@@ -235,14 +235,12 @@ Returns the result content as a string, or nil if no result exists."
   "Generate an org-mode buffer with source blocks from PROCESS-ID's inputs/outputs.
 Opens a new buffer with a Process ID heading and properties.
 
-With prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
-  (interactive (list (if (eq major-mode 'detached-ui-process-mode)
-                       (tabulated-list-get-id)
-                       (detached-ui-select-process))
-                 (when current-prefix-arg
+With double prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
+  (interactive (list (detached-select-process-dwim)
+                 (when (equal current-prefix-arg '(16))
                    (read-string "Session name: "))))
   (let* ((buffer (get-buffer-create
-                   (detached--get-buffer-name process-id 'org))))
+                   (detached--get-buffer-name 'org))))
     (detached-parse-process-output process-id)
     (with-current-buffer buffer
       (erase-buffer)
@@ -256,11 +254,9 @@ With prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
   "Insert PROCESS-ID's outputs as org source blocks into current buffer.
 Inserts as a subheading at point with PROCESS-ID heading and properties.
 
-With prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
-  (interactive (list (if (eq major-mode 'detached-ui-process-mode)
-                       (tabulated-list-get-id)
-                       (detached-ui-select-process))
-                 (when current-prefix-arg
+With double prefix argument, prompt for SESSION-NAME to use in the org babel blocks."
+  (interactive (list (detached-select-process-dwim)
+                 (when (equal current-prefix-arg '(16))
                    (read-string "Session name: ")))
     org-mode)
   (let* ((level (1+ (or (org-current-level) 0))))
