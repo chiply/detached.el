@@ -2177,7 +2177,11 @@ Optionally create hidden buffer if HIDDEN is t."
   "Minor mode for viewing detached process notes."
   :lighter " Detached-Note"
   :keymap (let ((map (make-sparse-keymap)))
-            map))
+            map)
+  (if detached-note-mode
+    (add-hook 'kill-buffer-hook #'detached-save-process-note nil t)
+    (remove-hook 'kill-buffer-hook #'detached-save-process-note t)))
+
 (defvar detached-action-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "a") 'detached-attach-process)
