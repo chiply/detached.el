@@ -739,7 +739,7 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
 
       ;; Load persistent history
       (let* ((persistent-history (detached-process-persistent-history-content detached-process-id))
-              (process-history (seq-rest (detached-process-commands 1)))
+              (process-history (seq-rest (detached-process-commands detached-process-id)))
               (process-history-content (concat (string-join process-history "\n") "\n"))
               (temp-file (make-temp-file "detached-input-ring-")))
         (with-temp-file temp-file
