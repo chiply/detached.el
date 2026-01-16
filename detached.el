@@ -1297,8 +1297,9 @@ Optionally if COMPILE is t then mimic compilation mode."
 
 (defun detached--terminate-process-cleanup (process-id buffer)
   "Cleanup after a process with PROCESS-ID has been interrupted."
-  (detached-debug-message 'debug "terminate" "send kill buffer for process: %s" process-id)
-  (detached-monitor-cleanup-socket process-id)
+  (unless (detached-process-terminated-p process-id)
+    (detached-debug-message 'debug "terminate" "send kill buffer for process: %s" process-id)
+    (detached-monitor-cleanup-socket process-id))
   (with-current-buffer buffer
     (let ((kill-buffer-query-functions nil))
       (kill-buffer))))
