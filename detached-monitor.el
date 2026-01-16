@@ -126,7 +126,8 @@ possible to attach to them or not."
                   (when (string-match-p "^exited abnormally.*" event)
                     (detached-debug-message 'debug "monitor-cleanup"
                       "process: %s exited abnormally" process-id)
-                    (detached-monitor--cleanup-socket-delete-socket process-id))))))))
+                    (detached-monitor--cleanup-socket-delete-socket process-id)
+                    (detached-monitor--cleanup-socket-kill-buffer buffer))))))))
 
 (defun detached-monitor--cleanup-socket-delete-socket (process-id)
   "Delete the socket for the PROCESS-ID."

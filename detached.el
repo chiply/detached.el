@@ -1288,7 +1288,7 @@ Optionally if COMPILE is t then mimic compilation mode."
                      (detached-process-running-p process)))))
   (if-let* ((default-directory (detached-process-working-directory process-id))
              (id process-id)
-             (buffer (generate-new-buffer (detached--get-buffer-name 'terminate))))
+             (buffer (generate-new-buffer (detached--get-buffer-name 'terminate 'hidden))))
     ;; TODO: Do we need to make sure we are monitoring the directory before issuing a termination?
     (cl-letf* (((getenv "HISTFILE") "")
                 (tramp-histfile-override t)
@@ -1302,7 +1302,7 @@ Optionally if COMPILE is t then mimic compilation mode."
                            (detached-debug-message 'info "terminate" "running for process: %s" id)
                            (with-current-buffer buffer
                              (cl-letf* ((dtach-command (detached--process-attach-cmd id :return-type 'string)))
-                               (comint-simple-send (get-buffer-process (current-buffer)) dtach-command)
+                               (comint-simple-send (get-buffer-process buffer) dtach-command)
                                (detached-debug-message 'debug "terminate" "attach to process: %s" id)
                                (run-with-timer termination-delay nil
                                  (lambda ()
@@ -1310,7 +1310,8 @@ Optionally if COMPILE is t then mimic compilation mode."
                                    (detached--terminate-process-send-interrupt id buffer)
                                    ;; Cleanup
                                    (run-with-timer termination-delay nil
-                                     (detached--terminate-process-cleanup id buffer))))))))))))
+                                     (lambda ()
+                                       (detached--terminate-process-cleanup id buffer)))))))))))))
       ;; Start an interactive shell
       (make-comint-in-buffer (format "detached-terminate-%s" id) buffer detached-process-shell nil "-i"))
     (message "No running process to terminate")))
@@ -1326,7 +1327,9 @@ Optionally if COMPILE is t then mimic compilation mode."
 
 (defun detached--terminate-process-cleanup (process-id buffer)
   "Cleanup after a process with PROCESS-ID has been interrupted."
-  (unless (detached-process-terminated-p process-id)
+  (detached-debug-message 'debug "terminate" "process-cleanup called with inputs %s:%s" process-id buffer)
+  (if (detached-process-terminated-p process-id)
+    (detached-debug-message 'debug "terminate" "cleanup not required for process: %s" process-id)
     (detached-debug-message 'debug "terminate" "send kill buffer for process: %s" process-id)
     (detached-monitor-cleanup-socket process-id))
   (with-current-buffer buffer
