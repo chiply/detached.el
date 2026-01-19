@@ -1290,7 +1290,9 @@ the source of the message. FORMAT and ARGS are passed to
     (detached-ui-select-process process-predicate)
     (or (when-let* ((process-id (detached-process-at-point))
                      (existing-process (detached-process-exist-p process-id)))
-          (when (funcall process-predicate process-id)
+          (if process-predicate
+            (and (funcall process-predicate process-id)
+              process-id)
             process-id))
       (detached-ui-select-process process-predicate))))
 
