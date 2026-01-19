@@ -663,6 +663,14 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
 
 ;;;;; Process revised
 
+(defun detached-valid-process-p (process-id &optional predicate)
+  "Return t if PROCESS-ID is valid.
+Optionally check if it fulfill the predicate."
+  (and (numberp process-id)
+    (detached-process-exist-p process-id)
+    (or (null predicate)
+      (funcall predicate process-id))))
+
 (defun detached--process-description (process-id)
   (let* ((processes (detached-db-get-processes (list process-id)))
           (process (seq-first processes))
@@ -1212,49 +1220,47 @@ the source of the message. FORMAT and ARGS are passed to
   "Attach to detached process with PROCESS-ID."
   (interactive (list
                  (detached-select-process-dwim
-                   (lambda (process)
-                     (detached-process-running-p process)))))
-  (if-let ((buffer (detached-process-buffer process-id 'attach)))
-    (select-window
-      (display-buffer buffer detached-display-buffer-action))
-    (if-let* ((detached-process-id process-id)
-               (default-directory (detached-process-working-directory process-id))
-               (attach-fun (detached-process-attach-fn process-id)))
-      (if (functionp attach-fun)
-        (funcall attach-fun process-id)
-        (message "Attach function `%s' doesn't exist" attach-fun))
-      (message "No running process to attach to"))))
+                   #'detached-process-running-p)))
+  (when (detached-valid-process-p process-id
+          #'detached-process-running-p)
+    (if-let ((buffer (detached-process-buffer process-id 'attach)))
+      (select-window
+        (display-buffer buffer detached-display-buffer-action))
+      (when-let* ((detached-process-id process-id)
+                   (default-directory (detached-process-working-directory process-id))
+                   (attach-fun (detached-process-attach-fn process-id)))
+        (if (functionp attach-fun)
+          (funcall attach-fun process-id)
+          (message "Attach function `%s' doesn't exist" attach-fun))))))
 
 (defun detached-tail-process (process-id)
   "Tail a detached process with PROCESS-ID."
-  (interactive (list
-                 (if (eq major-mode 'detached-ui-process-mode)
-                   (tabulated-list-get-id)
-                   (detached-ui-select-process
-                     (lambda (process)
-                       (detached-process-running-p process))))))
-  ;; TODO: Should we kill the current tailed process before tailing a new?
-  (if-let ((buffer (detached-process-buffer process-id 'tail)))
-    (select-window
-      (display-buffer buffer detached-display-buffer-action))
-    (if-let* ((detached-process-id process-id)
-               (default-directory (detached-process-working-directory process-id))
-               (buffer (get-buffer-create (detached--get-buffer-name 'tail))))
-      (with-detached-process
-        :process-mode 'tail
-        :body (progn (make-comint-in-buffer (format "detached-tail-%s" detached-process-id)
-                       buffer "detached" nil nil)
-                (select-window
-                  (display-buffer buffer detached-display-buffer-action))
-                (with-current-buffer buffer
-                  (goto-char (point-max)))))
-      (message "No running process to tail"))))
+  (interactive (list (detached-select-process-dwim #'detached-process-running-p)))
+  (when (detached-valid-process-p process-id #'detached-process-running-p)
+    (if-let ((buffer (detached-process-buffer process-id 'tail)))
+      (select-window
+        (display-buffer buffer detached-display-buffer-action))
+      ;; TODO: Should we kill the current tailed process before tailing a new?
+      (when-let* ((detached-process-id process-id)
+                   (default-directory (detached-process-working-directory process-id))
+                   (buffer (get-buffer-create (detached--get-buffer-name 'tail))))
+        (with-detached-process
+          :process-mode 'tail
+          :body (progn (make-comint-in-buffer (format "detached-tail-%s" detached-process-id)
+                         buffer "detached" nil nil)
+                  (select-window
+                    (display-buffer buffer detached-display-buffer-action))
+                  (with-current-buffer buffer
+                    (goto-char (point-max)))))))))
 
 (defun detached-select-process-dwim (&optional process-predicate)
   "Select process."
   (if current-prefix-arg
     (detached-ui-select-process process-predicate)
-    (or (detached-process-at-point)
+    (or (when-let* ((process-id (detached-process-at-point))
+                     (existing-process (detached-process-exist-p process-id)))
+          (when (funcall process-predicate process-id)
+            process-id))
       (detached-ui-select-process process-predicate))))
 
 (defun detached-view-process (process-id &optional compile)
@@ -1262,7 +1268,8 @@ the source of the message. FORMAT and ARGS are passed to
 
 Optionally if COMPILE is t then mimic compilation mode."
   (interactive (list (detached-select-process-dwim)))
-  (when-let* ((detached-process-id process-id)
+  (when-let* ((valid-process (detached-valid-process-p process-id))
+               (detached-process-id process-id)
                (detached--process-config
                  (list :process-mode (if compile 'compile 'view)))
                (buffer (get-buffer-create
@@ -1289,18 +1296,18 @@ Optionally if COMPILE is t then mimic compilation mode."
 (defun detached-compile-process (process-id)
   "View the output of a detached process with PROCESS-ID in compilation mode."
   (interactive (list (detached-select-process-dwim)))
-  (when process-id
+  (when (detached-valid-process-p process-id)
     (detached-view-process process-id 'compile)))
 
 (defun detached-terminate-process (process-id)
   "Terminate the detached process with PROCESS-ID."
   (interactive (list
                  (detached-select-process-dwim
-                   (lambda (process)
-                     (detached-process-running-p process)))))
-  (if-let* ((default-directory (detached-process-working-directory process-id))
-             (id process-id)
-             (buffer (generate-new-buffer (detached--get-buffer-name 'terminate 'hidden))))
+                   #'detached-process-running-p)))
+  (when-let* ((valid-process (detached-valid-process-p process-id #'detached-process-running-p))
+               (default-directory (detached-process-working-directory process-id))
+               (id process-id)
+               (buffer (generate-new-buffer (detached--get-buffer-name 'terminate 'hidden))))
     ;; TODO: Do we need to make sure we are monitoring the directory before issuing a termination?
     (cl-letf* (((getenv "HISTFILE") "")
                 (tramp-histfile-override t)
@@ -1325,8 +1332,7 @@ Optionally if COMPILE is t then mimic compilation mode."
                                      (lambda ()
                                        (detached--terminate-process-cleanup id buffer)))))))))))))
       ;; Start an interactive shell
-      (make-comint-in-buffer (format "detached-terminate-%s" id) buffer detached-process-shell nil "-i"))
-    (message "No running process to terminate")))
+      (make-comint-in-buffer (format "detached-terminate-%s" id) buffer detached-process-shell nil "-i"))))
 
 (defun detached--terminate-process-send-interrupt (process-id buffer)
   "Interrupt process with PROCESS-ID in BUFFER."
@@ -1352,33 +1358,31 @@ Optionally if COMPILE is t then mimic compilation mode."
   "Delete process with PROCESS-ID.
 
 The command does not support deletion of running processes."
-  (interactive (list (detached-select-process-dwim)))
-  (when process-id
-    (if (detached-process-running-p process-id)
-      (message "Can't delete a running process")
-      ;; TODO: Should trigger deletion of related buffers
-      (detached-db-delete-process process-id))))
+  (interactive (list (detached-select-process-dwim #'detached-process-terminated-p)))
+  (when (detached-valid-process-p process-id #'detached-process-terminated-p)
+    (detached-db-delete-process process-id)))
 
 (defun detached-edit-process-note (process-id)
   "Open a dedicated buffer to update the process with PROCESS-ID's note."
   (interactive (list (detached-select-process-dwim)))
-  (let ((detached-process-id process-id))
-    (when-let* ((buffer (get-buffer-create (detached--get-buffer-name 'note)))
-                 (detached-process-id process-id)
-                 (detached--process-config (list :process-mode 'note)))
-      (let ((note (detached-process-note process-id)))
-        (with-current-buffer buffer
-          (erase-buffer)
-          (let ((title (detached-note-title note)))
-            (insert (concat "* " (unless (string-empty-p title) title))))
-          (when-let ((body (detached-note-content note))
-                      (not-empty (not (string-empty-p body))))
-            (insert (concat "\n\n" body)))
-          (funcall (or (detached-note-major-mode note) detached-note-major-mode))
-          (detached-note-mode)
-          (detached--enable-in-buffer))
-        (select-window
-          (display-buffer buffer detached-display-buffer-action))))))
+  (when-let* ((valid-process (detached-valid-process-p process-id))
+               (detached-process-id process-id)
+               (buffer (get-buffer-create (detached--get-buffer-name 'note)))
+               (detached-process-id process-id)
+               (detached--process-config (list :process-mode 'note)))
+    (let ((note (detached-process-note process-id)))
+      (with-current-buffer buffer
+        (erase-buffer)
+        (let ((title (detached-note-title note)))
+          (insert (concat "* " (unless (string-empty-p title) title))))
+        (when-let ((body (detached-note-content note))
+                    (not-empty (not (string-empty-p body))))
+          (insert (concat "\n\n" body)))
+        (funcall (or (detached-note-major-mode note) detached-note-major-mode))
+        (detached-note-mode)
+        (detached--enable-in-buffer))
+      (select-window
+        (display-buffer buffer detached-display-buffer-action)))))
 
 (defun detached-save-process-note ()
   "Save the edited process note."
@@ -1399,7 +1403,7 @@ The command does not support deletion of running processes."
 (defun detached-copy-process-output (process-id)
   "Copy process with PROCESS-ID's output to clipboard."
   (interactive (list (detached-select-process-dwim)))
-  (when process-id
+  (when (detached-valid-process-p process-id)
     (with-temp-buffer
       (insert (detached-process-output process-id))
       (kill-new (buffer-string)))))
@@ -1407,7 +1411,7 @@ The command does not support deletion of running processes."
 (defun detached-copy-process-command (process-id)
   "Copy process with PROCESS-ID's command to clipboard."
   (interactive (list (detached-select-process-dwim)))
-  (when process-id
+  (when (detached-valid-process-p process-id)
     (kill-new (detached-process-command process-id))))
 
 ;;;;; Shell
@@ -2027,13 +2031,14 @@ Optionally create hidden buffer if HIDDEN is t."
 (defun detached--enable-in-buffer ()
   "Function to conditionally enable `detached-mode' in current buffer."
   (when detached-process-id
-    (unless (numberp detached-process-id)
-      (error "`detached-process-id' must be a number"))
+    (unless (detached-valid-process-p detached-process-id)
+      (error "`detached-process-id' is invalid"))
     (detached-mode)
     (detached--set-buffer-process)))
 
 (defun detached--disable-in-buffer (process-or-id)
   "Disable detached in PROCESS-OR-ID's attached buffer."
+  ;; TODO: Delete this function?
   (when-let* ((disable-modes '(shell-mode eshell-mode))
                (process-id (detached-process-id process-or-id))
                (is-command (detached-process-command-p process-id))
