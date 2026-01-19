@@ -1164,7 +1164,6 @@ Signals an error if required parameters are not provided."
     ;; Update each input with its output and prompt (unless it has already been done)
     (dolist (result parsed-results)
       (let ((input-id (plist-get result :input-id))
-             (prompt (plist-get result :prompt))
              (output (plist-get result :output)))
 
         (unless (detached-db-get-input-output input-id)
@@ -1176,10 +1175,7 @@ Signals an error if required parameters are not provided."
 
           ;; Update status to completed unless it already is
           (unless (detached-input-completed-p input-id)
-            (detached-input-set input-id :completed t))
-
-          ;; Update the input with the extracted prompt
-          (detached-input-set input-id :prompt prompt))))))
+            (detached-input-set input-id :completed t)))))))
 
 (defun detached-comint-send-input (fn &rest args)
   "Wrap FN to create detached input sessions for supported process types.
@@ -1912,7 +1908,7 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 
 (defun detached--comint-parse-output (output inputs &optional process-terminated)
   "Parse OUTPUT and associate with INPUTS in order.
-Returns a list of plists with :input-id, :prompt and :output.
+Returns a list of plists with :input-id and :output.
 For each input, searches for the command, trying with
 detached--shell-exec-cmd as fallback.
 
@@ -1930,13 +1926,13 @@ even if no following prompt is found."
         do
         (let* ((input-id (plist-get input :id))
                 (command (plist-get input :command))
+                (prompt (detached-input-prompt input))  ;; Access known prompt
                 (start-pos (point))
-                (search-regexp (concat "^\\(.+?\\$\\) " (regexp-quote command) "$"))
+                (search-regexp (concat "^" (regexp-quote prompt) " " (regexp-quote command) "$"))
                 found-match
-                prompt-text
                 output-text)
 
-          ;; Search for the original command
+          ;; Search for the exact prompt and command
           (when (re-search-forward search-regexp nil t)
             (setq found-match t))
 
@@ -1945,13 +1941,12 @@ even if no following prompt is found."
                   (fboundp 'detached--shell-exec-cmd))
             (goto-char start-pos)
             (let ((exec-command (detached--shell-exec-cmd command)))
-              (setq search-regexp (concat "^\\(.+?\\$\\) " (regexp-quote exec-command) "$"))
+              (setq search-regexp (concat "^" (regexp-quote prompt) " " (regexp-quote exec-command) "$"))
               (when (re-search-forward search-regexp nil t)
                 (setq found-match t))))
 
-          ;; Extract prompt and output
+          ;; Extract output
           (when found-match
-            (setq prompt-text (match-string 1))
             (let* ((cmd-line-end (line-end-position))
                     (output-start (1+ cmd-line-end))
                     output-end)
@@ -1979,9 +1974,15 @@ even if no following prompt is found."
                 (setq output-text (buffer-substring-no-properties output-start output-end))
                 (setq output-text (string-trim output-text))
 
+                ;; For last input and process not terminated, exclude trailing prompt if present
+                (when (and is-last-input (not process-terminated))
+                  (let* ((output-lines (split-string output-text "\n"))
+                          (last-line (car (last output-lines))))
+                    (when (string-match-p (concat "^" (regexp-quote prompt) "$") last-line)
+                      (setq output-text (string-join (butlast output-lines) "\n")))))
+
                 ;; Store the result
                 (push (list :input-id input-id
-                        :prompt prompt-text
                         :output output-text)
                   results))))))
       (nreverse results))))
