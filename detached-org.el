@@ -406,7 +406,7 @@ Returns the generated content as a string."
           
           ;; Insert source block
           (insert (format "#+begin_src %s :dir %s\n" language (or working-dir "~")))
-          (insert command)
+          (insert (string-trim command))
           (insert "\n#+end_src\n")
           
           ;; Use org-babel-insert-result to insert the output
