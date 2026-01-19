@@ -190,9 +190,13 @@ Each function is called with INPUT-ID as argument."
 (defvar detached-input-id nil
   "The value is the id of the detached input.")
 
-
 (defvar-local detached-buffer-process nil
+  ;; TODO: Should this be public?
   "If non-nil contains the id of the attached process.")
+
+(defvar detached-input-fence-functions nil
+  "Alist of (ORIGIN . FUNCTION) for fencing input strings.
+Each function takes INPUT-ID and STRING, returns fenced string.")
 
 ;;;;; Private
 
@@ -1059,10 +1063,13 @@ Signals an error if required parameters are not provided."
 
 (defun detached-setup-core ()
   "Setup core integration of `detached'."
-  ;; Advices
+  ;; Low-level integration
   (advice-add 'make-process :around #'detached-make-process)
   (advice-add 'start-file-process :around #'detached-start-file-process)
-  (advice-add 'comint-send-input :around #'detached-comint-send-input))
+
+  ;; Comint integration
+  (advice-add 'comint-send-input :around #'detached-comint-send-input)
+  (advice-add 'comint-simple-send :around #'detached-comint-simple-send))
 
 (defun detached-setup-eshell ()
   "Setup integration with `eshell'."
@@ -1176,26 +1183,41 @@ Signals an error if required parameters are not provided."
           (detached-input-set input-id :prompt prompt))))))
 
 (defun detached-comint-send-input (fn &rest args)
-  "Increase count after calling FN with ARGS."
-  (let ((working-directory default-directory))
-    (apply fn args)
+  "Wrap FN to create detached input sessions for supported process types.
+ARGS are (NEW-LINE ARTIFICIAL) passed to the original function."
+  (pcase-let ((`(,_new-line ,artificial) args))
+    (if-let* ((not-artificial-input (not artificial))
+               (process-id (detached-buffer-process-id))
+               (is-session (detached-process-session-p process-id))
+               (is-supported (member (detached-process-origin process-id)
+                               '(shell python)))
+               (working-directory default-directory)
+               (prompt (detached-comint-get-current-prompt)))
+      ;; Launch a detached input
+      (when-let* ((detached-input-id
+                    (detached-with-input process-id
+                      (apply fn args))))
+        ;; If successful add more data to the input
+        (detached-input-set detached-input-id :working-directory working-directory)
+        (detached-input-set detached-input-id :prompt prompt)
+        (detached-input-set detached-input-id :command (ring-ref comint-input-ring 0))
+        ;; And collect metadata
+        (detached-collect-metadata detached-input-id))
+      ;; Normal call
+      (apply fn args))))
 
-    ;; Update session
-    (when-let* ((id (detached-buffer-process-id))
-                 (is-session (detached-process-session-p id))
-                 ;; TODO: Harmonize with other is-allowed
-                 (is-allowed (member (detached-process-origin id)
-                               '(shell))))
-
-      ;; Record input and its metadata
-      ;; NOTE: Only record input when non artificial
-      (pcase-let ((`(,_new-line ,artificial) args))
-        (unless artificial
-          (let ((input-id (detached-add-input
-                            :command (ring-ref comint-input-ring 0)
-                            :process-id id
-                            :working-directory working-directory)))
-            (detached-collect-metadata input-id)))))))
+(defun detached-comint-simple-send (fn &rest args)
+  "Wrap FN to apply origin-specific input fencing when detached input exists.
+ARGS are (PROC STRING) passed to the original function."
+  (if-let* ((input-id detached-input-id)
+             (process-id (detached-input-process-id input-id)))
+    ;; A detached input has been created use it to send delimiters for the output
+    (pcase-let ((`(,proc ,string) args))
+      (let* ((new-string
+               (detached--fence-input-string process-id input-id string)))
+        (apply fn `(,proc ,new-string))))
+    ;; Normal input
+    (apply fn args)))
 
 (defun detached-comint-get-current-prompt ()
   "Return the current prompt text in a comint buffer."
@@ -2004,6 +2026,15 @@ the `comint-input-ring' is used instead to the record the history."
     (apply fn args)))
 
 ;;;;; Other
+
+(defun detached--fence-input-string (process-id input-id string)
+  "Apply origin-specific fencing to STRING using INPUT-ID.
+Returns STRING unchanged if no handler exists for PROCESS-ID origin."
+  (let* ((origin (detached-process-origin process-id))
+          (fence-fn (alist-get origin detached-input-fence-functions)))
+    (if fence-fn
+      (funcall fence-fn input-id string)
+      string)))
 
 (defun detached--should-log (level)
   "Return non-nil if LEVEL is equal or more verbose than `detached-debug-level'."
