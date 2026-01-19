@@ -1197,6 +1197,16 @@ Signals an error if required parameters are not provided."
                             :working-directory working-directory)))
             (detached-collect-metadata input-id)))))))
 
+(defun detached-comint-get-current-prompt ()
+  "Return the current prompt text in a comint buffer."
+  (save-excursion
+    (let ((proc (get-buffer-process (current-buffer))))
+      (when proc
+        (goto-char (process-mark proc))
+        (forward-line 0) ;; start of the line
+        (when (looking-at comint-prompt-regexp)
+          (string-trim (match-string 0)))))))
+
 (defun detached-debug-message (level context format &rest args)
   "Log a debug message at LEVEL with CONTEXT, FORMAT, and ARGS.
   
