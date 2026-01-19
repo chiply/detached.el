@@ -1945,23 +1945,6 @@ even if no following prompt is found."
   ;; TODO: Should make it customizable the shell
   (format "exec sh -c %s" (shell-quote-argument command)))
 
-(defun detached--shell-input-sender (proc string)
-  "Create a `detached' process based on STRING and send to PROC."
-  (with-connection-local-variables
-    (if (eq 'attach (detached--get-process-config :process-mode))
-      ;; Attach
-      (let* ((dtach-command
-               (detached--process-attach-cmd detached-process-id :return-type 'string)))
-        (setq string dtach-command))
-      ;; Create
-      (let* ((process-id (detached-create-process string))
-              (dtach-command (detached--process-create-cmd process-id :return-type 'string)))
-        (setq detached-process-id process-id)
-        (setq string dtach-command)))
-    (detached--set-buffer-process)
-    (detached-mode)
-    (comint-simple-send proc string)))
-
 (defun detached--shell-override-history (orig-fun &rest args)
   "Disable shell history before calling ORIG-FUN with ARGS.
 
