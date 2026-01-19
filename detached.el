@@ -187,6 +187,10 @@ Each function is called with INPUT-ID as argument."
 (defvar detached-process-id nil
   "The value is the id of the detached process.")
 
+(defvar detached-input-id nil
+  "The value is the id of the detached input.")
+
+
 (defvar-local detached-buffer-process nil
   "If non-nil contains the id of the attached process.")
 
@@ -888,6 +892,13 @@ Signals an error if required parameters are not provided."
     (list :process-id process-id
       :file (expand-file-name file)
       :content content)))
+
+;;;;; Deleters
+
+(defun detached-delete-input (input-id)
+  "Delete input with INPUT-ID."
+  ;; TODO: Do we need to delete output or metadata here?2
+  (detached-db-delete "inputs" input-id))
 
 ;;;;; Setters
 
@@ -2151,6 +2162,23 @@ Optionally create hidden buffer if HIDDEN is t."
     (define-key map (kbd ".") 'detached-describe-process)
     map)
   "Keymap for detached commands.")
+
+(defmacro detached-with-input (process-id &rest body)
+  "Execute BODY with a detached input registered for PROCESS-ID.
+Removes the input from the database if BODY signals an error.
+Returns detached-input-id on success, nil on error."
+  (declare (indent 1))
+  `(let ((detached-input-id
+           (detached-db-add-input
+             (list :process-id ,process-id
+               :start-time ,(time-to-seconds)))))
+     (condition-case nil
+       (progn
+         ,@body
+         detached-input-id)
+       (error
+         (detached-delete-input detached-input-id)
+         nil))))
 
 (provide 'detached)
 

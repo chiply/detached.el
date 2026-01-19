@@ -154,6 +154,25 @@
       (should (equal (detached--process-tee-cmd session-process-id)
                 "{ bar; } 2>&1 | tee /tmp/bar/detached_process_2.detached")))))
 
+(ert-deftest detached-test-with-input ()
+  "Test function `detached-with-input'."
+  (detached-test-with-temp-database
+    (let ((process-id (detached-add-process :origin 'test :directory "/tmp")))
+      ;; Add succesful input
+      (should (eq 1
+                (detached-with-input process-id
+                  (let ((success t))
+                    success))))
+      ;; Add input that fails and that is correctly removed
+      (should (null
+                (detached-with-input process-id
+                  (error "some error"))))
+      ;; Add succesful input
+      (should (eq 2
+                (detached-with-input process-id
+                  (let ((success t))
+                    success)))))))
+
 (ert-deftest detached-process-create-cmd-test ()
   "Test function `detached--process-create-cmd'."
   (detached-test-with-temp-database
