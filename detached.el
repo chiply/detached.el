@@ -637,14 +637,13 @@ If MODE is nil then all the buffers with PROCESS-OR-ID are returned."
 (defun detached-process-output (process-or-id)
   "Return the output of PROCESS."
   (let ((detached-process-id (detached-process-id process-or-id)))
-    (with-temp-buffer
-      (if-let ((output (detached-db-get-process-output
-                         detached-process-id)))
-        (insert output)
-        (insert-file-contents (detached-process-log
-                                detached-process-id)))
-      (detached-output-mode)
-      (buffer-string))))
+    (if-let ((output (detached-db-get-process-output
+                       detached-process-id)))
+      output
+      (with-temp-buffer
+        (insert-file-contents (detached-process-log detached-process-id))
+        (detached-output-mode)
+        (buffer-string)))))
 
 (defun detached-process-host (process-or-id)
   "Return the hostname of PROCESS-OR-ID."
