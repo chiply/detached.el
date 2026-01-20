@@ -1141,9 +1141,7 @@ Signals an error if required parameters are not provided."
                (valid-process (detached-valid-process-p process-id))
                (is-session (detached-process-session-p process-id)))
     (setq comint-process-echoes t)
-    ;; TODO: Re-enable
-    ;;(add-hook 'comint-preoutput-filter-functions #'detached-shell-preoutput-filter t t)
-    )
+    (add-hook 'comint-preoutput-filter-functions #'detached-shell-preoutput-filter t t))
   (detached--enable-in-buffer))
 
 ;;;;; Other
@@ -2267,7 +2265,7 @@ Removes three patterns:
   ;; Remove end fence
   (setq output
     (replace-regexp-in-string
-      "end_detached-process:[a-f0-9-]+:[0-9]+\n?"
+      "end_detached-process:[a-f0-9-]+:[0-9]+\n"
       ""
       output))
 
