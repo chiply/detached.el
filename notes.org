@@ -832,3 +832,13 @@ Create a =custom= tabulaed list interface.
     :config
     (detached-python-setup))
 #+end_src
+
+**** Extras
+
+#+begin_src emacs-lisp
+  (use-package detached-x-git
+    :after detached
+    :custom ((detached-metadata-collectors
+               '(detached-x-git-commit-collector
+                  detached-x-git-diff-collector))))
+#+end_src
