@@ -43,7 +43,7 @@
 (defcustom detached-ui-completing-read-annotation-format
   '((:width 3 :padding 2 :function detached-ui-status-str :face detached-ui-failure-face)
      (:width 40 :padding 4 :function detached-ui-note-title-str :face detached-ui-note-face)
-     (:width 40 :padding 4 :function detached-process-working-directory :face detached-ui-working-dir-face)
+     (:width 40 :padding 4 :function detached-process-working-directory-str :face detached-ui-working-dir-face)
      (:width 10 :padding 4 :function detached-ui-duration-str :face detached-ui-duration-face)
      (:width 12 :padding 4 :function detached-ui-creation-str :face detached-ui-creation-face))
   "The format of the annotations for completing-read interface."
@@ -54,7 +54,7 @@
   '((:name "Command" :width 50 :function detached-process-identifier :face nil)
      (:name "Status" :width 8 :function detached-ui-status-str :face detached-ui-failure-face)
      (:name "Note" :width 30 :function detached-ui-note-title-str :face detached-ui-note-face)
-     (:name "Working Dir" :width 35 :function detached-process-working-directory :face detached-ui-working-dir-face)
+     (:name "Working Dir" :width 35 :function detached-process-working-directory-str :face detached-ui-working-dir-face)
      (:name "Duration" :width 12 :function detached-ui-duration-str :face detached-ui-duration-face)
      (:name "Created" :width 15 :function detached-ui-creation-str :face detached-ui-creation-face))
   "The format of the columns for the tabulated list interface."
@@ -163,6 +163,10 @@ selected automatically."
 (defun detached-ui-note-title-str (process)
   "Return string for the PROCESS note title."
   (or (plist-get process :note-title) ""))
+
+(defun detached-process-working-directory-str (process)
+  "Return string for the PROCESS working-directory."
+  (or (detached-process-working-directory process) ""))
 
 (defun detached-ui-status-str (process)
   "Return string if PROCESS has failed."
