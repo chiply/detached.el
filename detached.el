@@ -2299,7 +2299,7 @@ States progress: normal -> found-start-fence -> found-start-prompt -> normal"
 
         ('found-start-prompt
           ;; Look for end fence
-          (if (string-match "end_detached-process:[a-f0-9-]+:[0-9]+\n?" 
+          (if (string-match (concat prompt-regexp "end_detached-process:[a-f0-9-]+:[0-9]+\n?")
                 output)
             (progn
               ;; Keep everything before the prompt

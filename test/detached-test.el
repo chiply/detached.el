@@ -276,9 +276,9 @@ user@computer:/tmp$ ")
 "))
       (should (string= (detached-shell-preoutput-filter chunk1)
                 "output line
-")))    
-    ;; End fence itself arrives
-    (let ((chunk3 "end_detached-process:abc:1
+")))
+    ;; End fence itself arrives (with prompt)
+    (let ((chunk3 "user@computer:/tmp$ end_detached-process:abc:1
 "))
       (should (string= (detached-shell-preoutput-filter chunk3) "")))))
 
