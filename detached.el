@@ -1531,7 +1531,8 @@ if one already exists."
   "Return modification of STR with proper fencing."
   (let* ((start_identifier (format "start_detached-process:%s" (detached-input-uuid input-id)))
           (end_identifier (format "end_detached-process:%s" (detached-input-uuid input-id))))
-    (format "{ echo \"%s\"; %s; echo \"%s\"; }"
+    (format "{ trap 'echo \"%s\" ; exit 1' INT TERM; echo \"%s\"; %s; echo \"%s\"; }"
+      end_identifier
       start_identifier
       str
       end_identifier)))

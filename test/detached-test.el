@@ -209,12 +209,11 @@
 
 ;; Shell fences
 
-(require 'ert)
 
 (ert-deftest detached-shell-preoutput-filter-test-basic-ls ()
   "Test basic ls output with all three components."
   (let ((output "user@computer:/tmp$ ls
-{ echo \"start_detached-process:e17ccd64-ebc8-4aaa-a4c5-935ade0fa25f:4\"; ls; echo \"end_detached-process:e17ccd64-ebc8-4aaa-a4c5-935ade0fa25f:4\"; }
+{ trap 'echo \"end_detached-process:e17ccd64-ebc8-4aaa-a4c5-935ade0fa25f:4\" ; exit 1' INT TERM; echo \"start_detached-process:e17ccd64-ebc8-4aaa-a4c5-935ade0fa25f:4\"; ls; echo \"end_detached-process:e17ccd64-ebc8-4aaa-a4c5-935ade0fa25f:4\"; }
 start_detached-process:e17ccd64-ebc8-4aaa-a4c5-935ade0fa25f:4
 babel-1Y82ha
 file1
@@ -231,7 +230,7 @@ file2
 (ert-deftest detached-shell-preoutput-filter-test-cd-no-output ()
   "Test cd command that produces no output."
   (let ((output "user@computer:~$ cd /tmp
-{ echo \"start_detached-process:abc:3\"; cd /tmp; echo \"end_detached-process:abc:3\"; }
+{ trap 'echo \"end_detached-process:abc:3\" ; exit 1' INT TERM; echo \"start_detached-process:abc:3\"; cd /tmp; echo \"end_detached-process:abc:3\"; }
 start_detached-process:abc:3
 end_detached-process:abc:3
 "))
@@ -242,12 +241,12 @@ end_detached-process:abc:3
 (ert-deftest detached-shell-preoutput-filter-test-multiple-commands ()
   "Test multiple commands in sequence."
   (let ((output "user@computer:/tmp$ ls
-{ echo \"start_detached-process:abc:1\"; ls; echo \"end_detached-process:abc:1\"; }
+{ trap 'echo \"end_detached-process:abc:1\" ; exit 1' INT TERM; echo \"start_detached-process:abc:1\"; ls; echo \"end_detached-process:abc:1\"; }
 start_detached-process:abc:1
 file1
 end_detached-process:abc:1
 user@computer:/tmp$ pwd
-{ echo \"start_detached-process:abc:2\"; pwd; echo \"end_detached-process:abc:2\"; }
+{ trap 'echo \"end_detached-process:abc:2\" ; exit 1' INT TERM; echo \"start_detached-process:abc:2\"; pwd; echo \"end_detached-process:abc:2\"; }
 start_detached-process:abc:2
 /tmp
 end_detached-process:abc:2
@@ -270,7 +269,7 @@ user@computer:/tmp$ "))
 (ert-deftest detached-shell-preoutput-filter-test-chunked-output ()
   "Test that patterns work even when split across chunks."
   ;; First chunk with echoed command
-  (let ((chunk1 "{ echo \"start_detached-process:abc:1\"; ls; echo \"end_detached-process:abc:1\"; }
+  (let ((chunk1 "{ trap 'echo \"end_detached-process:abc:1\" ; exit 1' INT TERM; echo \"start_detached-process:abc:1\"; ls; echo \"end_detached-process:abc:1\"; }
 start_detached-process:abc:1
 "))
     (should (string= (detached-shell-preoutput-filter chunk1)
