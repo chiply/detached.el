@@ -1148,7 +1148,9 @@ Signals an error if required parameters are not provided."
                (valid-process (detached-valid-process-p process-id))
                (is-session (detached-process-session-p process-id)))
     (setq comint-process-echoes t)
-    (add-hook 'comint-preoutput-filter-functions #'detached-shell-preoutput-filter t t))
+    ;; TODO: Re-enable
+    ;;(add-hook 'comint-preoutput-filter-functions #'detached-shell-preoutput-filter t t)
+    )
   (detached--enable-in-buffer))
 
 ;;;;; Other
