@@ -203,6 +203,13 @@ Each function takes INPUT-ID and STRING, returns fenced string.")
 (defvar detached--process-config nil
   "The configuration for the detached process.")
 
+(defvar-local detached--filter-state 'normal
+  "Current state of the detached fence filter.
+Possible values:
+  'normal - no fence processing
+  'found-start-fence - found start fence, looking for prompt to remove
+  'found-start-prompt - found prompt after start, looking for end fence")
+
 ;;;; Macros
 
 (defmacro with-detached-process (&rest args)
@@ -2240,6 +2247,70 @@ Returns detached-input-id on success, nil on error."
          (detached-delete-input detached-input-id)
          nil))))
 
+(defun detached-shell-preoutput-filter (output)
+  "Filter out fences in the OUTPUT."
+  (detached-comint-preoutput-filter output shell-prompt-pattern))
+
+(defun detached-python-preoutput-filter (output)
+  "Filter out fences in the OUTPUT."
+  (detached-comint-preoutput-filter output python-shell-prompt-regexp))
+
+(defun detached-comint-preoutput-filter (output prompt-regexp)
+  "Remove detached process fences and prompts from OUTPUT.
+
+It relies on a state machine to track the state and uses the
+PROMPT-REGEXP to identify prompts.
+States progress: normal -> found-start-fence -> found-start-prompt -> normal"
+  (let ((result ""))
+    (while (> (length output) 0)
+      (pcase detached--filter-state
+
+        ('normal
+          ;; Look for start fence
+          (if (string-match "start_detached-process:[a-f0-9-]+:[0-9]+\n" output)
+            (progn
+              ;; Keep everything before the fence
+              (setq result (concat result (substring output 0 (match-beginning 0))))
+              ;; Remove the fence and continue
+              (setq output (substring output (match-end 0)))
+              (setq detached--filter-state 'found-start-fence))
+            ;; No start fence, output everything and we're done
+            (setq result (concat result output))
+            (setq output "")))
+
+        ('found-start-fence
+          ;; Look for prompt after start fence
+          (if (string-match prompt-regexp output)
+            (let ((after-prompt-pos (match-end 0)))
+              ;; Check what comes after the prompt
+              (if (and (< after-prompt-pos (length output))
+                    (= (aref output after-prompt-pos) ?\n)
+                    (or (= (1+ after-prompt-pos) (length output))
+                      (not (= (aref output (1+ after-prompt-pos)) ?\n))))
+                ;; Prompt followed by single newline - remove both
+                (setq output (substring output (1+ after-prompt-pos)))
+                ;; Prompt followed by content on same line - keep content
+                (setq output (substring output after-prompt-pos)))
+              (setq detached--filter-state 'found-start-prompt))
+            ;; No prompt match, output everything and we're done
+            (setq result (concat result output))
+            (setq output "")))
+
+        ('found-start-prompt
+          ;; Look for end fence (with preceding prompt)
+          (if (string-match (concat shell-prompt-pattern "end_detached-process:[a-f0-9-]+:[0-9]+\n?") 
+                output)
+            (progn
+              ;; Keep everything before the prompt
+              (setq result (concat result (substring output 0 (match-beginning 0))))
+              ;; Remove prompt and fence, continue
+              (setq output (substring output (match-end 0)))
+              (setq detached--filter-state 'normal))
+            ;; No end fence, output everything and we're done
+            (setq result (concat result output))
+            (setq output "")))))
+
+    result))
 (provide 'detached)
 
 ;;; detached.el ends here
