@@ -704,3 +704,131 @@ Create a =custom= tabulaed list interface.
       (message "Reading history"))
     (apply fn args))
 #+end_src
+
+*** Configurations
+
+**** Core
+
+#+begin_src emacs-lisp
+  (use-package detached
+    :init
+    (add-to-list 'auto-mode-alist '("\\.detached\\'" . detached-output-mode))
+    :bind (
+            ([remap project-shell] . detached-project-shell)
+            :map detached-mode-map
+            ("C-c d a" . #'detached-switch-to-attach)
+            ("C-c d c" . #'detached-switch-to-compile)
+            ("C-c d g" . #'detached-x-git-switch-to-log)
+            ("C-c d G" . #'detached-x-git-switch-to-unstaged)
+            ("C-c d m" . #'detached-switch-to-metadata)
+            ("C-c d n" . #'detached-switch-to-note)
+            ("C-c d t" . #'detached-switch-to-tail)
+            ("C-c d v" . #'detached-switch-to-view)
+            ("C-c d w" . #'detached-copy-command-in-buffer)
+            ("C-c d W" . #'detached-copy-output-in-buffer)
+
+            :map detached-ui-process-mode-map
+            ("a" . #'detached-attach-process)
+            ("c" . #'detached-compile-process)
+            ("D" . #'detached-delete-process)
+            ("K" . #'detached-terminate-process)
+            ("m" . #'detached-show-process-metadata)
+            ("N" . #'detached-edit-process-note)
+            ("v" . #'detached-view-process)
+            ("w" . #'detached-copy-process-command)
+            ("W" . #'detached-copy-process-output)
+            ("t" . #'detached-tail-process)
+
+            :map shell-mode-map
+            ;; ("C-<return>" . #'detached-shell-command)
+            ;; ("S-<return>" . #'detached-shell-command-attach)
+            ;; ("C-c C-\\" . #'ne/detached-shell-quit-or-detach)
+            ("C-<return>" . #'detached-shell-send-and-exit)
+
+            :map detached-note-mode-map
+            ("C-c s" . #'detached-save-process-note))
+    :custom (;; Enable integrations
+              (detached-compile-enabled t)
+              (detached-recompile-enabled t)
+              (detached-shell-enabled t)
+              (detached-dired-rsync-enabled t)
+              (detached-async-shell-command-enabled t)
+              ;; Other
+              (detached-debug-level 'debug)
+              (detached-note-major-mode #'org-mode)
+              ;; Tweak notifications
+              ;; (detached-notification-function #'ne/detached-process-terminated-notification)
+              ;; Set locations
+              (detached-process-directory (expand-file-name "var/detached" user-emacs-directory))
+              ;; Annotation format
+              (detached-annotation-format
+                '((:width 3 :padding 2 :function detached-ui-status-str :face detached-failure-face)
+                   (:width 40 :padding 4 :function detached-ui-note-title-str :face detached-ui-note-face)
+                   (:width 40 :padding 4 :function detached-process-working-directory :face detached-ui-working-dir-face)
+                   (:width 10 :padding 4 :function detached-ui-duration-str :face detached-ui-duration-face)
+                   (:width 12 :padding 4 :function detached-ui-creation-str :face detached-ui-creation-face))))
+    :config
+
+    (defun ne/detached-process-terminated-notification (process)
+      "Maybe send notification about terminated PROCESS.
+
+  If buffer with process is visible don't issue a notification."
+      (let ((process-id (detached-process-id process))
+             (visible-buffers (mapcar 'window-buffer (window-list))))
+        (unless (seq-find (lambda (it)
+                            (with-current-buffer it
+                              (string= process-id (detached-buffer-process-id))))
+                  visible-buffers)
+          (detached-monitor-process-terminated-notification process))))
+
+    ;; Initialize
+    (detached-init)
+
+    ;; Extend
+    (define-detached-function dired-rsync
+      :dispatcher 'make-process
+      :log-type 'terminal)
+
+    ;; Actions
+    (with-eval-after-load 'embark
+      (defvar-keymap embark-detached-actions
+        :doc "Keymap for actions for detached processes."
+        :parent embark-general-map
+        "a" #'detached-attach-process
+        "A" #'detached-annotate-process
+        "c" #'detached-compile-process
+        "d" #'detached-delete-process
+        "g" #'detached-x-git-view-log
+        "G" #'detached-x-git-view-unstaged-changes
+        "k" #'detached-terminate-process
+        "m" #'detached-show-process-metadata
+        "n" #'detached-edit-process-note
+        "v" #'detached-view-process
+        "w" #'detached-copy-process-command
+        "W" #'detached-copy-process-output
+        "t" #'detached-tail-process)
+
+      (add-to-list 'embark-keymap-alist '(detached . embark-detached-actions)))
+
+    (with-eval-after-load 'recentf
+      (add-to-list 'recentf-exclude "\\.detached$")))
+#+end_src
+
+**** Org-Babel
+#+begin_src emacs-lisp
+  (use-package detached-ob
+    :custom ((detached-org-babel-execute:shell-enabled t)
+              (detached-org-babel-execute:python-enabled t))
+    :after org
+    :config
+    (detached-ob-setup))
+#+end_src
+
+**** Python
+
+#+begin_src emacs-lisp
+  (use-package detached-python
+    :custom ((detached-run-python-enabled t))
+    :config
+    (detached-python-setup))
+#+end_src
