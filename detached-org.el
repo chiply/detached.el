@@ -522,7 +522,7 @@ Returns a list of plists with :input-id, :prompt, :incomplete and :output."
             "\n")))
       `(:input-id ,input-id
          :completed ,completed
-         :prompt ">" ;; TODO: Add real prompt
+         ;; :prompt ">" ;; TODO: Is this needed?
          :output ,result))))
 
 ;;;; Minor modes
