@@ -206,6 +206,133 @@
       (should (string= "dtach -c /tmp/foo/detached_process_2.socket -z -r none bash -c \"tee\""
                 (detached--process-create-cmd text-log-process-id :return-type 'string))))))
 
+
+;; Fences
+
+(ert-deftest detached-filter-test-basic-ls ()
+  "Test basic ls output with start and end fences."
+  (let ((detached--filter-state 'normal)
+         (shell-prompt-pattern "^[^#$%>\n]*[#$%>] "))
+    (let ((output "user@computer:/tmp$ ls
+start_detached-process:c5128222-192c-4288-a5ee-f9dc3f5917c5:14
+user@computer:/tmp$ babel-7v7dpw
+file1
+file2
+user@computer:/tmp$ end_detached-process:c5128222-192c-4288-a5ee-f9dc3f5917c5:14
+"))
+      (should (string= (detached-filter-fences output)
+                "user@computer:/tmp$ ls
+babel-7v7dpw
+file1
+file2
+")))))
+
+(ert-deftest detached-filter-test-cd-no-output ()
+  "Test cd command that produces no output."
+  (let ((detached--filter-state 'normal)
+         (shell-prompt-pattern "^[^#$%>\n]*[#$%>] "))
+    (let ((output "user@computer:~$ cd /tmp
+start_detached-process:c5128222-192c-4288-a5ee-f9dc3f5917c5:3
+user@computer:~$ user@computer:/tmp$ end_detached-process:c5128222-192c-4288-a5ee-f9dc3f5917c5:3
+"))
+      (setq test (detached-filter-fences output))
+      (should (string= (detached-filter-fences output)
+                "user@computer:~$ cd /tmp
+")))))
+
+(ert-deftest detached-filter-test-chunked-start-fence ()
+  "Test when start fence arrives in separate chunks."
+  (let ((detached--filter-state 'normal)
+         (shell-prompt-pattern "^[^#$%>\n]*[#$%>] "))
+    ;; First chunk: command and start fence
+    (let ((chunk1 "user@computer:/tmp$ ls
+start_detached-process:c5128222-192c-4288-a5ee-f9dc3f5917c5:14
+"))
+      (should (string= (detached-filter-fences chunk1)
+                "user@computer:/tmp$ ls
+")))
+    ;; Second chunk: prompt after start fence
+    (let ((chunk2 "user@computer:/tmp$ "))
+      (should (string= (detached-filter-fences chunk2) "")))
+    ;; Third chunk: actual output
+    (let ((chunk3 "file1
+file2
+"))
+      (should (string= (detached-filter-fences chunk3)
+                "file1
+file2
+")))
+    ;; Fourth chunk: end fence
+    (let ((chunk4 "user@computer:/tmp$ end_detached-process:c5128222-192c-4288-a5ee-f9dc3f5917c5:14
+"))
+      (should (string= (detached-filter-fences chunk4) "")))))
+
+(ert-deftest detached-filter-test-chunked-end-fence ()
+  "Test when end fence arrives in separate chunks."
+  (let ((detached--filter-state 'normal)
+         (shell-prompt-pattern "^[^#$%>\n]*[#$%>] "))
+    ;; Setup: get to the right state
+    (detached-filter-fences "start_detached-process:abc:1
+user@computer:/tmp$ ")
+    ;; Now we're in found-start-prompt state
+    ;; Output arrives
+    (let ((chunk1 "output line
+"))
+      (should (string= (detached-filter-fences chunk1)
+                "output line
+")))
+    ;; End fence prompt arrives
+    (let ((chunk2 "user@computer:/tmp$ "))
+      (should (string= (detached-filter-fences chunk2) "")))
+    ;; End fence itself arrives
+    (let ((chunk3 "end_detached-process:abc:1
+"))
+      (should (string= (detached-filter-fences chunk3) "")))))
+
+(ert-deftest detached-filter-test-prompt-with-content ()
+  "Test prompt followed by content on same line (not just newline)."
+  (let ((detached--filter-state 'normal)
+         (shell-prompt-pattern "^[^#$%>\n]*[#$%>] "))
+    (let ((output "start_detached-process:abc:1
+user@computer:/tmp$ error: something failed
+more output
+user@computer:/tmp$ end_detached-process:abc:1
+"))
+      (should (string= (detached-filter-fences output)
+                "error: something failed
+more output
+")))))
+
+(ert-deftest detached-filter-test-multiple-commands ()
+  "Test multiple commands with fences in sequence."
+  (let ((detached--filter-state 'normal)
+         (shell-prompt-pattern "^[^#$%>\n]*[#$%>] "))
+    (let ((output "user@computer:/tmp$ ls
+start_detached-process:abc:1
+user@computer:/tmp$ file1
+user@computer:/tmp$ end_detached-process:abc:1
+user@computer:/tmp$ pwd
+start_detached-process:abc:2
+user@computer:/tmp$ /tmp
+user@computer:/tmp$ end_detached-process:abc:2
+"))
+      (should (string= (detached-filter-fences output)
+                "user@computer:/tmp$ ls
+file1
+user@computer:/tmp$ pwd
+/tmp
+")))))
+
+(ert-deftest detached-filter-test-no-fences ()
+  "Test output with no fences passes through unchanged."
+  (let ((detached--filter-state 'normal)
+         (shell-prompt-pattern "^[^#$%>\n]*[#$%>] "))
+    (let ((output "user@computer:/tmp$ ls
+file1
+file2
+user@computer:/tmp$ "))
+      (should (string= (detached-filter-fences output) output)))))
+
 (provide 'detached-test)
 
 ;;; detached-test.el ends here
