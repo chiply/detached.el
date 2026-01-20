@@ -207,121 +207,87 @@
                 (detached--process-create-cmd text-log-process-id :return-type 'string))))))
 
 
-;; Comint
+;; Shell fences
 
-(ert-deftest detached-filter-test-basic-ls ()
-  "Test basic ls output with start and end fences."
-  (let ((detached--filter-state 'normal))
-    (let ((output "user@computer:/tmp$ ls
-start_detached-process:c5128222-192c-4288-a5ee-f9dc3f5917c5:14
-user@computer:/tmp$ babel-7v7dpw
+(require 'ert)
+
+(ert-deftest detached-shell-preoutput-filter-test-basic-ls ()
+  "Test basic ls output with all three components."
+  (let ((output "user@computer:/tmp$ ls
+{ echo \"start_detached-process:e17ccd64-ebc8-4aaa-a4c5-935ade0fa25f:4\"; ls; echo \"end_detached-process:e17ccd64-ebc8-4aaa-a4c5-935ade0fa25f:4\"; }
+start_detached-process:e17ccd64-ebc8-4aaa-a4c5-935ade0fa25f:4
+babel-1Y82ha
 file1
 file2
-user@computer:/tmp$ end_detached-process:c5128222-192c-4288-a5ee-f9dc3f5917c5:14
+end_detached-process:e17ccd64-ebc8-4aaa-a4c5-935ade0fa25f:4
 "))
-      (should (string= (detached-shell-preoutput-filter output)
-                "user@computer:/tmp$ ls
-babel-7v7dpw
+    (should (string= (detached-shell-preoutput-filter output)
+              "user@computer:/tmp$ ls
+babel-1Y82ha
 file1
 file2
-")))))
+"))))
 
-(ert-deftest detached-filter-test-cd-no-output ()
+(ert-deftest detached-shell-preoutput-filter-test-cd-no-output ()
   "Test cd command that produces no output."
-  (let ((detached--filter-state 'normal))
-    (let ((output "user@computer:~$ cd /tmp
-start_detached-process:c5128222-192c-4288-a5ee-f9dc3f5917c5:3
-user@computer:~$ user@computer:/tmp$ end_detached-process:c5128222-192c-4288-a5ee-f9dc3f5917c5:3
+  (let ((output "user@computer:~$ cd /tmp
+{ echo \"start_detached-process:abc:3\"; cd /tmp; echo \"end_detached-process:abc:3\"; }
+start_detached-process:abc:3
+end_detached-process:abc:3
 "))
-      (setq test (detached-shell-preoutput-filter output))
-      (should (string= (detached-shell-preoutput-filter output)
-                "user@computer:~$ cd /tmp
-")))))
+    (should (string= (detached-shell-preoutput-filter output)
+              "user@computer:~$ cd /tmp
+"))))
 
-(ert-deftest detached-filter-test-chunked-start-fence ()
-  "Test when start fence arrives in separate chunks."
-  (let ((detached--filter-state 'normal))
-    ;; First chunk: command and start fence
-    (let ((chunk1 "user@computer:/tmp$ ls
-start_detached-process:c5128222-192c-4288-a5ee-f9dc3f5917c5:14
-"))
-      (should (string= (detached-shell-preoutput-filter chunk1)
-                "user@computer:/tmp$ ls
-")))
-    ;; Second chunk: prompt after start fence
-    (let ((chunk2 "user@computer:/tmp$ "))
-      (should (string= (detached-shell-preoutput-filter chunk2) "")))
-    ;; Third chunk: actual output
-    (let ((chunk3 "file1
-file2
-"))
-      (should (string= (detached-shell-preoutput-filter chunk3)
-                "file1
-file2
-")))
-    ;; Fourth chunk: end fence
-    (let ((chunk4 "user@computer:/tmp$ end_detached-process:c5128222-192c-4288-a5ee-f9dc3f5917c5:14
-"))
-      (should (string= (detached-shell-preoutput-filter chunk4) "")))))
-
-(ert-deftest detached-filter-test-chunked-end-fence ()
-  "Test when end fence arrives in separate chunks."
-  (let ((detached--filter-state 'normal))
-    ;; Setup: get to the right state
-    (detached-shell-preoutput-filter "start_detached-process:abc:1
-user@computer:/tmp$ ")
-    ;; Now we're in found-start-prompt state
-    ;; Output arrives
-    (let ((chunk1 "output line
-"))
-      (should (string= (detached-shell-preoutput-filter chunk1)
-                "output line
-")))
-    ;; End fence itself arrives (with prompt)
-    (let ((chunk3 "user@computer:/tmp$ end_detached-process:abc:1
-"))
-      (should (string= (detached-shell-preoutput-filter chunk3) "")))))
-
-(ert-deftest detached-filter-test-prompt-with-content ()
-  "Test prompt followed by content on same line (not just newline)."
-  (let ((detached--filter-state 'normal))
-    (let ((output "start_detached-process:abc:1
-user@computer:/tmp$ error: something failed
-more output
-user@computer:/tmp$ end_detached-process:abc:1
-"))
-      (should (string= (detached-shell-preoutput-filter output)
-                "error: something failed
-more output
-")))))
-
-(ert-deftest detached-filter-test-multiple-commands ()
-  "Test multiple commands with fences in sequence."
-  (let ((detached--filter-state 'normal))
-    (let ((output "user@computer:/tmp$ ls
+(ert-deftest detached-shell-preoutput-filter-test-multiple-commands ()
+  "Test multiple commands in sequence."
+  (let ((output "user@computer:/tmp$ ls
+{ echo \"start_detached-process:abc:1\"; ls; echo \"end_detached-process:abc:1\"; }
 start_detached-process:abc:1
-user@computer:/tmp$ file1
-user@computer:/tmp$ end_detached-process:abc:1
+file1
+end_detached-process:abc:1
 user@computer:/tmp$ pwd
+{ echo \"start_detached-process:abc:2\"; pwd; echo \"end_detached-process:abc:2\"; }
 start_detached-process:abc:2
-user@computer:/tmp$ /tmp
-user@computer:/tmp$ end_detached-process:abc:2
+/tmp
+end_detached-process:abc:2
 "))
-      (should (string= (detached-shell-preoutput-filter output)
-                "user@computer:/tmp$ ls
+    (should (string= (detached-shell-preoutput-filter output)
+              "user@computer:/tmp$ ls
 file1
 user@computer:/tmp$ pwd
 /tmp
-")))))
+"))))
 
-(ert-deftest detached-filter-test-no-fences ()
+(ert-deftest detached-shell-preoutput-filter-test-no-fences ()
   "Test output with no fences passes through unchanged."
-  (let ((detached--filter-state 'normal))
-    (let ((output "user@computer:/tmp$ ls
+  (let ((output "user@computer:/tmp$ ls
 file1
 file2
 user@computer:/tmp$ "))
-      (should (string= (detached-shell-preoutput-filter output) output)))))
+    (should (string= (detached-shell-preoutput-filter output) output))))
+
+(ert-deftest detached-shell-preoutput-filter-test-chunked-output ()
+  "Test that patterns work even when split across chunks."
+  ;; First chunk with echoed command
+  (let ((chunk1 "{ echo \"start_detached-process:abc:1\"; ls; echo \"end_detached-process:abc:1\"; }
+start_detached-process:abc:1
+"))
+    (should (string= (detached-shell-preoutput-filter chunk1)
+              "")))
+  ;; Second chunk with output
+  (let ((chunk2 "file1
+file2
+"))
+    (should (string= (detached-shell-preoutput-filter chunk2)
+              "file1
+file2
+")))
+  ;; Third chunk with end fence
+  (let ((chunk3 "end_detached-process:abc:1
+"))
+    (should (string= (detached-shell-preoutput-filter chunk3)
+              ""))))
 
 (provide 'detached-test)
 
