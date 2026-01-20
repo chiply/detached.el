@@ -195,7 +195,8 @@ Each function is called with INPUT-ID as argument."
   ;; TODO: Should this be public?
   "If non-nil contains the id of the attached process.")
 
-(defvar detached-input-fence-functions '((shell . detached-shell-fence-input-str))
+(defvar detached-input-fence-functions '((shell . detached-shell-fence-input-str)
+                                          (python . detached-python-fence-input-str))
   "Alist of (ORIGIN . FUNCTION) for fencing input strings.
 Each function takes INPUT-ID and STRING, returns fenced string.")
 
