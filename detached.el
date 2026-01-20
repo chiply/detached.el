@@ -1478,6 +1478,7 @@ Optionally use provided BUFFER and NAME."
             :origin 'shell
             :process-type 'session
             :dtach-type 'session
+            :log-type 'text
             :name name
             :command-transformer #'detached-command-list-transformer
             :output-parser-fn #'detached-shell-output-parser
@@ -1514,6 +1515,14 @@ if one already exists."
 (defun detached-shell-output-parser (process-id)
   "Parse the output of the process with PROCESS-ID and update its inputs."
   (detached-comint-output-parser process-id))
+
+(defun detached-shell-fence-input-str (input-id str)
+  "Return modification of STR."
+  (let* ((start_identifier (format "start_detached-process:%s" (detached-input-uuid input-id)))
+          (end_identifier (format "end_detached-process:%s" (detached-input-uuid input-id))))
+    (concat (format "echo \"%s\"\n" start_identifier)
+      str
+      (format "\necho \"%s\"" end_identifier))))
 
 ;;;;; Eshell
 
