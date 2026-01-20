@@ -1127,12 +1127,21 @@ Signals an error if required parameters are not provided."
       ;; TODO: Is this override needed? since we have the advice?
       :overrides (((getenv "HISTFILE") ""))))
 
-  ;; Persistent hooks/advices (these have no effect if `detached' is not enabled in the buffer)
+  ;; Hooks
+  (add-hook 'shell-mode-hook #'detached-shell-configure-buffer)
   (add-hook 'shell-mode-hook #'detached--comint-redraw-prompt)
-  (add-hook 'shell-mode-hook #'detached--comint-no-echo)
-  (add-hook 'shell-mode-hook #'detached--enable-in-buffer)
+  ;; Advices
   (advice-add 'comint-read-input-ring :around #'detached-comint-read-input-ring)
   (advice-add 'shell :around #'detached--shell-override-history))
+
+(defun detached-shell-configure-buffer ()
+  "Function to configure the buffer with `shell-mode'."
+  (when-let* ((process-id detached-process-id)
+               (valid-process (detached-valid-process-p process-id))
+               (is-session (detached-process-session-p process-id)))
+    (setq comint-process-echoes t)
+    (add-hook 'comint-preoutput-filter-functions #'detached-shell-preoutput-filter t t))
+  (detached--enable-in-buffer))
 
 ;;;;; Other
 
@@ -1908,12 +1917,6 @@ Make the path relative to the process host if RELATIVE-PATH is t."
           ;; Sleep to make sure the commands are executed in serial
           (sleep-for 0.1)
           (comint-clear-buffer))))))
-
-(defun detached--comint-no-echo ()
-  "Avoid having echo of input shown in current comint buffer."
-  (when-let* ((process-id detached-process-id)
-               (is-session (detached-process-session-p process-id)))
-    (setq comint-process-echoes t)))
 
 (defun detached--comint-parse-output (output inputs &optional process-terminated)
   "Parse OUTPUT and associate with INPUTS in order.
