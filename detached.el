@@ -39,6 +39,7 @@
 (require 'detached-ui)
 (require 'ansi-color)
 (require 'project)
+(require 'shell)
 (require 'subr-x)
 (require 'sqlite)
 
@@ -2297,8 +2298,8 @@ States progress: normal -> found-start-fence -> found-start-prompt -> normal"
             (setq output "")))
 
         ('found-start-prompt
-          ;; Look for end fence (with preceding prompt)
-          (if (string-match (concat shell-prompt-pattern "end_detached-process:[a-f0-9-]+:[0-9]+\n?") 
+          ;; Look for end fence
+          (if (string-match "end_detached-process:[a-f0-9-]+:[0-9]+\n?" 
                 output)
             (progn
               ;; Keep everything before the prompt
