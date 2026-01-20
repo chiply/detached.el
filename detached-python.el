@@ -86,7 +86,7 @@
 
 (defun detached-python-shell-send-region (fn &rest args)
   "Register region as input to detached process before calling FN with ARGS."
-  (pcase-let* ((`(,start ,end ,send-main ,msg ,no-cookie) args)
+  (pcase-let* ((`(,start ,end ,_send-main ,msg ,_no-cookie) args)
                 (python-process (python-shell-get-process-or-error msg))
                 (python-buffer (process-buffer python-process))
                 (detached-process-id
