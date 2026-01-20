@@ -246,7 +246,6 @@ With double prefix argument, prompt for SESSION-NAME to use in the org
     (detached-parse-process-output process-id)
     (with-current-buffer buffer
       (erase-buffer)
-      (cd (detached-process-working-directory process-id))
       (org-mode)
       (insert (detached-org--generate-babel-blocks process-id session-name 1))
       (goto-char (point-min))
