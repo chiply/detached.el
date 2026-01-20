@@ -1497,7 +1497,7 @@ Optionally use provided BUFFER and NAME."
             :log-type 'text
             :name name
             :command-transformer #'detached-command-list-transformer
-            :output-parser-fn #'detached-shell-output-parser
+            :output-parser-fn #'detached-shell-fenced-output-parser
             :body (shell buffer)))))
     (message "`detached-shell-enabled' is nil")))
 
@@ -2311,6 +2311,45 @@ States progress: normal -> found-start-fence -> found-start-prompt -> normal"
             (setq output "")))))
 
     result))
+
+(defun detached-shell-fenced-output-parser (process-id)
+  "Parsee the otuput of the process with PROCESS-ID."
+  (detached-comint-fenced-output-parser process-id shell-prompt-pattern))
+
+(defun detached-comint-fenced-output-parser (process-id prompt-regexp)
+  "Parse the output of the process with the PROCESS-ID and update its inputs."
+  (when-let* ((inputs (seq-rest (detached-db-get-process-input process-id)))
+               (process-output (detached-process-output process-id))
+               (parsed-results (detached--comint-parse-fenced-output inputs prompt-regexp)))
+
+    ;; Update each input with its output and prompt (unless it has already been done)
+    (dolist (result parsed-results)
+      (let ((input-id (plist-get result :input-id))
+             (completed (plist-get result :completed))
+             (output (plist-get result :output)))
+
+        (when-let ((input-completed completed)
+                    (no-previous-output (not (detached-db-get-input-output input-id))))
+
+          ;; Add the output for this input
+          (detached-add-output
+            :output output
+            :input-id input-id)
+
+          ;; Update status to completed unless it already is
+          (unless (detached-input-completed-p input-id)
+            (detached-input-set input-id :completed t)))))))
+
+(defun detached--comint-parse-fenced-output (inputs prompt-regexp)
+  "Parse output and associate with INPUTS in order.
+Returns a list of plists with :input-id :incomplete and :output."
+  (seq-map
+    (lambda (input)
+      (detached-org--extract-output
+        (detached-org-uuid (detached-input-id input))
+        prompt-regexp))
+    inputs))
+
 (provide 'detached)
 
 ;;; detached.el ends here
