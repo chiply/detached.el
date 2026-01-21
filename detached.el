@@ -2247,13 +2247,13 @@ Returns detached-input-id on success, nil on error."
 (defun detached-shell-preoutput-filter (output)
   "Remove detached process fences and echoed commands from OUTPUT.
 Removes three patterns:
-1. Echoed command: { echo \"start...\"; COMMAND; echo \"end...\"; }
+1. Echoed command: { trap 'echo \"end...\"; }
 2. Start fence: start_detached-process:UUID:N
 3. End fence: end_detached-process:UUID:N"
   ;; Remove echoed command line (the { ... } wrapper)
   (setq output
     (replace-regexp-in-string
-      "{ echo \"start_detached-process:[a-f0-9-]+:[0-9]+\"; .+; echo \"end_detached-process:[a-f0-9-]+:[0-9]+\"; }\n"
+      "{ trap 'echo \"end_detached-process:.*}\n"
       ""
       output))
 
