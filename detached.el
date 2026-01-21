@@ -1262,8 +1262,9 @@ the source of the message. FORMAT and ARGS are passed to
   (when (detached-valid-process-p process-id
           #'detached-process-running-p)
     (if-let ((buffer (detached-process-buffer process-id 'attach)))
-      (select-window
-        (display-buffer buffer detached-display-buffer-action))
+      (unless (eq buffer (current-buffer))
+        (select-window
+          (display-buffer buffer detached-display-buffer-action)))
       (when-let* ((detached-process-id process-id)
                    (default-directory (detached-process-working-directory process-id))
                    (attach-fun (detached-process-attach-fn process-id)))
