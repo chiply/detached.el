@@ -1529,10 +1529,10 @@ if one already exists."
   (detached-comint-output-parser process-id))
 
 (defun detached-shell-fence-input-str (input-id str)
-  "Return modification of STR with proper fencing."
+  "Return modification of STR with proper fencing including timestamps and exit code."
   (let* ((start_identifier (format "start_detached-process:%s" (detached-input-uuid input-id)))
           (end_identifier (format "end_detached-process:%s" (detached-input-uuid input-id))))
-    (format "{ trap 'echo \"%s\" ; exit 1' INT TERM; echo \"%s\"; %s; echo \"%s\"; }"
+    (format "{ trap 'echo \"%s:$(date -u +%%s.%%N):$?\" ; exit 1' INT TERM; echo \"%s:$(date -u +%%s.%%N)\"; %s; _exit_code=$?; echo \"%s:$(date -u +%%s.%%N):$_exit_code\"; }"
       end_identifier
       start_identifier
       str

@@ -54,11 +54,13 @@
                      "exit_code INTEGER"))
      ("inputs" . ("id INTEGER PRIMARY KEY"
                    "command TEXT"
-                   "start_time REAL"
                    "process_id INTEGER"
+                   "start_time REAL"
+                   "end_time REAL"
                    "working_directory TEXT"
                    "prompt TEXT"
                    "completed BOOLEAN"
+                   "exit_code INTEGER"
                    "FOREIGN KEY (process_id) REFERENCES processes(id) ON DELETE CASCADE"))
      ("outputs" . ("id INTEGER PRIMARY KEY"
                     "content TEXT"

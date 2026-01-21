@@ -543,6 +543,188 @@ Load dependencies.
 #+end_src
 
 * TODO Re-structuring: In progress
+** Work In Progress
+*** Parse detached shell output
+
+#+begin_src emacs-lisp
+  (defconst detached--shell-start-fence-regexp "^start_detached-process:\\([^:]+:[^:]+\\):\\([0-9.]+\\)")
+  (defconst detached--shell-end-fence-regexp "^end_detached-process:\\([^:]+:[^:]+\\):\\([0-9.]+\\):\\([0-9]+\\)")
+
+  (defun detached-shell-parse-start-fences (output)
+    "Parse OUTPUT string and find all start_detached-process markers.
+  Returns a list of property lists with :id and :start-time properties.
+  The :id combines UUID and INPUT_NUMBER as a single string."
+    (let ((results nil)
+          (start 0))
+      (while (string-match
+              detached--shell-start-fence-regexp
+              output start)
+        (push (list :uuid (match-string 1 output)
+                    :start-time (string-to-number (match-string 2 output)))
+              results)
+        (setq start (match-end 0)))
+      (nreverse results)))
+
+  (defun detached-shell-parse-end-fences (output)
+    "Parse OUTPUT string and find all end_detached-process markers.
+  Returns a list of property lists with :id, :end-time, and :exit-code properties.
+  The :id combines UUID and INPUT_NUMBER as a single string."
+    (let ((results nil)
+          (start 0))
+      (while (string-match
+              detached--shell-end-fence-regexp
+              output start)
+        (push (list :uuid (match-string 1 output)
+                    :end-time (string-to-number (match-string 2 output))
+                    :exit-code (string-to-number (match-string 3 output)))
+              results)
+        (setq start (match-end 0)))
+      (nreverse results)))
+
+  (defun detached-shell-extract-fenced-output (input-id)
+    "Extract output for input with INPUT-ID.
+  Returns the text between start_detached-process and end_detached-process fences
+  for the given input-id, or nil if not found."
+    (let* ((input-uuid (detached-input-uuid input-id))
+           (process-id (detached-input-process-id input-id)))
+      (with-temp-buffer
+        (insert (detached-process-output process-id))
+        (goto-char (point-min))
+
+        ;; Search for the start fence
+        (when (re-search-forward
+               (concat "start_detached-process:"
+                       (regexp-quote input-uuid)
+                       ":\\([0-9.]+\\)\n")
+               nil t)
+          (let ((start-pos (point)))
+            ;; Search for the corresponding end fence
+            (when (re-search-forward
+                   (concat "end_detached-process:"
+                           (regexp-quote input-uuid)
+                           ":\\([0-9.]+\\):\\([0-9]+\\)")
+                   nil t)
+              (let ((end-pos (match-beginning 0)))
+                ;; Extract the text between the fences
+                (buffer-substring-no-properties start-pos end-pos))))))))
+#+end_src
+
+#+RESULTS:
+: detached-shell-extract-fenced-output
+
+Example
+
+#+begin_src emacs-lisp
+  (detached-shell-parse-start-fences (detached-process-output 1))
+#+end_src
+
+#+RESULTS:
+| :uuid | 51ff6ef1-7e51-47e3-9990-f3c800cba334:2 | :start-time | 1769035136.5924246 |
+| :uuid | 51ff6ef1-7e51-47e3-9990-f3c800cba334:3 | :start-time | 1769035138.2031913 |
+| :uuid | 51ff6ef1-7e51-47e3-9990-f3c800cba334:4 | :start-time |  1769035140.850417 |
+
+
+#+begin_src emacs-lisp
+  (detached-shell-parse-end-fences (detached-process-output 1))
+#+end_src
+
+#+RESULTS:
+| :uuid | 51ff6ef1-7e51-47e3-9990-f3c800cba334:2 | :end-time | 1769035136.5980437 | :exit-code |   0 |
+| :uuid | 51ff6ef1-7e51-47e3-9990-f3c800cba334:3 | :end-time | 1769035138.2075994 | :exit-code |   0 |
+| :uuid | 51ff6ef1-7e51-47e3-9990-f3c800cba334:4 | :end-time |  1769035141.003601 | :exit-code | 127 |
+
+#+begin_src emacs-lisp
+  (detached-shell-extract-fenced-output 3)
+#+end_src
+
+#+RESULTS:
+: CHANGELOG.org        detached.el          detached-org.el     guix.scm  notes.org
+: detached-consult.el  detached-monitor.el  detached-python.el  LICENSE   test
+: detached-db.el       detached-ob.el       detached-ui.el      Makefile
+
+*** Register started/completed inputs
+
+#+begin_src emacs-lisp
+  (defun detached-shell-register-started-inputs (output)
+    "Parse the OUTPUT for started inputs and register any that is detected."
+    (when-let* ((started-inputs (detached-shell-parse-start-fences output)))
+      (seq-do
+        (lambda (input)
+          (let* ((input-uuid (plist-get input :uuid))
+                  (input-id (detached-input-uuid-to-input-id input-uuid))
+                  (start-time (plist-get input :start-time)))
+            (detached-input-set input-id :start-time start-time)
+            (detached-input-set input-id :completed 0)))
+        started-inputs)))
+#+end_src
+
+#+RESULTS:
+: detached-shell-register-started-inputs
+
+#+begin_src emacs-lisp
+  (detached-shell-register-started-inputs (detached-process-output 1))
+#+end_src
+
+#+RESULTS:
+| :uuid | 51ff6ef1-7e51-47e3-9990-f3c800cba334:2 | :start-time | 1769035136.5924246 |
+| :uuid | 51ff6ef1-7e51-47e3-9990-f3c800cba334:3 | :start-time | 1769035138.2031913 |
+| :uuid | 51ff6ef1-7e51-47e3-9990-f3c800cba334:4 | :start-time |  1769035140.850417 |
+
+#+begin_src emacs-lisp
+  (defun detached-shell-register-completed-inputs (output)
+    "Parse the OUTPUT for completed inputs and register any that is detected."
+    (when-let* ((completed-inputs (detached-shell-parse-end-fences output)))
+      (seq-do
+        (lambda (input)
+          (let* ((input-uuid (plist-get input :uuid))
+                 (input-id (detached-input-uuid-to-input-id input-uuid))
+                 (end-time (plist-get input :end-time))
+                 (exit-code (plist-get input :exit-code)))
+            (detached-input-set input-id :end-time end-time)
+            (detached-input-set input-id :exit-code exit-code)
+            (detached-input-set input-id :completed 1)))
+        completed-inputs)))
+#+end_src
+
+#+RESULTS:
+: detached-shell-register-completed-inputs
+
+#+begin_src emacs-lisp
+  (detached-shell-register-completed-inputs (detached-process-output 1))
+#+end_src
+
+#+RESULTS:
+| :uuid | 51ff6ef1-7e51-47e3-9990-f3c800cba334:2 | :end-time | 1769035136.5980437 | :exit-code |   0 |
+| :uuid | 51ff6ef1-7e51-47e3-9990-f3c800cba334:3 | :end-time | 1769035138.2075994 | :exit-code |   0 |
+| :uuid | 51ff6ef1-7e51-47e3-9990-f3c800cba334:4 | :end-time |  1769035141.003601 | :exit-code | 127 |
+
+*** Check for incomplete inputs
+
+#+begin_src emacs-lisp
+  (defun detached-process-has-incomplete-inputs-p (process-id)
+    "Return non-nil if PROCESS-ID has any incomplete inputs.
+  Queries the database for inputs associated with the process where
+  completed is FALSE (0)."
+    (not
+      (null
+      (car
+        (detached-db-get
+          "SELECT id
+       FROM inputs
+       WHERE process_id = ? AND completed = 0
+       LIMIT 1"
+          `(,process-id))))))
+#+end_src
+
+#+RESULTS:
+: detached-process-has-incomplete-inputs-p
+
+#+begin_src emacs-lisp
+  (detached-process-has-incomplete-inputs-p 1)
+#+end_src
+
+#+RESULTS:
+
 ** Bugs to hunt
 *** TODO Output not properly inserted when running detached-ob
 ** Org-Babel examples
