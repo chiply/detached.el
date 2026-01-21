@@ -456,7 +456,7 @@ Load dependencies.
   :header-args: mermaid :puppeteer-config-file "~/.config/emacs/var/ob-mermaid/puppeteer-config.json" :scale 2
   :END:
 
-#+begin_src mermaid
+#+begin_src mermaid :file /tmp/detached-db.png
   erDiagram
       processes ||--o{ inputs : "has"
       processes ||--o| notes : "has"
@@ -541,6 +541,9 @@ Load dependencies.
           INTEGER metadata_id PK,FK
       }
 #+end_src
+
+#+RESULTS:
+[[file:/tmp/detached-db.png]]
 
 * TODO Re-structuring: In progress
 ** Bugs to hunt
