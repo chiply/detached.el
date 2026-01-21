@@ -459,7 +459,6 @@ Returns the generated content as a string."
     (dolist (result parsed-results)
       (let ((input-id (plist-get result :input-id))
              (completed (plist-get result :completed))
-             (prompt (plist-get result :prompt))
              (output (plist-get result :output)))
 
         (when-let ((input-completed completed)
@@ -472,10 +471,7 @@ Returns the generated content as a string."
 
           ;; Update status to completed unless it already is
           (unless (detached-input-completed-p input-id)
-            (detached-input-set input-id :completed t))
-
-          ;; Update the input with the extracted prompt
-          (detached-input-set input-id :prompt prompt))))))
+            (detached-input-set input-id :completed t)))))))
 
 (defun detached-org--parse-output (inputs prompt-regexp)
   "Parse output and associate with INPUTS in order.
