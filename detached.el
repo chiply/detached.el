@@ -762,13 +762,13 @@ Optionally check if it fulfill the predicate."
 (defun detached-comint-read-input-ring (fn &rest args)
   "Alter the `comint-input-ring-file-name' before calling FN with ARGS."
   (if-let* ((has-process detached-process-id)
-             (is-session (detached-process-session-p detached-process-id)))
+             (is-session (detached-process-session-p detached-process-id))
+             (persistent-history-supported
+               (member (detached-process-origin detached-process-id)
+                 '(shell))))
 
     ;; Detached session
     (if-let* ((no-persistent-history (not (detached-process-persistent-history-file detached-process-id)))
-               (persistent-history-supported
-                 (member (detached-process-origin detached-process-id)
-                   '(shell)))
                (persistent-file comint-input-ring-file-name)
                (persistent-content
                  (with-temp-buffer
