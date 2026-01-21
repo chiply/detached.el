@@ -517,104 +517,90 @@ Load dependencies.
   :header-args: mermaid :puppeteer-config-file "~/.config/emacs/var/ob-mermaid/puppeteer-config.json" :scale 2
   :END:
 
-Fix, doesn't compile.
-
-#+begin_src mermaid :file /tmp/detached-db.png
-erDiagram
-    PROCESSES {
-        INTEGER id PRIMARY KEY
-        TEXT origin
-    }
-    INPUTS {
-        INTEGER id PRIMARY KEY
-        TEXT content
-        REAL start_time
-        INTEGER process_id FK "REFERENCES PROCESSES(id) ON DELETE CASCADE"
-        INTEGER output_id FK "REFERENCES OUTPUTS(id) ON DELETE CASCADE"
-        TEXT working_directory
-    }
-    OUTPUTS {
-        INTEGER id PRIMARY KEY
-        TEXT content
-    }
-    METADATAS {
-        INTEGER id PRIMARY KEY
-        BOOLEAN is_displayable
-        BLOB content
-        TEXT hash
-    }
-    NOTES {
-        INTEGER id PRIMARY KEY
-        INTEGER process_id FK "REFERENCES PROCESSES(id) ON DELETE CASCADE"
-        TEXT title
-        TEXT content
-        TEXT mode
-    }
-    PROCESS_OUTPUTS {
-        INTEGER process_id FK "REFERENCES PROCESSES(id) ON DELETE CASCADE"
-        INTEGER output_id FK "REFERENCES OUTPUTS(id)"
-        PRIMARY_KEY process_id-output_id
-    }
-    INPUT_OUTPUTS {
-        INTEGER input_id FK "REFERENCES INPUTS(id) ON DELETE CASCADE"
-        INTEGER output_id FK "REFERENCES OUTPUTS(id)"
-        PRIMARY KEY input_id-output_id
-    }
-    PROCESS_METADATAS {
-        INTEGER process_id FK "REFERENCES PROCESSES(id) ON DELETE CASCADE"
-        INTEGER metadata_id FK "REFERENCES METADATAS(id)"
-        PRIMARY KEY process_id-metadata_id
-    }
-    INPUT_METADATAS {
-        INTEGER input_id FK "REFERENCES INPUTS(id) ON DELETE CASCADE"
-        INTEGER metadata_id FK "REFERENCES METADATAS(id)"
-        PRIMARY KEY input_id-metadata_id
-    }
-
-    PROCESSES ||--o{ INPUTS : "has many"
-    PROCESSES ||--o{ NOTES : "has many"
-    OUTPUTS ||--o| INPUTS : "linked to"
-    OUTPUTS ||--o{ PROCESS_OUTPUTS : "participates in"
-    INPUTS ||--o{ INPUT_OUTPUTS : "mapped to"
-    INPUTS ||--o{ INPUT_METADATAS : "linked with"
-    METADATAS ||--o{ PROCESS_METADATAS : "involved in"
-    METADATAS ||--o{ INPUT_METADATAS : "associated with"
-#+end_src
-
-#+RESULTS:
-[[file:/tmp/detached-db.png]]
-
-Compile but is outdated.
-
 #+begin_src mermaid
-erDiagram
-    PROCESSES {
-        INTEGER id PK
-        TEXT origin
-        INTEGER note_id FK
-        INTEGER metadata_id FK
-    }
-    METADATAS {
-        INTEGER id PK
-        BLOB content
-        TEXT hash
-    }
-    NOTES {
-        INTEGER id PK
-        TEXT title
-        TEXT content
-        TEXT mode
-    }
-    PROCESS_METADATAS {
-        INTEGER process_id FK
-        INTEGER metadata_id FK
-        PRIMARY_KEY process_id-metadata_id
-    }
-
-    PROCESSES }o--|| NOTES : "note_id references id"
-    PROCESSES }o--|| METADATAS : "metadata_id references id"
-    PROCESS_METADATAS ||--|| PROCESSES : "process_id references id"
-    PROCESS_METADATAS ||--|| METADATAS : "metadata_id references id"
+  erDiagram
+      processes ||--o{ inputs : "has"
+      processes ||--o| notes : "has"
+      processes ||--o| persistent_history : "has"
+      processes ||--o{ process_outputs : "links to"
+      
+      inputs ||--o{ input_outputs : "produces"
+      inputs ||--o{ input_metadatas : "has"
+      
+      outputs ||--o{ process_outputs : "linked from"
+      outputs ||--o{ input_outputs : "linked from"
+      
+      metadatas ||--o{ input_metadatas : "linked from"
+      
+      processes {
+          INTEGER id PK
+          TEXT uuid UK
+          TEXT origin
+          TEXT type
+          TEXT log_type
+          TEXT dtach_type
+          TEXT directory
+          TEXT name
+          TEXT attach_fn
+          TEXT output_parser_fn
+          REAL start_time
+          REAL end_time
+          TEXT status
+          INTEGER exit_code
+      }
+      
+      inputs {
+          INTEGER id PK
+          TEXT command
+          REAL start_time
+          INTEGER process_id FK
+          TEXT working_directory
+          TEXT prompt
+          BOOLEAN completed
+      }
+      
+      outputs {
+          INTEGER id PK
+          TEXT content
+          TEXT hash UK
+      }
+      
+      metadatas {
+          INTEGER id PK
+          BOOLEAN is_displayable
+          BLOB content
+          TEXT hash UK
+      }
+      
+      notes {
+          INTEGER id PK
+          INTEGER process_id UK,FK
+          TEXT title
+          TEXT content
+          TEXT mode
+      }
+      
+      persistent_history {
+          INTEGER id PK
+          INTEGER process_id UK,FK
+          TEXT file
+          TEXT content
+      }
+      
+      process_outputs {
+          INTEGER process_id PK,FK
+          INTEGER output_id PK,FK
+      }
+      
+      input_outputs {
+          INTEGER input_id PK,FK
+          INTEGER output_id PK,FK
+      }
+      
+      input_metadatas {
+          INTEGER input_id PK,FK
+          INTEGER metadata_id PK,FK
+      }
 #+end_src
 
 * Fixes
