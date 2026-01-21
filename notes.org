@@ -339,67 +339,6 @@ Which in =make-process= becomes the following.
 (:name compilation :buffer *compilation* :command (/bin/sh -c dtach -c dtach.socket bash -c "ls -la") :stderr nil :noquery nil :file-handler t)
 
 * Experiments
-
-#+begin_src bash :async t :session docker :detached t :dir /docker:mw_docker_emacs:
-  sleep 5 && ls
-#+end_src
-
-#+RESULTS:
-#+begin_example
-,*mail*
-Desktop
-Documents
-Downloads
-Music
-Pictures
-Public
-Templates
-Videos
-backup
-code
-command.sh
-denotes
-dev
-docker
-documentation
-drive_2025_10_24_20251028_133421.tar.gz
-fake_etc
-opensource
-playground
-report_base--hypothesis_speed_difference--0.html
-report_base--hypothesis_speed_difference--0_2.html
-report_base--positioning_deactivation--0.html
-runtime-
-snap
-src_temp
-ssh-agent
-tmp
-tmp91gp0om6.xauth
-tmpa0khavjj.xauth
-tmph78wsqsf.xauth
-xdg-runtime-dir
-#+end_example
-
-#+begin_src bash :async t :session docker :detached t :dir /docker:mw_docker_emacs:
-  test -f /.dockerenv && echo "inside docker" || echo "outside docker"
-#+end_src
-
-#+RESULTS:
-: inside docker
-
-#+begin_src bash :async t :session docker :detached t :dir /docker:mw_docker_emacs:
-  emacs_docker="yes"
-#+end_src
-
-#+RESULTS:
-
-#+begin_src bash :async t :session docker :detached t :dir /docker:mw_docker_emacs:
-  echo $emacs_docker
-#+end_src
-
-#+RESULTS:
-: yes
-
 ** Database
 
 *** Helper functions
@@ -603,147 +542,196 @@ Load dependencies.
       }
 #+end_src
 
-* Fixes
-** TODO Investigate why the results are not filtered properly
+* TODO Re-structuring: In progress
+** Bugs to hunt
+*** TODO Output not properly inserted when running detached-ob
+** Org-Babel examples
+*** Shell
+**** Local
 
-Is it an error in =detached-x--org-babel-comint-async-filter=?
-
-** Test
-
-#+begin_src shell :async t :session test-exit :detached t :detached-context 10
-  sleep 10
-#+end_src
-
-#+begin_src shell :async t :session test-exit :detached t :detached-context 10
-  ls -lh ~/ && exit
+#+begin_src shell :dir /tmp/ :async t :session test-shell :detached t :detached-context 10 :results output
+  ls -lah 
 #+end_src
 
 #+RESULTS:
 #+begin_example
-detached-process:usrbinbash_noediting_20251212T164450_0:95db8836-cf6e-414e-8ce9-13b69a6bc8a5
--rw-r--r--  1 root     root          0 Aug 22 08:44 ssh-agent
-drwxr-xr-x  2 s0000034 linuxusers 4.0K Jun 18 15:41 Templates
--rw-r--r--  1 s0000034 linuxusers  24K Nov 21 19:13 tips.org
-drwxr-xr-x  2 s0000034 linuxusers 4.0K Nov 15 12:03 tmp
--rw-r--r--  1 root     root          0 Aug 22 08:44 tmp91gp0om6.xauth
--rw-r--r--  1 root     root          0 Oct 13 15:35 tmpa0khavjj.xauth
--rw-r--r--  1 root     root          0 Sep  2 14:29 tmph78wsqsf.xauth
-drwxr-xr-x  3 s0000034 linuxusers 4.0K Oct  6 16:44 Videos
-drwxr-xr-x  2 s0000034 linuxusers 4.0K Aug 22 08:44 xdg-runtime-dir
-exit
+detached-process:afd74ffb-9f1e-4ebb-9dcf-a20258afbac5:2
+drwx------  3 root     root       4.0K Jan 21 16:19 systemd-private-cad15f5787c84178ba4a5729cbcb7e17-polkit.service-LJbheu
+drwx------  3 root     root       4.0K Jan 21 16:19 systemd-private-cad15f5787c84178ba4a5729cbcb7e17-power-profiles-daemon.service-AUCTKE
+drwx------  3 root     root       4.0K Jan 21 16:19 systemd-private-cad15f5787c84178ba4a5729cbcb7e17-switcheroo-control.service-gWF1ul
+drwx------  3 root     root       4.0K Jan 21 16:19 systemd-private-cad15f5787c84178ba4a5729cbcb7e17-systemd-logind.service-YJedqs
+drwx------  3 root     root       4.0K Jan 21 16:19 systemd-private-cad15f5787c84178ba4a5729cbcb7e17-systemd-oomd.service-Qm9opm
+drwx------  3 root     root       4.0K Jan 21 16:19 systemd-private-cad15f5787c84178ba4a5729cbcb7e17-systemd-resolved.service-mQD6rP
+drwx------  3 root     root       4.0K Jan 21 16:19 systemd-private-cad15f5787c84178ba4a5729cbcb7e17-systemd-timesyncd.service-zDWsFu
+drwx------  3 root     root       4.0K Jan 21 16:19 systemd-private-cad15f5787c84178ba4a5729cbcb7e17-upower.service-fJqgrL
+drwxrwxrwt  2 root     root       4.0K Jan 21 16:20 .X11-unix
+drwxrwxrwt  2 root     root       4.0K Jan 21 16:19 .XIM-unix
 #+end_example
 
-** Test python
+**** Remote
 
-#+begin_src python :async t :session test-exit :detached t :detached-context 10 :results output
-  # List all files in the home directory
+**** Docker
+
+
+#+begin_src bash :async t :session docker :detached t :dir /docker:mw_docker_emacs:
+  sleep 5 && ls
+#+end_src
+
+#+RESULTS:
+#+begin_example
+,*mail*
+Desktop
+Documents
+Downloads
+Music
+Pictures
+Public
+Templates
+Videos
+backup
+code
+command.sh
+denotes
+dev
+docker
+documentation
+drive_2025_10_24_20251028_133421.tar.gz
+fake_etc
+opensource
+playground
+report_base--hypothesis_speed_difference--0.html
+report_base--hypothesis_speed_difference--0_2.html
+report_base--positioning_deactivation--0.html
+runtime-
+snap
+src_temp
+ssh-agent
+tmp
+tmp91gp0om6.xauth
+tmpa0khavjj.xauth
+tmph78wsqsf.xauth
+xdg-runtime-dir
+#+end_example
+
+#+begin_src bash :async t :session docker :detached t :dir /docker:mw_docker_emacs:
+  test -f /.dockerenv && echo "inside docker" || echo "outside docker"
+#+end_src
+
+#+RESULTS:
+: inside docker
+
+#+begin_src bash :async t :session docker :detached t :dir /docker:mw_docker_emacs:
+  emacs_docker="yes"
+#+end_src
+
+#+RESULTS:
+
+#+begin_src bash :async t :session docker :detached t :dir /docker:mw_docker_emacs:
+  echo $emacs_docker
+#+end_src
+
+#+RESULTS:
+: yes
+
+*** Python
+
+=Local=
+
+#+begin_src python :async t :session test-python :detached t :detached-context 10 :results output
   import os
 
-  files = os.listdir(os.path.expanduser("~"))
+  files = os.listdir("/tmp/")
   for file in files:
       print(file)
 #+end_src
 
 #+RESULTS:
-#+begin_example
-detached-process:homes0000034pyenvshi_20251213T100931_0:cdb31096-85cf-44d6-84b4-16e4b4049b78
-opensource
-.bashrc~
-command.sh
-.gitconfig
-tmpa0khavjj.xauth
-snap
-.profile_bak
-fake_etc
-report_base--hypothesis_speed_difference--0.html
-.bashrc
-#+end_example
+: detached-process:12d8b653-24ec-4502-9d49-8c020faf112a:2
 
-** Interfaces
-*** Tabulated list
+=Remote=
 
-Create a =custom= tabulaed list interface.
+=Docker=
+
+** User interfaces
+*** Custom tabulated list
+
+Create a =custom= tabulated list interface.
 
 #+begin_src emacs-lisp
   (detached-ui-list
     :items-fn
     (lambda ()
-      (detached-db-get "SELECT * FROM processes WHERE status = 'running'"))
+      (detached-db-get "SELECT * FROM processes WHERE status = 'terminated'"))
     :list-format
     '((:name "Command" :function detached-process-identifier)
-       (:name "Working Dir" :function detached-process-working-directory :face detached-ui-working-dir-face)
-       (:name "Duration" :function detached-ui-duration-str :face detached-ui-duration-face))
+       (:name "Working Dir" :function detached-process-working-directory-str)
+       (:name "Duration" :function detached-ui-duration-str))
     :buffer "Detached Running Processes")
 #+end_src
 
 #+RESULTS:
 : #<buffer Detached Running Processes>
-*** Reading history
 
-#+begin_src emacs-lisp
-  (advice-add 'comint-read-input-ring :around #'detached-comint-read-input-ring)
+** Open questions
 
-  (defun detached-comint-read-input-ring (fn &rest args)
-    "Alter the `comint-input-ring-file-name' before calling FN with ARGS."
-    (if detached-process-id
-      (message "Reading history for process: %s" detached-process-id)
-      (message "Reading history"))
-    (apply fn args))
-#+end_src
+Here are a list of open questions/problems that can be worked on.
 
-*** Configurations
+*** Launching interactive programs in detached-shell
 
-**** Core
+As of now the approach in detached-shell is to send fenced inputs to the shell process. This works fine for non-interactive commands, but if the user wants to launch an interactive program such as =python= or =ipython= it will not work as intended.
+
+One idea is to track the progress of inputs by adding comint-output filters that can detect when an input has finished executing. Thus whenever there is an active input we would not send any fenced inputs to the shell.
+
+** Configurations
+
+List of example configurations for the =detached= package.
+
+*** Core
 
 #+begin_src emacs-lisp
   (use-package detached
+    :load-path "~/dev/emacs_packages/detached.el/"
     :init
     (add-to-list 'auto-mode-alist '("\\.detached\\'" . detached-output-mode))
-    :bind (
-            ([remap project-shell] . detached-project-shell)
-            :map detached-mode-map
-            ("C-c d a" . #'detached-switch-to-attach)
-            ("C-c d c" . #'detached-switch-to-compile)
-            ("C-c d g" . #'detached-x-git-switch-to-log)
-            ("C-c d G" . #'detached-x-git-switch-to-unstaged)
-            ("C-c d m" . #'detached-switch-to-metadata)
-            ("C-c d n" . #'detached-switch-to-note)
-            ("C-c d t" . #'detached-switch-to-tail)
-            ("C-c d v" . #'detached-switch-to-view)
-            ("C-c d w" . #'detached-copy-command-in-buffer)
-            ("C-c d W" . #'detached-copy-output-in-buffer)
+    :hook
+    ((org-mode . detached-org-mode))
+    :bind-keymap ("C-c d" . detached-action-map)
+    :bind (([remap project-shell] . detached-project-shell)
+            ([remap org-babel-open-src-block-result] . detached-org-view-result)
 
-            :map detached-ui-process-mode-map
-            ("a" . #'detached-attach-process)
-            ("c" . #'detached-compile-process)
-            ("D" . #'detached-delete-process)
-            ("K" . #'detached-terminate-process)
-            ("m" . #'detached-show-process-metadata)
-            ("N" . #'detached-edit-process-note)
-            ("v" . #'detached-view-process)
-            ("w" . #'detached-copy-process-command)
-            ("W" . #'detached-copy-process-output)
-            ("t" . #'detached-tail-process)
+            :map detached-action-map
+            ("q" . #'kill-current-buffer)
 
+            :map org-babel-map
+            ("U" . #'detached-org-update-babel-result)
+
+            :map detached-org-mode-map
+            ("C-c d g l" . #'detached-x-git-org-view-log)
+            ("C-c d i d" . #'detached-x-git-org-insert-diff)
+            ("C-c d i m" . #'detached-org-insert-metadata)
+            ("C-c d i p" . #'detached-org-insert-process)
+            
             :map shell-mode-map
-            ;; ("C-<return>" . #'detached-shell-command)
-            ;; ("S-<return>" . #'detached-shell-command-attach)
-            ;; ("C-c C-\\" . #'ne/detached-shell-quit-or-detach)
-            ("C-<return>" . #'detached-shell-send-and-exit)
-
-            :map detached-note-mode-map
-            ("C-c s" . #'detached-save-process-note))
+            ("C-<return>" . #'detached-shell-send-and-exit))
+    
     :custom (;; Enable integrations
               (detached-compile-enabled t)
               (detached-recompile-enabled t)
               (detached-shell-enabled t)
               (detached-dired-rsync-enabled t)
               (detached-async-shell-command-enabled t)
+              (detached-run-python-enabled t)
               ;; Other
+              (detached-org-origin-lang '((python . python)
+                                           (ob-python . python)
+                                           (default . shell)))
               (detached-debug-level 'debug)
               (detached-note-major-mode #'org-mode)
+              (detached-after-add-input-output-hook '(ne/detached-add-zentest-metadata))
+              (detached-org-header-args '((shell . (:results output :session "default" :async t :detached t :detached-context 20))
+                                           (python . (:results output :session "default" :async t :detached t :detached-context 20))))
               ;; Tweak notifications
-              ;; (detached-notification-function #'ne/detached-process-terminated-notification)
+              (detached-notification-function #'ne/detached-process-terminated-notification)
               ;; Set locations
               (detached-process-directory (expand-file-name "var/detached" user-emacs-directory))
               ;; Annotation format
@@ -754,19 +742,7 @@ Create a =custom= tabulaed list interface.
                    (:width 10 :padding 4 :function detached-ui-duration-str :face detached-ui-duration-face)
                    (:width 12 :padding 4 :function detached-ui-creation-str :face detached-ui-creation-face))))
     :config
-
-    (defun ne/detached-process-terminated-notification (process)
-      "Maybe send notification about terminated PROCESS.
-
-  If buffer with process is visible don't issue a notification."
-      (let ((process-id (detached-process-id process))
-             (visible-buffers (mapcar 'window-buffer (window-list))))
-        (unless (seq-find (lambda (it)
-                            (with-current-buffer it
-                              (string= process-id (detached-buffer-process-id))))
-                  visible-buffers)
-          (detached-monitor-process-terminated-notification process))))
-
+    
     ;; Initialize
     (detached-init)
 
@@ -777,30 +753,15 @@ Create a =custom= tabulaed list interface.
 
     ;; Actions
     (with-eval-after-load 'embark
-      (defvar-keymap embark-detached-actions
-        :doc "Keymap for actions for detached processes."
-        :parent embark-general-map
-        "a" #'detached-attach-process
-        "A" #'detached-annotate-process
-        "c" #'detached-compile-process
-        "d" #'detached-delete-process
-        "g" #'detached-x-git-view-log
-        "G" #'detached-x-git-view-unstaged-changes
-        "k" #'detached-terminate-process
-        "m" #'detached-show-process-metadata
-        "n" #'detached-edit-process-note
-        "v" #'detached-view-process
-        "w" #'detached-copy-process-command
-        "W" #'detached-copy-process-output
-        "t" #'detached-tail-process)
+      (add-to-list 'embark-keymap-alist '(detached . detached-action-map)))
 
-      (add-to-list 'embark-keymap-alist '(detached . embark-detached-actions)))
-
+    ;; Recentf
     (with-eval-after-load 'recentf
       (add-to-list 'recentf-exclude "\\.detached$")))
 #+end_src
 
-**** Org-Babel
+*** Org-Babel
+
 #+begin_src emacs-lisp
   (use-package detached-ob
     :custom ((detached-org-babel-execute:shell-enabled t)
@@ -810,7 +771,7 @@ Create a =custom= tabulaed list interface.
     (detached-ob-setup))
 #+end_src
 
-**** Python
+*** Python
 
 #+begin_src emacs-lisp
   (use-package detached-python
@@ -819,7 +780,7 @@ Create a =custom= tabulaed list interface.
     (detached-python-setup))
 #+end_src
 
-**** Extras
+*** Extras
 
 #+begin_src emacs-lisp
   (use-package detached-x-git
@@ -828,3 +789,4 @@ Create a =custom= tabulaed list interface.
                '(detached-x-git-commit-collector
                   detached-x-git-diff-collector))))
 #+end_src
+
