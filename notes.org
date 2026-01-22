@@ -2,13 +2,12 @@
 
 As I have used a more minimal Emacs config recently, I find myself not missing a lot of the features that =detached= provides. However to not be able to detached some commands is still a missing feature in my opinion. To me it would make sense to scale back some functionality of =detached= and instead focus on tighter integration in Emacs.
 
-* Architecture
 * Choices
 ** Asynchronous functions
 
 According to the manual there is a potential problem if asynchronous =timers, sentinels or filters= in turn trigger a synchronous TRAMP operation. There is a risk that Emacs is currently in a TRAMP synchronous operation, one example is file completion, then we get two synchronous processes at once. Such operation could for example be =delete-file=.
 
-We are running event based monitors so we need to be careful about what we do when we enter them in case we are in a synchronous TRAMP operation. To mitigate that there is some functionality implemented under the =detached--async*= prefix which mimics built-in functionality but runs the operations as asynchronous processes.
+We are running event based monitors so we need to be careful about what we do when we enter them in case we are in a synchronous TRAMP operation. To mitigate that there is some functionality implemented under the =detached-async*= prefix which mimics built-in functionality but runs the operations as asynchronous processes.
 
 * Ideas
 ** Database
@@ -39,57 +38,6 @@ Would it be possible to come up with a solution which uses =advices= (most likel
 ** Simplify features
 
 Utilize the built-in features instead of re-inventing the wheel. When the user wants to rerun a detached command, use the same approach as previously used, e.g. =async-shell-command=. Then =detached= doesn't need to act as an interface to rerun commands which is nice, but a bit overkill.
-
-** Metadata support
-
-Add option to have additional table where custom metadata could be added and stored.
-
-#+begin_src emacs-lisp
-  (require 'sqlite)
-
-  (let ((db (sqlite-open "example-database.sqlite")))
-    ;; Create a table with id, name, and metadata
-    (sqlite-execute db "CREATE TABLE example (
-    id INTEGER PRIMARY KEY,
-    name TEXT,
-    metadata BLOB
-  );")
-
-    ;; Define an alist for metadata
-    (setq metadata-alist '((foo . "value1") (bar . 1)))
-
-    ;; Serialize the metadata alist
-    (setq serialized-metadata (prin1-to-string metadata-alist))
-
-    ;; Insert data into the table
-    (sqlite-execute db "INSERT INTO example (id, name, metadata) VALUES (?, ?, ?);"
-                    (list 1 "Alice" serialized-metadata))
-
-    ;; Retrieve and deserialize data from the table
-    (setq result (sqlite-execute db "SELECT metadata FROM example;"))
-
-    ;; Print the result
-    (message "Result: %S" (read (car result)))
-
-    ;; Close the database connection
-    (sqlite-close db)
-
-    (delete-file "example-database.sqlite"))
-#+end_src
-
-#+RESULTS:
-
-Add a new metadata field to existing database.
-
-#+begin_src emacs-lisp
-  (sqlite-execute detached--db-connection "ALTER TABLE processes ADD COLUMN metadata blob;")
-#+end_src
-
-Update all rows to a good default value.
-
-#+begin_src emacs-lisp
-  (sqlite-execute detached--db-connection "UPDATE processes SET metadata = 'nil'")
-#+end_src
 
 * Conclusions
 ** Sessions
@@ -338,213 +286,6 @@ Which in =make-process= becomes the following.
 #+RESULTS:
 (:name compilation :buffer *compilation* :command (/bin/sh -c dtach -c dtach.socket bash -c "ls -la") :stderr nil :noquery nil :file-handler t)
 
-* Experiments
-** Database
-
-*** Helper functions
-
-Load dependencies.
-
-#+begin_src emacs-lisp
-  (load-file "detached-db.el")
-  (load-file "test/detached-db-test.el")
-#+end_src
-
-#+RESULTS:
-: t
-
-*** Process
-
-#+begin_src emacs-lisp
-  (detached-db-test-with-temp-database  
-      ;; Add processes
-      (should (equal 1 (detached-db-insert "processes" '(:origin "shell"))))
-      (should (equal 2 (detached-db-insert "processes" '(:origin "shell"))))
-      (should (equal 3 (detached-db-insert "processes" '(:origin "shell"))))
-
-      ;; Update a process
-      (detached-db-update "processes" 2 `(:origin "compile"))
-      
-      ;; Get processes
-      (detached-db-get "SELECT * FROM processes;"))
-#+end_src
-
-#+RESULTS:
-| :id | 1 | :origin | shell   |
-| :id | 2 | :origin | compile |
-| :id | 3 | :origin | shell   |
-
-*** Output
-
-#+begin_src emacs-lisp
-  (detached-db-test-with-temp-database
-    ;; Add a process
-    (detached-db-insert "processes" '(:origin "shell"))
-
-    ;; Add output
-    (detached-db-insert "outputs" `(:content "foo bar baz"))
-    (detached-db-update "processes" 1 `(:output-id 1))
-
-    ;; Query
-    (detached-db-get
-      "SELECT 
-          processes.id AS process_id, 
-          processes.origin, 
-          processes.output_id, 
-          outputs.content AS output_content
-        FROM processes
-        LEFT JOIN outputs ON processes.output_id = outputs.id;"))
-#+end_src
-
-#+RESULTS:
-| :process-id | 1 | :origin | shell | :output-id | 1 | :output-content | foo bar baz |
-
-*** Note
-
-#+begin_src emacs-lisp
-    (detached-db-test-with-temp-database
-      ;; Add a process
-      (detached-db-insert "processes" '(:origin "shell"))
-
-      ;; Add output
-      (detached-db-insert "notes" `(:title "Test title"
-                                     :content "* Test title\nBody with interesting facts"
-                                     :mode "org-mode"))
-      (detached-db-update "processes" 1 `(:note-id 1))
-
-      ;; ;; Query
-      (detached-db-get
-       "SELECT 
-          processes.id AS process_id, 
-          processes.origin, 
-          processes.note_id AS note_id, 
-          notes.title AS note_title
-        FROM processes
-        LEFT JOIN notes ON processes.note_id = notes.id;"))
-#+end_src
-
-#+RESULTS:
-| :process-id | 1 | :origin | shell | :note-id | 1 | :note-title | Test title |
-
-*** Process deletion
-
-#+begin_src emacs-lisp
-  (detached-db-test-with-temp-database
-    (detached-db-execute "PRAGMA foreign_keys = ON;")
-    
-    ;; Insert Process
-    (detached-db-insert "processes" '(:origin "shell"))
-
-    ;; Insert Linked Outputs, Inputs, and Metadata
-    (detached-db-insert "outputs" '(:content "Process Output"))
-    (detached-db-update "processes" 1 '(:output_id 1))
-
-    (detached-db-insert "inputs" '(:start_time 1.23 :process_id 1 :working_directory "/tmp"))
-    (detached-db-insert "metadatas" '(:content "Metadata" :hash "abc123"))
-    (detached-db-insert "process_metadatas" '(:process_id 1 :metadata_id 1))
-
-    ;; Verify content
-    (detached-db-get "SELECT * FROM inputs;")
-    (detached-db-delete "processes" 1)
-    (detached-db-get "SELECT * FROM inputs;"))
-#+end_src
-
-#+RESULTS:
-
-*** Overview
-  :PROPERTIES:
-  :header-args: mermaid :puppeteer-config-file "~/.config/emacs/var/ob-mermaid/puppeteer-config.json" :scale 2
-  :END:
-
-#+begin_src mermaid :file /tmp/detached-db.png
-  erDiagram
-      processes ||--o{ inputs : "has"
-      processes ||--o| notes : "has"
-      processes ||--o| persistent_history : "has"
-      processes ||--o{ process_outputs : "links to"
-      
-      inputs ||--o{ input_outputs : "produces"
-      inputs ||--o{ input_metadatas : "has"
-      
-      outputs ||--o{ process_outputs : "linked from"
-      outputs ||--o{ input_outputs : "linked from"
-      
-      metadatas ||--o{ input_metadatas : "linked from"
-      
-      processes {
-          INTEGER id PK
-          TEXT uuid UK
-          TEXT origin
-          TEXT type
-          TEXT log_type
-          TEXT dtach_type
-          TEXT directory
-          TEXT name
-          TEXT attach_fn
-          TEXT output_parser_fn
-          REAL start_time
-          REAL end_time
-          TEXT status
-          INTEGER exit_code
-      }
-      
-      inputs {
-          INTEGER id PK
-          TEXT command
-          REAL start_time
-          INTEGER process_id FK
-          TEXT working_directory
-          TEXT prompt
-          BOOLEAN completed
-      }
-      
-      outputs {
-          INTEGER id PK
-          TEXT content
-          TEXT hash UK
-      }
-      
-      metadatas {
-          INTEGER id PK
-          BOOLEAN is_displayable
-          BLOB content
-          TEXT hash UK
-      }
-      
-      notes {
-          INTEGER id PK
-          INTEGER process_id UK,FK
-          TEXT title
-          TEXT content
-          TEXT mode
-      }
-      
-      persistent_history {
-          INTEGER id PK
-          INTEGER process_id UK,FK
-          TEXT file
-          TEXT content
-      }
-      
-      process_outputs {
-          INTEGER process_id PK,FK
-          INTEGER output_id PK,FK
-      }
-      
-      input_outputs {
-          INTEGER input_id PK,FK
-          INTEGER output_id PK,FK
-      }
-      
-      input_metadatas {
-          INTEGER input_id PK,FK
-          INTEGER metadata_id PK,FK
-      }
-#+end_src
-
-#+RESULTS:
-[[file:/tmp/detached-db.png]]
-
 * TODO Re-structuring: In progress
 ** Bugs to hunt
 *** TODO Output not properly inserted when running detached-ob
@@ -792,4 +533,99 @@ List of example configurations for the =detached= package.
                '(detached-x-git-commit-collector
                   detached-x-git-diff-collector))))
 #+end_src
+
+** Architecture
+*** Database
+  :PROPERTIES:
+  :header-args: mermaid :puppeteer-config-file "~/.config/emacs/var/ob-mermaid/puppeteer-config.json" :scale 2
+  :END:
+
+#+begin_src mermaid :file /tmp/detached-db.png
+  erDiagram
+      processes ||--o{ inputs : "has"
+      processes ||--o| notes : "has"
+      processes ||--o| persistent_history : "has"
+      processes ||--o{ process_outputs : "links to"
+      
+      inputs ||--o{ input_outputs : "produces"
+      inputs ||--o{ input_metadatas : "has"
+      
+      outputs ||--o{ process_outputs : "linked from"
+      outputs ||--o{ input_outputs : "linked from"
+      
+      metadatas ||--o{ input_metadatas : "linked from"
+      
+      processes {
+          INTEGER id PK
+          TEXT uuid UK
+          TEXT origin
+          TEXT type
+          TEXT log_type
+          TEXT dtach_type
+          TEXT directory
+          TEXT name
+          TEXT attach_fn
+          TEXT output_parser_fn
+          REAL start_time
+          REAL end_time
+          TEXT status
+          INTEGER exit_code
+      }
+      
+      inputs {
+          INTEGER id PK
+          TEXT command
+          REAL start_time
+          INTEGER process_id FK
+          TEXT working_directory
+          TEXT prompt
+          BOOLEAN completed
+      }
+      
+      outputs {
+          INTEGER id PK
+          TEXT content
+          TEXT hash UK
+      }
+      
+      metadatas {
+          INTEGER id PK
+          BOOLEAN is_displayable
+          BLOB content
+          TEXT hash UK
+      }
+      
+      notes {
+          INTEGER id PK
+          INTEGER process_id UK,FK
+          TEXT title
+          TEXT content
+          TEXT mode
+      }
+      
+      persistent_history {
+          INTEGER id PK
+          INTEGER process_id UK,FK
+          TEXT file
+          TEXT content
+      }
+      
+      process_outputs {
+          INTEGER process_id PK,FK
+          INTEGER output_id PK,FK
+      }
+      
+      input_outputs {
+          INTEGER input_id PK,FK
+          INTEGER output_id PK,FK
+      }
+      
+      input_metadatas {
+          INTEGER input_id PK,FK
+          INTEGER metadata_id PK,FK
+      }
+#+end_src
+
+#+RESULTS:
+[[file:/tmp/detached-db.png]]
 
