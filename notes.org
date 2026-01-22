@@ -2,43 +2,6 @@
 
 As I have used a more minimal Emacs config recently, I find myself not missing a lot of the features that =detached= provides. However to not be able to detached some commands is still a missing feature in my opinion. To me it would make sense to scale back some functionality of =detached= and instead focus on tighter integration in Emacs.
 
-* Choices
-** Asynchronous functions
-
-According to the manual there is a potential problem if asynchronous =timers, sentinels or filters= in turn trigger a synchronous TRAMP operation. There is a risk that Emacs is currently in a TRAMP synchronous operation, one example is file completion, then we get two synchronous processes at once. Such operation could for example be =delete-file=.
-
-We are running event based monitors so we need to be careful about what we do when we enter them in case we are in a synchronous TRAMP operation. To mitigate that there is some functionality implemented under the =detached-async*= prefix which mimics built-in functionality but runs the operations as asynchronous processes.
-
-* Ideas
-** Database
-
-An improvement would be to utilize the builtin =sqlite= functionality which =Emacs 29+= has. This would make the package more stable, the current text file based database is fragile. It seems like =sqlite= would provide a lock when writing to the database which then could simplify the multiple Emacs watching the same detached socket files.
-
-** Support both sessions and commands
-
-- detached session: supports multiple commands
-- detached command: runs a single command
-
-There are some issues that needs to be resolved to support both =sessions= and =commands=.
-
-- how to provide context for sessions?
-  + the session will contain both output as well as prompts which doesn't play well with the current approach of feeding a logfile with tail. Another approach could be to instead use =overlay= to provide the context before attaching to a session/command.
-- how to handle history?
-  + when running a session one would need to save the current comint-history into a dedicated hist file which can be loaded upon when attaching to the session. Since we want to disable the =bash= history which would otherwise get cluttered with verbase =detached= inputs.
-
-** Simplify integration
-
-Instead of the package providing commands such as:
-
-- detached-compile
-- detached-shell-command
-
-Would it be possible to come up with a solution which uses =advices= (most likely) which could wrap around =compile= and =async-shell-command= directly? This would allow support for other packages which uses e.g. =compile= such as =project-compile= without having to provide a detached variant of the command.
-
-** Simplify features
-
-Utilize the built-in features instead of re-inventing the wheel. When the user wants to rerun a detached command, use the same approach as previously used, e.g. =async-shell-command=. Then =detached= doesn't need to act as an interface to rerun commands which is nice, but a bit overkill.
-
 * Conclusions
 ** Sessions
 
@@ -287,8 +250,34 @@ Which in =make-process= becomes the following.
 (:name compilation :buffer *compilation* :command (/bin/sh -c dtach -c dtach.socket bash -c "ls -la") :stderr nil :noquery nil :file-handler t)
 
 * TODO Re-structuring: In progress
-** Bugs to hunt
-*** TODO Output not properly inserted when running detached-ob
+** Choices
+*** Redesign
+
+Here are different redesigns in =detached= version =1.0.0= compared to earlier implementation.
+
+**** SQLite database
+
+The database backend was changed from a text file based database to an =sqlite= database. This change was made to improve stability when multiple Emacs instances are accessing the same database. It also allows us to build a more complex schema which can be extended in the future. As well as storing more data in a more efficient manner.
+
+**** Support both commands and sessions
+
+Before we only supported running single commands in a detached manner. With the new version it is possible to run both single commands as well as sessions. Sessions are long running processes which can have multiple commands executed in them over time. This is useful for e.g. shell sessions where the user might want to run multiple commands in the same shell context.
+
+**** Simplified integration
+
+With the new version the integration with Emacs is more seamless. Instead of having to use specific =detached= commands the user can now use the standard Emacs commands such as =compile= and =async-shell-command= and have them run in a detached manner. This is achieved through the use of advices which wrap around the standard commands and add the detached functionality.
+
+At the core we are adding advices to =make-process= and =start-file-process= to intercept calls to these functions and modify their behavior based on the user's configuration.
+
+*** New
+
+Here are some new choices that were introduced with =detached= version =1.0.0= as a consequence of the implementation.
+
+**** Asynchronous functions
+
+According to the manual there is a potential problem if asynchronous =timers, sentinels or filters= in turn trigger a synchronous TRAMP operation. There is a risk that Emacs is currently in a TRAMP synchronous operation, one example is file completion, then we get two synchronous processes at once. Such operation could for example be =delete-file=.
+
+We are running event based monitors so we need to be careful about what we do when we enter them in case we are in a synchronous TRAMP operation. To mitigate that there is some functionality implemented under the =detached-async*= prefix which mimics built-in functionality but runs the operations as asynchronous processes.
 ** Org-Babel examples
 *** Shell
 **** Local
@@ -415,16 +404,6 @@ Create a =custom= tabulated list interface.
 
 #+RESULTS:
 : #<buffer Detached Running Processes>
-
-** Open questions
-
-Here are a list of open questions/problems that can be worked on.
-
-*** Launching interactive programs in detached-shell
-
-As of now the approach in detached-shell is to send fenced inputs to the shell process. This works fine for non-interactive commands, but if the user wants to launch an interactive program such as =python= or =ipython= it will not work as intended.
-
-One idea is to track the progress of inputs by adding comint-output filters that can detect when an input has finished executing. Thus whenever there is an active input we would not send any fenced inputs to the shell.
 
 ** Configurations
 
@@ -629,3 +608,15 @@ List of example configurations for the =detached= package.
 #+RESULTS:
 [[file:/tmp/detached-db.png]]
 
+** Open questions
+
+Here are a list of open questions/problems that can be worked on.
+
+*** TODO Launching interactive programs in detached-shell
+
+As of now the approach in detached-shell is to send fenced inputs to the shell process. This works fine for non-interactive commands, but if the user wants to launch an interactive program such as =python= or =ipython= it will not work as intended.
+
+One idea is to track the progress of inputs by adding comint-output filters that can detect when an input has finished executing. Thus whenever there is an active input we would not send any fenced inputs to the shell.
+
+** Bugs to hunt
+*** TODO Output not properly inserted when running detached-ob
