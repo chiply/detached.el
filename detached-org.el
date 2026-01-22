@@ -363,10 +363,7 @@ Returns nil if metadata is not found."
 (defun detached-org--generate-babel-blocks (process-id session-name level)
   "Generate babel blocks for PROCESS-ID with SESSION-NAME at heading LEVEL.
 Returns the generated content as a string."
-  (let ((inputs
-          (if (detached-process-session-p process-id)
-            (seq-rest (detached-process-inputs process-id))
-            (detached-process-inputs process-id)))
+  (let ((inputs (detached-process-inputs process-id))
          (language (or (alist-get (detached-process-origin process-id)
                          detached-org-origin-lang)
                      (alist-get 'default detached-org-origin-lang)))
@@ -451,7 +448,7 @@ Returns the generated content as a string."
 
 (defun detached-org-output-parser (process-id prompt-regexp)
   "Parse the output of the process with the PROCESS-ID and update its inputs."
-  (when-let* ((inputs (seq-rest (detached-db-get-process-input process-id)))
+  (when-let* ((inputs (detached-process-inputs process-id))
                (process-output (detached-process-output process-id))
                (parsed-results (detached-org--parse-output inputs prompt-regexp)))
 

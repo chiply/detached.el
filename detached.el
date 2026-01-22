@@ -411,10 +411,11 @@ Accepts the following ARGS:
                (if-let ((attach (detached--get-process-config :attach)))
                  attach
                  (intern (format "detached-%s-attach" (detached--get-process-config :origin)))))
+              (process-type (or (detached--get-process-config :process-type) 'command))
               (process-id
                 (detached-add-process
                   :origin (detached--get-process-config :origin)
-                  :type (detached--get-process-config :process-type)
+                  :type process-type
                   :log-type (detached--get-process-config :log-type)
                   :dtach-type (detached--get-process-config :dtach-type)
                   :directory process-directory
@@ -422,6 +423,7 @@ Accepts the following ARGS:
                   :attach-fn attach-fn
                   :output-parser-fn (detached--get-process-config :output-parser-fn)))
               (input-id (detached-add-input
+                          :type process-type
                           :command command
                           :process-id process-id
                           :working-directory working-directory)))
@@ -785,7 +787,7 @@ Optionally check if it fulfill the predicate."
 
       ;; Load persistent history
       (let* ((persistent-history (detached-process-persistent-history-content detached-process-id))
-              (process-history (seq-rest (detached-process-commands detached-process-id)))
+              (process-history (detached-process-commands detached-process-id))
               (process-history-content (concat (string-join process-history "\n") "\n"))
               (temp-file (make-temp-file "detached-input-ring-")))
         (with-temp-file temp-file
@@ -830,15 +832,16 @@ NAME, ATTACH-FN, and OUTPUT-PARSER-FN are optional."
     (detached-debug-message 'debug "add" "process with content: %s" process)
     (detached-db-add-process process)))
 
-(cl-defun detached-add-input (&key command process-id working-directory prompt)
+(cl-defun detached-add-input (&key command process-id working-directory type prompt)
   "Add input to detached database.
 COMMAND, PROCESS-ID, and WORKING-DIRECTORY are required.
-PROMPT is optional."
+PROMPT and TYPE(default command) is optional."
   (cl-check-type command (not null) "command is required")
   (cl-check-type process-id (not null) "process-id is required")
   (cl-check-type working-directory (not null) "working-directory is required")
 
   (let ((input (list
+                 :type (symbol-name (or type 'command))
                  :process-id process-id
                  :command command
                  :start-time (time-to-seconds)
@@ -1166,7 +1169,7 @@ Signals an error if required parameters are not provided."
 
 (defun detached-comint-output-parser (process-id)
   "Parse the output of the process with PROCESS-ID and update its inputs."
-  (when-let* ((inputs (seq-rest (detached-db-get-process-input process-id)))
+  (when-let* ((inputs (detached-db-get-process-input process-id))
                (process-output (detached-process-output process-id))
                (parsed-results (detached--comint-parse-output
                                  process-output inputs

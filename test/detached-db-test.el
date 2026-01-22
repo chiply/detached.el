@@ -160,9 +160,9 @@
   (detached-db-test-with-temp-database
     (let* ((process1-id (detached-db-add-process '(:origin "shell")))
             (process2-id (detached-db-add-process '(:origin "compile")))
-            (input1-id (detached-db-add-input `(:process-id ,process1-id :start-time 2 :command "ls")))
-            (input2-id (detached-db-add-input `(:process-id ,process1-id :start-time 1 :command "ls -la")))
-            (input3-id (detached-db-add-input `(:process-id ,process2-id :start-time 0 :command "ls -lh"))))
+            (input1-id (detached-db-add-input `(:process-id ,process1-id :type "command" :start-time 2 :command "ls")))
+            (input2-id (detached-db-add-input `(:process-id ,process1-id :type "command" :start-time 1 :command "ls -la")))
+            (input3-id (detached-db-add-input `(:process-id ,process2-id :type "command" :start-time 0 :command "ls -lh"))))
       ;; Verify that ids are order by the start time
       (should (equal '(2 1)
                 (thread-last (detached-db-get-process-input process1-id)
@@ -182,10 +182,11 @@
 (ert-deftest detached-db-test-get-process-history ()
   "Test that getting history for a process works."
   (detached-db-test-with-temp-database
-    (let* ((process1-id (detached-db-add-process '(:origin "shell")))
-            (input1-id (detached-db-add-input `(:process-id ,process1-id :start-time 2 :command "ls")))
-            (input2-id (detached-db-add-input `(:process-id ,process1-id :start-time 1 :command "ls -la")))
-            (input3-id (detached-db-add-input `(:process-id ,process1-id :start-time 0 :command "ls -lh"))))
+    (let* ((process1-id (detached-db-add-process '(:origin "shell" :type "session")))
+            (input0-id (detached-db-add-input `(:process-id ,process1-id :type "session" :start-time 2 :command "bash -i")))
+            (input1-id (detached-db-add-input `(:process-id ,process1-id :type "command" :start-time 2 :command "ls")))
+            (input2-id (detached-db-add-input `(:process-id ,process1-id :type "command" :start-time 1 :command "ls -la")))
+            (input3-id (detached-db-add-input `(:process-id ,process1-id :type "command" :start-time 0 :command "ls -lh"))))
       (should (equal '("ls -lh" "ls -la" "ls")
                 (detached-db-get-process-history process1-id))))))
 

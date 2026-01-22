@@ -58,6 +58,7 @@
                    "start_time REAL"
                    "end_time REAL"
                    "working_directory TEXT"
+                   "type TEXT"
                    "prompt TEXT"
                    "completed BOOLEAN"
                    "exit_code INTEGER"
@@ -239,7 +240,7 @@ If PROCESS-IDS is provided (a list of integers), only return those processes."
   "Return the inputs for the process with PROCESS-ID"
   (detached-db-get "SELECT *
                    FROM inputs
-                   WHERE process_id = ?
+                   WHERE process_id = ? AND type = 'command'
                    ORDER BY start_time"
     `(,process-id)))
 
@@ -249,7 +250,7 @@ If PROCESS-IDS is provided (a list of integers), only return those processes."
           (detached-db-execute
             "SELECT i.command
              FROM inputs i
-             WHERE i.process_id = ?
+             WHERE i.process_id = ? AND type = 'command'
              ORDER BY i.start_time ASC"
             `(,process-id))))
     (when (listp results)
