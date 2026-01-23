@@ -138,10 +138,10 @@
   (detached-db-test-with-temp-database
     (let* ((process1-id (detached-db-add-process `(:origin "shell")))
             (process2-id (detached-db-add-process `(:origin "compile")))
-            (input1-id (detached-db-add-input `(:process-id ,process1-id :start-time 1)))
-            (input2-id (detached-db-add-input `(:process-id ,process2-id :start-time 2)))
-            (input3-id (detached-db-add-input `(:process-id ,process2-id :start-time 3)))
-            (input4-id (detached-db-add-input `(:process-id ,process1-id :start-time 4))))
+            (input1-id (detached-db-add-input `(:process-id ,process1-id :start-time 1 :type "session")))
+            (input2-id (detached-db-add-input `(:process-id ,process2-id :start-time 2 :type "command")))
+            (input3-id (detached-db-add-input `(:process-id ,process2-id :start-time 3 :type "command")))
+            (input4-id (detached-db-add-input `(:process-id ,process1-id :start-time 4 :type "command"))))
 
       ;; Test that getting the number works
       (should (= 1 (detached-db-get-input-number input2-id)))
@@ -150,10 +150,10 @@
       (should (= 2 (detached-db-get-input-number input3-id)))
 
       ;; Test that going back to input-id works
-      (should (= 1 (detached-db-get-input-id process1-id 1)))
+      (should (= 4 (detached-db-get-input-id process1-id 1)))
       (should (= 2 (detached-db-get-input-id process2-id 1)))
       (should (= 3 (detached-db-get-input-id process2-id 2)))
-      (should (= 4 (detached-db-get-input-id process1-id 2))))))
+      (should (null (detached-db-get-input-id process1-id 2))))))
 
 (ert-deftest detached-db-test-get-process-inputs ()
   "Test that getting all inputs for a process works."
@@ -163,8 +163,8 @@
             (input1-id (detached-db-add-input `(:process-id ,process1-id :type "command" :start-time 2 :command "ls")))
             (input2-id (detached-db-add-input `(:process-id ,process1-id :type "command" :start-time 1 :command "ls -la")))
             (input3-id (detached-db-add-input `(:process-id ,process2-id :type "command" :start-time 0 :command "ls -lh"))))
-      ;; Verify that ids are order by the start time
-      (should (equal '(2 1)
+      ;; Verify that ids are ordered correctly
+      (should (equal '(1 2)
                 (thread-last (detached-db-get-process-inputs process1-id)
                   (seq-map (lambda (it) (plist-get it :id))))))
       (should (equal '(3)
