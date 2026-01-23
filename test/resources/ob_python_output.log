@@ -1,0 +1,76 @@
+Script started on 2026-01-23 15:40:39+01:00 [COMMAND="python3 -i" TERM="dumb" TTY="/dev/pts/7" COLUMNS="106" LINES="-1"]
+Python 3.12.3 (main, Jan  8 2026, 11:30:50) [GCC 13.3.0] on linux
+Type "help", "copyright", "credits" or "license" for more information.
+<&= ~termios.ECHO\n    termios.tcsetattr(0, termios.TCSADRAIN, attr)")
+>>> >>> >>>  	
+`~!@#$%^&*()-=+[{]}\|;:'",<>/?
+>>> >>> python.el: native completion setup loaded
+>>> _
+__name__
+__doc__
+__package__
+__loader__()
+__spec__
+__annotations__
+__PYTHON_EL_eval
+__PYTHON_EL_eval_file
+__org_babel_python_format_value
+__PYTHON_EL_native_completion_setup()
+__build_class__
+__import__
+__debug__
+
+0__dummy_completion__  1__dummy_completion__  
+start_detached-process:86a10be3-786b-409b-ae4c-3468ec5b8cd5:2:0
+ob_comint_async_python_start_detached-process:86a10be3-786b-409b-ae4c-3468ec5b8cd5:1
+snap-private-tmp
+.X11-unix
+.ICE-unix
+.XIM-unix
+.font-unix
+systemd-private-156708e5941e43afad2dd8eb94d9b0eb-systemd-oomd.service-qgfxo1
+systemd-private-156708e5941e43afad2dd8eb94d9b0eb-systemd-resolved.service-XfpyYk
+systemd-private-156708e5941e43afad2dd8eb94d9b0eb-systemd-timesyncd.service-8IViu0
+systemd-private-156708e5941e43afad2dd8eb94d9b0eb-bluetooth.service-QaWM2E
+systemd-private-156708e5941e43afad2dd8eb94d9b0eb-iio-sensor-proxy.service-5CSauW
+systemd-private-156708e5941e43afad2dd8eb94d9b0eb-polkit.service-hLFiPx
+systemd-private-156708e5941e43afad2dd8eb94d9b0eb-power-profiles-daemon.service-S3v3w4
+systemd-private-156708e5941e43afad2dd8eb94d9b0eb-switcheroo-control.service-TRBsSx
+systemd-private-156708e5941e43afad2dd8eb94d9b0eb-systemd-logind.service-ylgE7Y
+systemd-private-156708e5941e43afad2dd8eb94d9b0eb-ModemManager.service-CQbaAG
+systemd-private-156708e5941e43afad2dd8eb94d9b0eb-bolt.service-NbTOcf
+.X1024-lock
+.X1025-lock
+systemd-private-156708e5941e43afad2dd8eb94d9b0eb-colord.service-pYRIMB
+systemd-private-156708e5941e43afad2dd8eb94d9b0eb-upower.service-67sTQc
+.X0-lock
+.X1-lock
+systemd-private-156708e5941e43afad2dd8eb94d9b0eb-fwupd.service-Ioekly
+babel-gLMyxj
+babel-stable-506
+ob_comint_async_python_end_detached-process:86a10be3-786b-409b-ae4c-3468ec5b8cd5:1
+end_detached-process:86a10be3-786b-409b-ae4c-3468ec5b8cd5:2:0:0
+>>> start_detached-process:86a10be3-786b-409b-ae4c-3468ec5b8cd5:4:0
+ob_comint_async_python_start_detached-process:86a10be3-786b-409b-ae4c-3468ec5b8cd5:3
+.git
+.build.yml
+.gitignore
+CHANGELOG.org
+LICENSE
+test
+Makefile
+.dir-locals.el
+guix.scm
+detached-consult.el
+detached-monitor.el
+detached-ob.el
+detached-python.el
+detached-ui.el
+detached-org.el
+detached.el
+detached-db.el
+notes.org
+ob_comint_async_python_end_detached-process:86a10be3-786b-409b-ae4c-3468ec5b8cd5:3
+end_detached-process:86a10be3-786b-409b-ae4c-3468ec5b8cd5:4:0:0
+>>> start_detached-process:86a10be3-786b-409b-ae4c-3468ec5b8cd5:6:0
+ob_comint_async_python_start_detached-process:86a10be3-786b-409b-ae4c-3468ec5b8cd5:5

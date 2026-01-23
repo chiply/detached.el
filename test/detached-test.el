@@ -278,6 +278,25 @@ Try multiple locations in order:
     (should (string= "niklas@gnubook:~$ first command\n"
               (detached--shell-filter-fences output)))))
 
+;;;;; ob-shell
+
+(ert-deftest detached-test-ob-shell-parsing ()
+  "Verify that parsing the fences works."
+  (let* ((log (detached-test-resource "ob_shell_output.log"))
+          (output
+            (with-temp-buffer
+              (insert-file-contents-literally log)
+              (buffer-string))))
+    ;; All outputs
+    (should (eq 2 (seq-length (detached-ob-shell-start-fence-parser output))))
+    (should (eq 2 (seq-length (detached-ob-shell-end-fence-parser output))))
+
+    ;; Filtered outputs
+    (should (eq 1 (seq-length (detached-ob-shell-start-fence-parser output
+                                '((:uuid "39351513-60eb-45aa-86c7-8f2960521bde:1"))))))
+    (should (eq 1 (seq-length (detached-ob-shell-end-fence-parser output
+                                '((:uuid "39351513-60eb-45aa-86c7-8f2960521bde:2"))))))))
+
 (provide 'detached-test)
 
 ;;; detached-test.el ends here
