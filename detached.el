@@ -929,9 +929,29 @@ Signals an error if required parameters are not provided."
   "Set the KEY to the VALUE of the process with the PROCESS-ID."
   (detached-db-update-process `(,key ,value) process-id))
 
-(defun detached-input-set (input-id key value)
-  "Set the KEY to the VALUE of the input with the INPUT-ID."
-  (detached-db-update-input `(,key ,value) input-id))
+(cl-defun detached-input-set (&key input-id command start-time
+                               working-directory status prompt end-time
+                               exit-code)
+  "Update input fields in detached database.
+INPUT-ID is required. All other fields are optional and only non-nil values
+will be updated in the database."
+  (cl-check-type input-id (not null) "input-id is required")
+  (let ((updates nil))
+    (when command
+      (setq updates (plist-put updates :command command)))
+    (when start-time
+      (setq updates (plist-put updates :start-time start-time)))
+    (when working-directory
+      (setq updates (plist-put updates :working-directory working-directory)))
+    (when status
+      (setq updates (plist-put updates :status status)))
+    (when prompt
+      (setq updates (plist-put updates :prompt prompt)))
+    (when end-time
+      (setq updates (plist-put updates :end-time end-time)))
+    (when exit-code
+      (setq updates (plist-put updates :exit-code exit-code)))
+    (detached-db-update-input updates input-id)))
 
 (defun detached-note-set (process-id key value)
   "Set the KEY to the VALUE of the note with the PROCESS-ID."
@@ -1191,9 +1211,11 @@ ARGS are (NEW-LINE ARTIFICIAL) passed to the original function."
                     (detached-with-input process-id
                       (apply fn args))))
         ;; If successful add more data to the input
-        (detached-input-set detached-input-id :working-directory working-directory)
-        (detached-input-set detached-input-id :prompt prompt)
-        (detached-input-set detached-input-id :command (ring-ref comint-input-ring 0))
+        (detached-input-set
+          :input-id detached-input-id
+          :working-directory working-directory
+          :prompt prompt
+          :command (ring-ref comint-input-ring 0))
         ;; And collect metadata
         (detached-collect-metadata detached-input-id))
       ;; Normal call
@@ -2291,9 +2313,10 @@ Returns detached-input-id on success, nil on error."
       (lambda (input)
         (let* ((input-uuid (plist-get input :uuid))
                 (input-id (detached-input-uuid-to-input-id input-uuid)))
-          (detached-input-set input-id :status "running")
-          (when-let ((start-time (plist-get input :start-time)))
-            (detached-input-set input-id :start-time start-time))))
+          (detached-input-set
+            :input-id input-id
+            :status "running"
+            :start-time (plist-get input :start-time))))
       running-inputs)))
 
 (defun detached-detect-terminated-inputs (output parser-fn &optional inputs)
@@ -2308,14 +2331,11 @@ Optionally provide INPUTS."
                      (input-id (detached-input-uuid-to-input-id input-uuid)))
           (detached-debug-message 'debug "input-terminated"
             "update db for input: %s" input-id)
-
-          ;; Terminate input
-          (detached-input-set input-id :status "terminated")
-          (when-let ((end-time (plist-get input :end-time)))
-            (detached-input-set input-id :end-time end-time))
-          (when-let ((exit-code (plist-get input :exit-code)))
-            (detached-input-set input-id :exit-code exit-code))))
-
+          (detached-input-set
+            :input-id input-id
+            :status "terminated"
+            :end-time (plist-get input :end-time)
+            :exit-code (plist-get input :exit-code))))
       terminated-inputs)))
 
 (defun detached-comint-output-parser (process-id
