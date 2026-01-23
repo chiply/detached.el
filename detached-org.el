@@ -89,27 +89,23 @@ fallback language when no specific mapping is found."
 
 (defun detached-org-process-id (org-uuid)
   "Get the PROCESS-ID from the ORG-UUID."
-  (pcase-let* ((`(,process-id ,_input-id)
-                 (detached-org--parse-uuid org-uuid)))
-    process-id))
+  (detached-process-id
+    (detached-input-uuid-to-process org-uuid)))
 
 (defun detached-org-input-id (org-uuid)
-  (pcase-let* ((`(,_process-id ,input-id)
-                 (detached-org--parse-uuid org-uuid)))
-    input-id))
+  (detached-input-id
+    (detached-input-uuid-to-input org-uuid)))
 
 (defun detached-org-output (org-uuid)
   "Return the output for the ORG-UUID."
-  (pcase-let* ((`(,_process-id ,input-id)
-                 (detached-org--parse-uuid org-uuid)))
-    (detached-input-output input-id)))
+  (detached-input-output
+    (detached-input-uuid-to-input org-uuid)))
 
 (defun detached-org-metadata (org-uuid)
   "Return the metadata for the ORG-UUID."
-  (pcase-let* ((`(,_process-id ,input-id)
-                 (detached-org--parse-uuid org-uuid)))
-    (when-let* ((metadata (detached-input-metadatas input-id)))
-      (detached-org--metadata-table metadata))))
+  (when-let* ((input (detached-input-uuid-to-input org-uuid))
+               (metadata (detached-input-metadatas input)))
+    (detached-org--metadata-table metadata)))
 
 (defun detached-org-result-p ()
   "Return t if point is on a results block, otherwise nil."
@@ -192,9 +188,13 @@ Returns the result content as a string, or nil if no result exists."
       (apply fn args)
       (let* ((num-lines (cdr (assq :detached-context header-args)))
               (only-detached-uuid-regexp (rx "detached-process:"
-                                           (group (regexp ".*?"))
-                                           ":"
                                            (group (regexp "[0-9a-fA-F-]+"))
+                                           ":"
+                                           (group (regexp "[0-9]+"))
+                                           ":"
+                                           (group (regexp "[0-9]+"))
+                                           ":"
+                                           (group (regexp "[0-9]+"))
                                            string-end))
               (original-results (detached-org-get-babel-result))
               (modified-result
@@ -329,16 +329,15 @@ Returns nil if metadata is not found."
 (defun detached-org--insert-result (org-uuid)
   "Insert ORG-UUIDs result in the current buffer."
   (save-excursion
-    (pcase-let* ((`(,_process-id ,input-id)
-                   (detached-org--parse-uuid org-uuid)))
+    (let* ((input-id (detached-input-id
+                       (detached-input-uuid-to-input org-uuid))))
       (when (detached-org-goto-src-block org-uuid)
-        (let* ((input (detached-input input-id))
-                (output (detached-input-output input-id))
+        (let* ((output (detached-input-output input-id))
                 (info (org-babel-get-src-block-info))
                 (params (nth 2 info))
                 (result-params
                   (cdr (assq :result-params params)))
-                (default-directory (plist-get input :working-directory)))
+                (default-directory (detached-input-working-directory input-id)))
 	      (org-babel-insert-result
             output result-params info))))))
 
@@ -402,14 +401,6 @@ Returns the generated content as a string."
       
       ;; Return buffer contents as string
       (buffer-string))))
-
-(defun detached-org--parse-uuid (org-uuid)
-  "Get the process-id and input-id from an ORG-UUID."
-  (when-let* ((is-a-match (string-match (detached-org--uuid-regexp) org-uuid))
-               (input-uuid (match-string 1 org-uuid))
-               (process-id (detached-input-uuid-to-process-id input-uuid))
-               (input-id (detached-input-uuid-to-input-id input-uuid)))
-    `(,process-id ,input-id)))
 
 (defun detached-org--uuid-regexp ()
   "Return the regexp for a UUID."

@@ -238,7 +238,7 @@ Otherwise, find all occurrences matching the generic pattern."
   (detached-comint-start-fence-parser
     output
     "ob_comint_async.*start_detached-process:%s"
-    "ob_comint_async.*start_detached-process:\\([^:]+:[^:]\\)"
+    "ob_comint_async.*start_detached-process:\\([^:]+:[^:]+[^:]+[^:]\\)"
     inputs))
 
 (defun detached-ob-shell-end-fence-parser (output &optional inputs)
@@ -248,7 +248,7 @@ Otherwise, find all occurrences matching the generic pattern."
   (detached-comint-end-fence-parser
     output
     "org_babel_sh_prompt>.*ob_comint_async.*end_detached-process:%s"
-    "org_babel_sh_prompt>.*ob_comint_async.*end_detached-process:\\([^:]+:[^:]\\)"
+    "org_babel_sh_prompt>.*ob_comint_async.*end_detached-process:\\([^:]+:[^:]+[^:]+[^:]\\)"
     inputs))
 
 (defun detached-ob-shell-extract-fenced-output (output inputs)
@@ -302,7 +302,7 @@ Otherwise, find all occurrences matching the generic pattern."
   (detached-comint-start-fence-parser
     output
     "^ob_comint_async.*start_detached-process:%s"
-    "^ob_comint_async.*start_detached-process:\\([^:]+:[^:]\\)"
+    "^ob_comint_async.*start_detached-process:\\([^:]+:[^:]+[^:]+[^:]\\)"
     inputs))
 
 (defun detached-ob-python-end-fence-parser (output &optional inputs)
@@ -312,7 +312,7 @@ Otherwise, find all occurrences matching the generic pattern."
   (detached-comint-end-fence-parser
     output
     "^ob_comint_async.*end_detached-process:%s"
-    "^ob_comint_async.*end_detached-process:\\([^:]+:[^:]\\)"
+    "^ob_comint_async.*end_detached-process:\\([^:]+:[^:]+[^:]+[^:]\\)"
     inputs))
 
 (defun detached-ob-python-extract-fenced-output (output inputs)

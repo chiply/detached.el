@@ -715,10 +715,6 @@ Optionally check if it fulfill the predicate."
   "Return the process with the PROCESS-ID."
   (detached-db-get-process process-id))
 
-(defun detached-process-uuid-to-id (process-uuid)
-  "Return the id for the PROCESS-UUID."
-  (detached-db-get-process-id process-uuid))
-
 (defun detached-process-inputs (process-or-id)
   "Return the inputs for the PROCESS-OR-ID."
   (when-let ((process-id (detached-process-id process-or-id)))
@@ -977,20 +973,6 @@ will be updated in the database."
 (defun detached-input-uuid (input-or-id)
   "Return the uuid for the INPUT-OR-ID."
   (detached--get-input-value input-or-id :uuid))
-
-(defun detached-input-uuid-to-input-id (input-uuid)
-  "Return the input-id for the INPUT-UUID."
-  (when (string-match "\\(.+\\):\\(.+\\)" input-uuid)
-    (when-let* ((process-uuid (match-string 1 input-uuid))
-                 (process-id (detached-process-uuid-to-id process-uuid))
-                 (input-number (match-string 2 input-uuid)))
-      (detached-db-get-input-id process-id (string-to-number input-number)))))
-
-(defun detached-input-uuid-to-process-id (input-uuid)
-  "Return the process-id for the INPUT-UUID."
-  (when (string-match "\\(.+\\):\\(.+\\)" input-uuid)
-    (when-let* ((process-uuid (match-string 1 input-uuid)))
-      (detached-process-uuid-to-id process-uuid))))
 
 (defun detached-input-command (input-or-id)
   "Return the command for the INPUT-OR-ID."
@@ -2308,35 +2290,37 @@ Returns detached-input-id on success, nil on error."
 
 (defun detached-detect-running-inputs (output parser-fn &optional inputs)
   "Parse the OUTPUT for running inputs using PARSER-FN and register any that is detected."
-  (when-let* ((running-inputs (funcall parser-fn output inputs)))
+  (when-let* ((start-fences (funcall parser-fn output inputs)))
     (seq-do
-      (lambda (input)
-        (let* ((input-uuid (plist-get input :uuid))
-                (input-id (detached-input-uuid-to-input-id input-uuid)))
+      (lambda (start-fence)
+        (let* ((input-uuid (plist-get start-fence :uuid))
+                (input (detached-input-uuid-to-input input-uuid))
+                (input-id (detached-input-id input)))
           (detached-input-set
             :input-id input-id
             :status "running"
-            :start-time (plist-get input :start-time))))
-      running-inputs)))
+            :start-time (plist-get start-fence :start-time))))
+      start-fences)))
 
 (defun detached-detect-terminated-inputs (output parser-fn &optional inputs)
   "Parse the OUTPUT for terminated inputs using PARSER-FN and register any that is detected.
 
 Optionally provide INPUTS."
-  (when-let* ((terminated-inputs (funcall parser-fn output inputs)))
-    (detached-debug-message 'debug "input-terminated" "terminated inputs: %s" terminated-inputs)
+  (when-let* ((end-fences (funcall parser-fn output inputs)))
+    (detached-debug-message 'debug "input-terminated" "terminated inputs: %s" end-fences)
     (seq-do
-      (lambda (input)
-        (when-let* ((input-uuid (plist-get input :uuid))
-                     (input-id (detached-input-uuid-to-input-id input-uuid)))
+      (lambda (end-fence)
+        (when-let* ((input-uuid (plist-get end-fence :uuid))
+                     (input (detached-input-uuid-to-input input-uuid))
+                     (input-id (detached-input-id input)))
           (detached-debug-message 'debug "input-terminated"
             "update db for input: %s" input-id)
           (detached-input-set
             :input-id input-id
             :status "terminated"
-            :end-time (plist-get input :end-time)
-            :exit-code (plist-get input :exit-code))))
-      terminated-inputs)))
+            :end-time (plist-get end-fence :end-time)
+            :exit-code (plist-get end-fence :exit-code))))
+      end-fences)))
 
 (defun detached-comint-output-parser (process-id
                                        start-fence-parser-fn
@@ -2354,7 +2338,7 @@ Optionally provide INPUTS."
       (detached-detect-terminated-inputs process-output end-fence-parser-fn running-inputs))
 
     ;; 3) Add output of terminated inputs
-    (when-let* ((inputs-without-outputs (detached-db-get-process-input-ids-without-output process-id))
+    (when-let* ((inputs-without-outputs (detached-db-get-process-inputs-without-output process-id))
                  (results (funcall input-output-parser-fn process-output inputs-without-outputs)))
       (seq-do (lambda (result)
                 (when-let ((output (plist-get result :output))
@@ -2533,7 +2517,7 @@ Otherwise, find all occurrences matching the generic pattern."
   (detached-comint-start-fence-parser
     output
     "^start_detached-process:%s:\\([0-9.]+\\)"
-    "^start_detached-process:\\([^:]+:[^:]+\\):\\([0-9.]+\\)"
+    "^start_detached-process:\\([^:]+:[^:]+:[^:]+:[^:]+\\):\\([0-9.]+\\)"
     inputs))
 
 (defun detached-shell-end-fence-parser (output &optional inputs)
@@ -2543,7 +2527,7 @@ Otherwise, find all occurrences matching the generic pattern."
   (detached-comint-end-fence-parser
     output
     "^end_detached-process:%s:\\([0-9.]+\\):\\([0-9]+\\)"
-    "^end_detached-process:\\([^:]+:[^:]+\\):\\([0-9.]+\\):\\([0-9]+\\)"
+    "^end_detached-process:\\([^:]+:[^:]+:[^:]+:[^:]+\\):\\([0-9.]+\\):\\([0-9.]+\\)"
     inputs))
 
 (defun detached--shell-filter-fences (output)
@@ -2581,6 +2565,31 @@ Removes three patterns:
       output))
 
   output)
+
+;;;;; WIP 2
+
+(defun detached-input-uuid-to-input (input-uuid)
+  "Return the input for the INPUT-UUID."
+  (when (string-match "\\(.+\\):\\(.+\\):\\(.+\\):\\(.+\\)" input-uuid)
+    (when-let* ((input-id (match-string 3 input-uuid))
+                 (input-number (match-string 4 input-uuid)))
+      (list
+        :id (string-to-number input-id)
+        :uuid input-uuid
+        :input-number (string-to-number input-number)))))
+
+(defun detached-input-uuid-to-process (input-uuid)
+  "Return the input for the INPUT-UUID."
+  (when (string-match "\\(.+\\):\\(.+\\):\\(.+\\):\\(.+\\)" input-uuid)
+    (when-let* ((process-uuid (match-string 1 input-uuid))
+                 (process-id (match-string 2 input-uuid)))
+      (list
+        :id (string-to-number process-id)
+        :uuid process-uuid))))
+
+;; TODO: Use for tests
+;; (detached-input-uuid-to-input "86a10be3-786b-409b-ae4c-3468ec5b8cd5:10:74:3")
+;; (detached-input-uuid-to-process "86a10be3-786b-409b-ae4c-3468ec5b8cd5:10:74:3")
 
 (provide 'detached)
 
