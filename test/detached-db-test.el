@@ -155,8 +155,8 @@
       (should (= 3 (detached-db-get-input-id process2-id 2)))
       (should (= 4 (detached-db-get-input-id process1-id 2))))))
 
-(ert-deftest detached-db-test-get-process-input ()
-  "Test that getting all input for a process works."
+(ert-deftest detached-db-test-get-process-inputs ()
+  "Test that getting all inputs for a process works."
   (detached-db-test-with-temp-database
     (let* ((process1-id (detached-db-add-process '(:origin "shell")))
             (process2-id (detached-db-add-process '(:origin "compile")))
@@ -165,10 +165,10 @@
             (input3-id (detached-db-add-input `(:process-id ,process2-id :type "command" :start-time 0 :command "ls -lh"))))
       ;; Verify that ids are order by the start time
       (should (equal '(2 1)
-                (thread-last (detached-db-get-process-input process1-id)
+                (thread-last (detached-db-get-process-inputs process1-id)
                   (seq-map (lambda (it) (plist-get it :id))))))
       (should (equal '(3)
-                (thread-last (detached-db-get-process-input process2-id)
+                (thread-last (detached-db-get-process-inputs process2-id)
                   (seq-map (lambda (it) (plist-get it :id)))))))))
 
 (ert-deftest detached-db-test-get-input ()

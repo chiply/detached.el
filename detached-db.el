@@ -60,7 +60,7 @@
                    "working_directory TEXT"
                    "type TEXT"
                    "prompt TEXT"
-                   "completed BOOLEAN"
+                   "status TEXT"
                    "exit_code INTEGER"
                    "FOREIGN KEY (process_id) REFERENCES processes(id) ON DELETE CASCADE"))
      ("outputs" . ("id INTEGER PRIMARY KEY"
