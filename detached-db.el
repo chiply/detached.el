@@ -236,12 +236,24 @@ If PROCESS-IDS is provided (a list of integers), only return those processes."
     (when (listp results)
       (caar results))))
 
-(defun detached-db-get-process-input (process-id)
-  "Return the inputs for the process with PROCESS-ID"
-  (detached-db-get "SELECT *
-                   FROM inputs
-                   WHERE process_id = ? AND type = 'command'
-                   ORDER BY start_time"
+(defun detached-db-get-process-inputs (process-id)
+  "Return the inputs for the process with PROCESS-ID.
+Each input includes input_number and uuid (process_uuid || ':' || input_number)."
+  (detached-db-get "SELECT
+                       i.*,
+                       (SELECT COUNT(*)
+                        FROM inputs AS i2
+                        WHERE i2.process_id = i.process_id
+                        AND i2.id <= i.id) AS input_number,
+                       (p.uuid || ':' ||
+                        (SELECT COUNT(*)
+                         FROM inputs AS i2
+                         WHERE i2.process_id = i.process_id
+                         AND i2.id <= i.id)) AS uuid
+                   FROM inputs AS i
+                   JOIN processes AS p ON i.process_id = p.id
+                   WHERE i.process_id = ? AND i.type = 'command'
+                   ORDER BY i.id"
     `(,process-id)))
 
 (defun detached-db-get-process-history (process-id)
@@ -328,9 +340,20 @@ If PROCESS-IDS is provided (a list of integers), only return those processes."
   "Return the input with INPUT-ID."
   (let ((results
           (detached-db-get
-            "SELECT *
-           FROM inputs
-           WHERE id = ?"
+            "SELECT
+                i.*,
+                (SELECT COUNT(*)
+                 FROM inputs AS i2
+                 WHERE i2.process_id = i.process_id
+                 AND i2.id <= i.id) AS input_number,
+                (p.uuid || ':' ||
+                 (SELECT COUNT(*)
+                  FROM inputs AS i2
+                  WHERE i2.process_id = i.process_id
+                  AND i2.id <= i.id)) AS uuid
+            FROM inputs AS i
+            JOIN processes AS p ON i.process_id = p.id
+            WHERE i.id = ?"
             `(,input-id))))
     (when (listp results)
       (car results))))
