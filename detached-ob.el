@@ -83,6 +83,9 @@
               ;; Initialize python session
               (org-babel-python-initiate-session python-shell-buffer-name))))
 
+  ;; Hooks
+  (add-hook 'inferior-python-mode-hook #'detached-ob-python-configure-buffer)
+
   ;; Advices
   (advice-add 'org-babel-python-async-evaluate-session :around #'detached-ob--id-uuid)
   (advice-add 'org-babel-python-initiate-session :around #'detached-ob--babel-python-initiate-session))
@@ -101,7 +104,7 @@
               (pcase-let* ((`(,_body ,params) adviced-args))
                 (cdr (assq :session params))))
       :command-transformer #'detached-command-list-transformer
-      :output-parser-fn #'detached-ob-sh-output-parser
+      :output-parser-fn #'detached-ob-shell-output-parser
       :condition (pcase-let* ((`(,_body ,params) adviced-args))
                    (equal "t" (cdr (assq :detached params)))))
 
@@ -129,17 +132,11 @@
                       " *")))))
       :overrides (((symbol-function #'org-babel-comint-wait-for-output) #'ignore))))
 
+  ;; Hooks
+  (add-hook 'shell-mode-hook #'detached-ob-shell-configure-buffer)
+
   ;; Advices
   (advice-add 'org-babel-sh-evaluate :around #'detached-ob--id-uuid))
-
-(defun detached-ob-sh-output-parser (process-id)
-  "Parse the output for the process with PROCESS-ID."
-  (require 'ob-shell)
-  (detached-org-output-parser process-id org-babel-sh-prompt))
-
-(defun detached-ob-python-output-parser (process-id)
-  "Parse the output for the process with PROCESS-ID."
-  (detached-org-output-parser process-id "^>>> "))
 
 ;;;; Support functions
 
@@ -185,6 +182,7 @@
 
 (defun detached-ob--babel-comint-async-filter (output)
   "Search through OUTPUT and act on ended commands."
+  ;; TODO: Re-use code here
   (when-let* ((uuids (detached-ob--babel-ended-uuids output))
                (incomplete-uuids (detached-ob--babel-incomplete-uuids uuids)))
     (seq-do (lambda (uuid)
@@ -239,6 +237,122 @@
                     (lambda () (detached-org-uuid input-id))))
         (apply fn args))
       (apply fn args))))
+
+;;;;; WIP
+
+(defun detached-ob-shell-start-fence-parser (output &optional inputs)
+  "Parse start fence from OUTPUT.
+If INPUTS is provided, parse sequentially for each detached-input object.
+Otherwise, find all occurrences matching the generic pattern."
+  (detached-comint-start-fence-parser
+    output
+    "ob_comint_async.*start_detached-process:%s"
+    "ob_comint_async.*start_detached-process:\\([^:]+:[^:]\\)"
+    inputs))
+
+(defun detached-ob-shell-end-fence-parser (output &optional inputs)
+  "Parse end fence from OUTPUT.
+If INPUTS is provided, parse sequentially for each detached-input object.
+Otherwise, find all occurrences matching the generic pattern."
+  (detached-comint-end-fence-parser
+    output
+    "org_babel_sh_prompt>.*ob_comint_async.*end_detached-process:%s"
+    "org_babel_sh_prompt>.*ob_comint_async.*end_detached-process:\\([^:]+:[^:]\\)"
+    inputs))
+
+(defun detached-ob-shell-extract-fenced-output (output inputs)
+  "TBD"
+  (let* ((ob-shell-prompt "^org_babel_sh_prompt>  *")
+          (prompt-re (concat "\\(?:" ob-shell-prompt "\\)?"))
+          (results
+            (detached-comint-extract-fenced-output
+              output
+              inputs
+              (concat prompt-re "ob_comint_async.*start_detached-process:%s\n")
+              (concat prompt-re "ob_comint_async.*end_detached-process:%s"))))
+    ;; Additional parsing
+    (seq-map
+      (lambda (result)
+        (let ((cleaned-output (replace-regexp-in-string
+                                prompt-re
+                                ""
+                                (plist-get result :output))))
+          (plist-put (copy-sequence result) :output cleaned-output)))
+      results)))
+
+(defun detached-ob-shell-output-parser (process-id)
+  "Parse the output of the process with PROCESS-ID."
+  (detached-comint-output-parser process-id
+    #'detached-ob-shell-start-fence-parser
+    #'detached-ob-shell-end-fence-parser
+    #'detached-ob-shell-extract-fenced-output))
+
+(defun detached-ob-shell-preoutput-filter (output)
+  "Filter to extract data from OUTPUT and also modify it."
+  (when-let ((is-babel org-babel-comint-async-indicator))
+    (detached-detect-running-inputs output #'detached-ob-shell-start-fence-parser)
+    (detached-detect-terminated-inputs output #'detached-ob-shell-end-fence-parser))
+  output)
+
+(defun detached-ob-shell-configure-buffer ()
+  "Function to configure the buffer with `inferior-python-mode'."
+  (when-let* ((process-id detached-process-id)
+               (valid-process (detached-valid-process-p process-id))
+               (is-session (detached-process-session-p process-id)))
+    (add-hook 'comint-preoutput-filter-functions #'detached-ob-shell-preoutput-filter t t))
+  (detached--enable-in-buffer))
+
+;;;;; Python
+
+(defun detached-ob-python-start-fence-parser (output &optional inputs)
+  "Parse start fence from OUTPUT.
+If INPUTS is provided, parse sequentially for each detached-input object.
+Otherwise, find all occurrences matching the generic pattern."
+  (detached-comint-start-fence-parser
+    output
+    "^ob_comint_async.*start_detached-process:%s"
+    "^ob_comint_async.*start_detached-process:\\([^:]+:[^:]\\)"
+    inputs))
+
+(defun detached-ob-python-end-fence-parser (output &optional inputs)
+  "Parse end fence from OUTPUT.
+If INPUTS is provided, parse sequentially for each detached-input object.
+Otherwise, find all occurrences matching the generic pattern."
+  (detached-comint-end-fence-parser
+    output
+    "^ob_comint_async.*end_detached-process:%s"
+    "^ob_comint_async.*end_detached-process:\\([^:]+:[^:]\\)"
+    inputs))
+
+(defun detached-ob-python-extract-fenced-output (output inputs)
+  "TBD"
+  (detached-comint-extract-fenced-output
+    output
+    inputs
+    "ob_comint_async.*start_detached-process:%s\n"
+    "ob_comint_async.*end_detached-process:%s"))
+
+(defun detached-ob-python-output-parser (process-id)
+  "Parse the output of the process with PROCESS-ID."
+  (detached-comint-output-parser process-id
+    #'detached-ob-python-start-fence-parser
+    #'detached-ob-python-end-fence-parser
+    #'detached-ob-python-extract-fenced-output))
+
+(defun detached-ob-python-preoutput-filter (output)
+  "Filter to extract data from OUTPUT and also modify it."
+  (when-let ((is-babel org-babel-comint-async-indicator))
+    (detached-detect-running-inputs output #'detached-ob-python-start-fence-parser)
+    (detached-detect-terminated-inputs output #'detached-ob-python-end-fence-parser))
+  output)
+
+(defun detached-ob-python-configure-buffer ()
+  "Function to configure the buffer with `inferior-python-mode'."
+  (when-let* ((process-id detached-process-id)
+               (valid-process (detached-valid-process-p process-id))
+               (is-session (detached-process-session-p process-id)))
+    (add-hook 'comint-preoutput-filter-functions #'detached-ob-python-preoutput-filter t t))
+  (detached--enable-in-buffer))
 
 (provide 'detached-ob)
 

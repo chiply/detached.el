@@ -109,9 +109,11 @@
 
 (defun detached-python-preoutput-filter (output)
   "Filter to extract data from OUTPUT and also modify it."
-  (detached-detect-running-inputs output #'detached-python-start-fence-parser)
-  (detached-detect-terminated-inputs output #'detached-python-end-fence-parser)
-  (detached--python-filter-fences output))
+  (if-let ((is-babel org-babel-comint-async-indicator))
+    output
+    (detached-detect-running-inputs output #'detached-python-start-fence-parser)
+    (detached-detect-terminated-inputs output #'detached-python-end-fence-parser)
+    (detached--python-filter-fences output)))
 
 (defun detached-python-output-parser (process-id)
   "Parse the output of the process with PROCESS-ID."

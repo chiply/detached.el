@@ -994,7 +994,10 @@ Extract from the database or parse it from process output."
   (if-let* ((input-id (detached-input-id input-or-id))
              (output (detached-db-get-input-output input-id)))
     output
-    (detached-parse-input-output input-or-id)))
+    ;; TODO: Make in progress indicator optional and customizable
+    ;; (format "%s\n🏗️" (or  "") "\n")
+    (detached-parse-input-output input-or-id)
+    ))
 
 (defun detached-input-metadatas (input-or-id)
   "Return all the metadatas for the INPUT-OR-ID."
@@ -2297,10 +2300,10 @@ Returns a list of plists with :input-id :incomplete and :output."
     (seq-do
       (lambda (input)
         (let* ((input-uuid (plist-get input :uuid))
-                (input-id (detached-input-uuid-to-input-id input-uuid))
-                (start-time (plist-get input :start-time)))
+                (input-id (detached-input-uuid-to-input-id input-uuid)))
           (detached-input-set input-id :status "running")
-          (detached-input-set input-id :start-time start-time)))
+          (when-let ((start-time (plist-get input :start-time)))
+            (detached-input-set input-id :start-time start-time))))
       running-inputs)))
 
 (defun detached-detect-terminated-inputs (output parser-fn &optional inputs)
@@ -2312,16 +2315,16 @@ Optionally provide INPUTS."
     (seq-do
       (lambda (input)
         (when-let* ((input-uuid (plist-get input :uuid))
-                     (input-id (detached-input-uuid-to-input-id input-uuid))
-                     (end-time (plist-get input :end-time))
-                     (exit-code (plist-get input :exit-code)))
+                     (input-id (detached-input-uuid-to-input-id input-uuid)))
           (detached-debug-message 'debug "input-terminated"
             "update db for input: %s" input-id)
 
           ;; Terminate input
           (detached-input-set input-id :status "terminated")
-          (detached-input-set input-id :end-time end-time)
-          (detached-input-set input-id :exit-code exit-code)))
+          (when-let ((end-time (plist-get input :end-time)))
+            (detached-input-set input-id :end-time end-time))
+          (when-let ((exit-code (plist-get input :exit-code)))
+            (detached-input-set input-id :exit-code exit-code))))
 
       terminated-inputs)))
 
@@ -2394,7 +2397,7 @@ Assumes point is positioned before the fence to search for."
       (nreverse results))))
 
 (defun detached-comint-start-fence-parser (output start-regexp-format start-regexp &optional inputs)
-  "TBD."
+  "Parse OUTPUT for detached start fences using match data to determine available groups."
   (with-temp-buffer
     (insert output)
     (goto-char (point-min))
@@ -2407,10 +2410,13 @@ Assumes point is positioned before the fence to search for."
                   (uuid (detached-input-uuid input))
                   (regexp (format start-regexp-format uuid)))
             (if (re-search-forward regexp nil t)
-              (progn
-                (push (list :uuid uuid
-                        :start-time (string-to-number (match-string 1)))
-                  results)
+              (let* ((match-count (1- (/ (length (match-data)) 2)))
+                      (result (list :uuid uuid)))
+                ;; Only add start-time if we have at least 2 groups
+                (when (>= match-count 2)
+                  (setq result (plist-put result :start-time
+                                 (string-to-number (match-string 2)))))
+                (push result results)
                 (setq current-inputs (cdr current-inputs)))
               ;; No match found, stop searching remaining inputs
               (setq current-inputs nil))))
@@ -2418,13 +2424,17 @@ Assumes point is positioned before the fence to search for."
       ;; Generic parsing - find all occurrences
       (let ((results nil))
         (while (re-search-forward start-regexp nil t)
-          (push (list :uuid (match-string 1)
-                  :start-time (string-to-number (match-string 2)))
-            results))
+          (let* ((match-count (1- (/ (length (match-data)) 2)))
+                  (result (list :uuid (match-string 1))))
+            ;; Only add start-time if we have at least 2 groups
+            (when (>= match-count 2)
+              (setq result (plist-put result :start-time
+                             (string-to-number (match-string 2)))))
+            (push result results)))
         (nreverse results)))))
 
 (defun detached-comint-end-fence-parser (output end-regexp-format end-regexp &optional inputs)
-  "TBD."
+  "Parse OUTPUT for detached end fences using match data to determine available groups."
   (with-temp-buffer
     (insert output)
     (goto-char (point-min))
@@ -2437,11 +2447,17 @@ Assumes point is positioned before the fence to search for."
                   (uuid (detached-input-uuid input))
                   (regexp (format end-regexp-format uuid)))
             (if (re-search-forward regexp nil t)
-              (progn
-                (push (list :uuid uuid
-                        :end-time (string-to-number (match-string 1))
-                        :exit-code (string-to-number (match-string 2)))
-                  results)
+              (let* ((match-count (1- (/ (length (match-data)) 2)))
+                      (result (list :uuid uuid)))
+                ;; Add end-time if we have at least 2 groups
+                (when (>= match-count 2)
+                  (setq result (plist-put result :end-time
+                                 (string-to-number (match-string 2)))))
+                ;; Add exit-code if we have at least 3 groups
+                (when (>= match-count 3)
+                  (setq result (plist-put result :exit-code
+                                 (string-to-number (match-string 3)))))
+                (push result results)
                 (setq current-inputs (cdr current-inputs)))
               ;; No match found, stop searching remaining inputs
               (setq current-inputs nil))))
@@ -2449,19 +2465,28 @@ Assumes point is positioned before the fence to search for."
       ;; Generic parsing - find all occurrences
       (let ((results nil))
         (while (re-search-forward end-regexp nil t)
-          (push (list :uuid (match-string 1)
-                  :end-time (string-to-number (match-string 2))
-                  :exit-code (string-to-number (match-string 3)))
-            results))
+          (let* ((match-count (1- (/ (length (match-data)) 2)))
+                  (result (list :uuid (match-string 1))))
+            ;; Add end-time if we have at least 2 groups
+            (when (>= match-count 2)
+              (setq result (plist-put result :end-time
+                             (string-to-number (match-string 2)))))
+            ;; Add exit-code if we have at least 3 groups
+            (when (>= match-count 3)
+              (setq result (plist-put result :exit-code
+                             (string-to-number (match-string 3)))))
+            (push result results)))
         (nreverse results)))))
 
 ;;;;;; Specific shell
 
 (defun detached-shell-preoutput-filter (output)
   "Filter to extract data from OUTPUT and also modify it."
-  (detached-detect-running-inputs output #'detached-shell-start-fence-parser)
-  (detached-detect-terminated-inputs output #'detached-shell-end-fence-parser)
-  (detached--shell-filter-fences output))
+  (if-let ((is-babel org-babel-comint-async-indicator))
+    output
+    (detached-detect-running-inputs output #'detached-shell-start-fence-parser)
+    (detached-detect-terminated-inputs output #'detached-shell-end-fence-parser)
+    (detached--shell-filter-fences output)))
 
 (defun detached-shell-fence-input-str (input-id str)
   "Return modification of STR with proper fencing including timestamps and exit code."
