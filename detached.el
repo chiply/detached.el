@@ -731,8 +731,9 @@ Optionally check if it fulfill the predicate."
 
 (defun detached-process-first-command (process-id)
   "Return the session input command of the process-id."
-  ;; TODO: Rename the function
-  (detached-db-get-process-session-command process-id))
+  (if (detached-process-session-p process-id)
+    (detached-db-get-process-session-command process-id)
+    (car (detached-process-commands process-id))))
 
 (defun detached-process-persistent-history-file (process-or-id)
   "Return the persistent history file for the PROCESS-OR-ID."
