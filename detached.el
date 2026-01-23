@@ -2220,17 +2220,6 @@ Returns detached-input-id on success, nil on error."
          (detached-delete-input detached-input-id)
          nil))))
 
-(defun detached--comint-parse-fenced-output (inputs prompt-regexp)
-  "Parse output and associate with INPUTS in order.
-Returns a list of plists with :input-id :incomplete and :output."
-  (seq-map
-    (lambda (input)
-      (detached-org--extract-output
-        (detached-org-uuid (detached-input-id input))
-        prompt-regexp))
-    inputs))
-
-
 ;;;;; WIP:
 
 ;;;;;; General

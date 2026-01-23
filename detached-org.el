@@ -118,18 +118,6 @@ fallback language when no specific mapping is found."
             (type (org-element-type element)))
       (memq type '(example-block fixed-width)))))
 
-(defun detached-org-add-output (org-uuid output)
-  "Add OUTPUT to the ORG-UUID if it hasn't already been done."
-  ;; TODO: Deprecate this should not be part of the logic to do parsing here.
-  ;; (pcase-let* ((`(,_process-id ,input-id)
-  ;;                (detached-org--parse-uuid org-uuid)))
-  ;;   (when-let ((input-completed (detached-input-completed-p input-id))
-  ;;               (no-previous-output (not (detached-input-output input-id))))
-  ;;     (detached-add-output
-  ;;       :output output
-  ;;       :input-id input-id)))
-  )
-
 (defun detached-org-buffer (org-uuid)
   "Return buffer with ORG-UUID."
   (let ((buffers
@@ -219,10 +207,8 @@ Returns the result content as a string, or nil if no result exists."
           (apply fn args)
           (if-let ((uuid (detached-org-extract-uuid original-results)))
             ;; keep the uuid of the original content
-            (progn
-              (detached-org-add-output uuid result)
-              (setq modified-result
-                (format "%s\n%s" uuid modified-result)))
+            (setq modified-result
+              (format "%s\n%s" uuid modified-result))
             (setq modified-result result))
           (apply fn `(,modified-result ,result-params ,info ,hash ,lang ,exec-time)))))))
 
@@ -356,12 +342,6 @@ Returns nil if metadata is not found."
 	      (org-babel-insert-result
             output result-params info))))))
 
-(defun detached-org--get-results (&optional insert info hash)
-  "Get results from the current src code block."
-  (save-excursion
-    (goto-char (org-babel-where-is-src-block-result insert info hash))
-    (org-element-property :value (org-element-at-point))))
-
 (defun detached-org--generate-babel-blocks (process-id session-name level)
   "Generate babel blocks for PROCESS-ID with SESSION-NAME at heading LEVEL.
 Returns the generated content as a string."
@@ -448,42 +428,9 @@ Returns the generated content as a string."
     (seq-partition plist 2)
     " "))
 
-(defun detached-org-output-parser (process-id prompt-regexp)
-  "Parse the output of the process with the PROCESS-ID and update its inputs."
-  (when-let* ((inputs (detached-process-inputs process-id))
-               (process-output (detached-process-output process-id))
-               (parsed-results (detached-org--parse-output inputs prompt-regexp)))
-
-    ;; Update each input with its output and prompt (unless it has already been done)
-    (dolist (result parsed-results)
-      (let ((input-id (plist-get result :input-id))
-             (completed (plist-get result :completed))
-             (output (plist-get result :output)))
-
-        (when-let ((input-completed completed)
-                    (no-previous-output (not (detached-db-get-input-output input-id))))
-
-          ;; Add the output for this input
-          (detached-add-output
-            :output output
-            :input-id input-id)
-
-          ;; Update status to terminated unless it already is
-          (unless (detached-input-terminated-p input-id)
-            (detached-input-set input-id :status "terminated")))))))
-
-(defun detached-org--parse-output (inputs prompt-regexp)
-  "Parse output and associate with INPUTS in order.
-Returns a list of plists with :input-id, :prompt, :incomplete and :output."
-  (seq-map
-    (lambda (input)
-      (detached-org--extract-output
-        (detached-org-uuid (detached-input-id input))
-        prompt-regexp))
-    inputs))
-
 (defun detached-org--extract-output (org-uuid &optional prompt-regexp)
   "Extract the output related to ORG-UUID from the process."
+  ;; TODO: Deprecate this one
   (when-let* ((process-id (detached-org-process-id org-uuid))
                (input-id (detached-org-input-id org-uuid)))
     (let ((begin nil)
