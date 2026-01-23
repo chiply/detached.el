@@ -207,86 +207,76 @@
                 (detached--process-create-cmd text-log-process-id :return-type 'string))))))
 
 
-;; Shell fences
+;;;; Parsing
 
+(defun detached-test-resource (filename)
+  "Return the full path to a test resource FILENAME.
+Try multiple locations in order:
+1. Absolute path if FILENAME is absolute
+2. Project root + test/resources/
+3. Test file directory + resources/
+4. Error if not found"
+  (let* ((current-file (or load-file-name buffer-file-name))
+          (project-root (when current-file
+                          (locate-dominating-file current-file "detached.el")))
+          (candidates (list
+                        ;; 1. If filename is already absolute, try it directly
+                        (when (file-name-absolute-p filename) filename)
+                        ;; 2. Project root + test/resources/
+                        (when project-root
+                          (expand-file-name (concat "test/resources/" filename) 
+                            project-root))
+                        ;; 3. test + resources/
+                        (expand-file-name (concat "test/resources/" filename))
+                        ;; Fallback: resources/
+                        (expand-file-name (concat "resources/" filename)))))
+    (or (seq-find #'file-exists-p (delq nil candidates))
+      (error "Test resource not found: %s. Tried: %s" 
+        filename 
+        (string-join (delq nil candidates) ", ")))))
 
-(ert-deftest detached-shell-preoutput-filter-test-basic-ls ()
-  "Test basic ls output with all three components."
-  (let ((output "user@computer:/tmp$ ls
-{ trap 'echo \"end_detached-process:e17ccd64-ebc8-4aaa-a4c5-935ade0fa25f:4\" ; exit 1' INT TERM; echo \"start_detached-process:e17ccd64-ebc8-4aaa-a4c5-935ade0fa25f:4\"; ls; echo \"end_detached-process:e17ccd64-ebc8-4aaa-a4c5-935ade0fa25f:4\"; }
-start_detached-process:e17ccd64-ebc8-4aaa-a4c5-935ade0fa25f:4
-babel-1Y82ha
-file1
-file2
-end_detached-process:e17ccd64-ebc8-4aaa-a4c5-935ade0fa25f:4
-"))
-    (should (string= (detached-shell-preoutput-filter output)
-              "user@computer:/tmp$ ls
-babel-1Y82ha
-file1
-file2
-"))))
+(ert-deftest detached-test-shell-parsing ()
+  "Verify that parsing the fences works."
+  (let* ((log (detached-test-resource "shell_output.log"))
+          (output
+            (with-temp-buffer
+              (insert-file-contents-literally log)
+              (buffer-string))))
 
-(ert-deftest detached-shell-preoutput-filter-test-cd-no-output ()
-  "Test cd command that produces no output."
-  (let ((output "user@computer:~$ cd /tmp
-{ trap 'echo \"end_detached-process:abc:3\" ; exit 1' INT TERM; echo \"start_detached-process:abc:3\"; cd /tmp; echo \"end_detached-process:abc:3\"; }
-start_detached-process:abc:3
-end_detached-process:abc:3
-"))
-    (should (string= (detached-shell-preoutput-filter output)
-              "user@computer:~$ cd /tmp
-"))))
+    ;; Outputs only
+    (should (= 4 (seq-length (detached-shell-start-fence-parser output))))
+    (should (= 3 (seq-length (detached-shell-end-fence-parser output))))
 
-(ert-deftest detached-shell-preoutput-filter-test-multiple-commands ()
-  "Test multiple commands in sequence."
-  (let ((output "user@computer:/tmp$ ls
-{ trap 'echo \"end_detached-process:abc:1\" ; exit 1' INT TERM; echo \"start_detached-process:abc:1\"; ls; echo \"end_detached-process:abc:1\"; }
-start_detached-process:abc:1
-file1
-end_detached-process:abc:1
-user@computer:/tmp$ pwd
-{ trap 'echo \"end_detached-process:abc:2\" ; exit 1' INT TERM; echo \"start_detached-process:abc:2\"; pwd; echo \"end_detached-process:abc:2\"; }
-start_detached-process:abc:2
-/tmp
-end_detached-process:abc:2
-"))
-    (should (string= (detached-shell-preoutput-filter output)
-              "user@computer:/tmp$ ls
-file1
-user@computer:/tmp$ pwd
-/tmp
-"))))
+    ;; With inputs (to search for specific UUIDs in the fences)
+    (should (= 2 (seq-length (detached-shell-start-fence-parser output
+                               '((:uuid "f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:2")
+                                  (:uuid "f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:3"))))))
 
-(ert-deftest detached-shell-preoutput-filter-test-no-fences ()
-  "Test output with no fences passes through unchanged."
-  (let ((output "user@computer:/tmp$ ls
-file1
-file2
-user@computer:/tmp$ "))
-    (should (string= (detached-shell-preoutput-filter output) output))))
+    (should (= 1 (seq-length (detached-shell-end-fence-parser output
+                               '((:uuid "f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:4")
+                                  (:uuid "f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:5"))))))))
 
-(ert-deftest detached-shell-preoutput-filter-test-chunked-output ()
-  "Test that patterns work even when split across chunks."
-  ;; First chunk with echoed command
-  (let ((chunk1 "{ trap 'echo \"end_detached-process:abc:1\" ; exit 1' INT TERM; echo \"start_detached-process:abc:1\"; ls; echo \"end_detached-process:abc:1\"; }
-start_detached-process:abc:1
-"))
-    (should (string= (detached-shell-preoutput-filter chunk1)
-              "")))
-  ;; Second chunk with output
-  (let ((chunk2 "file1
-file2
-"))
-    (should (string= (detached-shell-preoutput-filter chunk2)
-              "file1
-file2
-")))
-  ;; Third chunk with end fence
-  (let ((chunk3 "end_detached-process:abc:1
-"))
-    (should (string= (detached-shell-preoutput-filter chunk3)
-              ""))))
+(ert-deftest detached-test-shell-output-parsing ()
+  "Verify that parsing the output of a specific input works."
+  (let* ((log (detached-test-resource "shell_complete_input.log"))
+          (output
+            (with-temp-buffer
+              (insert-file-contents-literally log)
+              (buffer-string)))
+          (result (detached-shell-extract-fenced-output output
+                    '((:uuid "f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:2" :id 10)))))
+    (should (equal '((:input-id 10 :output "first command\n"))
+              result))))
+
+(ert-deftest detached-test-shell-filter-output ()
+  "Verify that removing fences and echoes in output works."
+  (let* ((log (detached-test-resource "shell_complete_input.log"))
+          (output
+            (with-temp-buffer
+              (insert-file-contents-literally log)
+              (buffer-string))))
+    (should (string= "niklas@gnubook:~$ first command\n"
+              (detached--shell-filter-fences output)))))
 
 (provide 'detached-test)
 
