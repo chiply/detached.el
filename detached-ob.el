@@ -87,8 +87,7 @@
   (add-hook 'inferior-python-mode-hook #'detached-ob-python-configure-buffer)
 
   ;; Advices
-  (advice-add 'org-babel-python-async-evaluate-session :around #'detached-ob--id-uuid)
-  (advice-add 'org-babel-python-initiate-session :around #'detached-ob--babel-python-initiate-session))
+  (advice-add 'org-babel-python-async-evaluate-session :around #'detached-ob--id-uuid))
 
 (defun detached-ob-setup-ob-sh ()
   "Setup integration with `org-babel'."
@@ -139,14 +138,6 @@
   (advice-add 'org-babel-sh-evaluate :around #'detached-ob--id-uuid))
 
 ;;;; Support functions
-
-(defun detached-ob--babel-python-initiate-session (original-fn &rest args)
-  "Enable detached in the session buffer returned by ORIGINAL-FN with ARGS."
-  (let ((session-buffer (apply original-fn args)))
-    (when session-buffer
-      (with-current-buffer session-buffer
-        (detached--enable-in-buffer)))
-    session-buffer))
 
 (defun detached-ob--babel-ended-uuids (output)
   "Return all the ended uuids in OUTPUT."
