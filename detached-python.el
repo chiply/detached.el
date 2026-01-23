@@ -78,8 +78,8 @@
 
 (defun detached-python-fence-input-str (input-id str)
   "Return modification of STR."
-  (let* ((start_identifier (format "start_detached-process:%s" (detached-input-uuid input-id)))
-          (end_identifier (format "end_detached-process:%s" (detached-input-uuid input-id))))
+  (let* ((start_identifier (format "start_detached-process:%s:0" (detached-input-uuid input-id)))
+          (end_identifier (format "end_detached-process:%s:0:0" (detached-input-uuid input-id))))
     (concat (format "print(\"%s\")\n" start_identifier)
       str
       (format "\nprint(\"%s\")" end_identifier))))
@@ -107,11 +107,65 @@
         (apply fn args))
       (apply fn args))))
 
-(defun detached-python-output-parser (process-id)
-  "Parse the output of the process with the PROCESS-ID and update its inputs."
-  (detached-comint-fenced-output-parser process-id python-shell-prompt-regexp))
-
 (defun detached-python-preoutput-filter (output)
+  "Filter to extract data from OUTPUT and also modify it."
+  (detached-detect-running-inputs output #'detached-python-start-fence-parser)
+  (detached-detect-terminated-inputs output #'detached-python-end-fence-parser)
+  (detached--python-filter-fences output))
+
+(defun detached-python-output-parser (process-id)
+  "Parse the output of the process with PROCESS-ID."
+  (detached-comint-output-parser process-id
+    #'detached-python-start-fence-parser
+    #'detached-python-end-fence-parser
+    #'detached-python-extract-fenced-output))
+
+(defun detached-python-end-fence-parser (output &optional inputs)
+  "Parse end fence from OUTPUT.
+If INPUTS is provided, parse sequentially for each detached-input object.
+Otherwise, find all occurrences matching the generic pattern."
+  (detached-comint-end-fence-parser
+    output
+    "end_detached-process:%s:\\([0-9.]+\\):\\([0-9]+\\)"
+    "end_detached-process:\\([^:]+:[^:]+\\):\\([0-9.]+\\):\\([0-9]+\\)"
+    inputs))
+
+(defun detached-python-start-fence-parser (output &optional inputs)
+  "Parse start fence from OUTPUT.
+If INPUTS is provided, parse sequentially for each detached-input object.
+Otherwise, find all occurrences matching the generic pattern."
+  (detached-comint-start-fence-parser
+    output
+    "start_detached-process:%s:\\([0-9.]+\\)"
+    "start_detached-process:\\([^:]+:[^:]+\\):\\([0-9.]+\\)"
+    inputs))
+
+(defun detached-python-extract-fenced-output (output inputs)
+  "Extract outputs for INPUTS from OUTPUT buffer.
+Returns an alist of (input-id . extracted-text) pairs.
+INPUTS should be a list of input-ids in sequential order.
+Stops processing if an input is not found, as subsequent inputs won't be found either."
+  (let* ((prompt-re (concat "\\(?:" python-shell-prompt-regexp "\\)?"))
+          (results (detached-comint-extract-fenced-output
+                     output
+                     inputs
+                     (concat prompt-re "start_detached-process:" "%s" ":\\([0-9.]+\\)\n")
+                     (concat prompt-re "end_detached-process:" "%s" ":\\([0-9.]+\\):\\([0-9]+\\)"))))
+    ;; Additinal parsing to remove prompts within the output
+    (seq-map
+      (lambda (result)
+        (let ((cleaned-output (replace-regexp-in-string
+                                (concat "^" python-shell-prompt-regexp)
+                                ""
+                                (plist-get result :output))))
+          (plist-put (copy-sequence result) :output cleaned-output)))
+      results)))
+
+;;;; Commands
+
+;;;; Support functions
+
+(defun detached--python-filter-fences (output)
   "Remove detached process fences and echoed commands from OUTPUT.
 Removes three patterns:
 1. Start fence: start_detached-process:UUID:N
@@ -132,10 +186,6 @@ Removes three patterns:
   ;; 3) Remove prompt prefixes
   (setq output (replace-regexp-in-string "^>>> \\(.+\\)$" "\\1" output))
   output)
-
-;;;; Commands
-
-;;;; Support functions
 
 (provide 'detached-python)
 

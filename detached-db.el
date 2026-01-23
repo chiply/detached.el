@@ -243,12 +243,12 @@ Each input includes input_number and uuid (process_uuid || ':' || input_number).
                        i.*,
                        (SELECT COUNT(*)
                         FROM inputs AS i2
-                        WHERE i2.process_id = i.process_id
+                        WHERE i2.process_id = i.process_id AND i2.type = 'command'
                         AND i2.id <= i.id) AS input_number,
                        (p.uuid || ':' ||
                         (SELECT COUNT(*)
                          FROM inputs AS i2
-                         WHERE i2.process_id = i.process_id
+                         WHERE i2.process_id = i.process_id AND i2.type = 'command'
                          AND i2.id <= i.id)) AS uuid
                    FROM inputs AS i
                    JOIN processes AS p ON i.process_id = p.id
@@ -267,6 +267,18 @@ Each input includes input_number and uuid (process_uuid || ':' || input_number).
             `(,process-id))))
     (when (listp results)
       (flatten-list results))))
+
+(defun detached-db-get-process-session-command (process-id)
+  "Return the session command for process with PROCESS-ID."
+  (let ((results
+          (detached-db-execute
+            "SELECT i.command
+             FROM inputs i
+             WHERE i.process_id = ? AND type = 'session'
+             LIMIT 1"
+            `(,process-id))))
+    (when (listp results)
+      (caar results))))
 
 (defun detached-db-get-input-metadata (input-id)
   "Return the metadata for the input with INPUT-ID."
@@ -329,7 +341,7 @@ Each input includes input_number and uuid (process_uuid || ':' || input_number).
           (detached-db-execute
             "SELECT id
            FROM inputs
-           WHERE process_id = ?
+           WHERE process_id = ? AND type = 'command'
            ORDER BY start_time ASC
            LIMIT 1 OFFSET ?;"
             `(,process-id ,(1- input-number)))))
@@ -344,12 +356,12 @@ Each input includes input_number and uuid (process_uuid || ':' || input_number).
                 i.*,
                 (SELECT COUNT(*)
                  FROM inputs AS i2
-                 WHERE i2.process_id = i.process_id
+                 WHERE i2.process_id = i.process_id AND i2.type = 'command'
                  AND i2.id <= i.id) AS input_number,
                 (p.uuid || ':' ||
                  (SELECT COUNT(*)
                   FROM inputs AS i2
-                  WHERE i2.process_id = i.process_id
+                  WHERE i2.process_id = i.process_id AND i2.type = 'command'
                   AND i2.id <= i.id)) AS uuid
             FROM inputs AS i
             JOIN processes AS p ON i.process_id = p.id
@@ -357,6 +369,24 @@ Each input includes input_number and uuid (process_uuid || ':' || input_number).
             `(,input-id))))
     (when (listp results)
       (car results))))
+
+;; Database
+
+(defun detached-db-get-process-input-ids-without-output (process-id)
+  "Return input IDs for PROCESS-ID that are not associated with any output.
+Returns a list of input IDs ordered by their row ID."
+  (let ((results
+          (detached-db-execute
+            "SELECT i.id
+           FROM inputs AS i
+           LEFT JOIN input_outputs AS io ON i.id = io.input_id
+           WHERE i.process_id = ?
+           AND i.type = 'command' AND i.status = 'terminated'
+           AND io.output_id IS NULL
+           ORDER BY i.id"
+            `(,process-id))))
+    (when (listp results)
+      (mapcar #'car results))))
 
 ;;;;; General
 

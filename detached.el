@@ -200,6 +200,10 @@ Each function is called with INPUT-ID as argument."
   "Alist of (ORIGIN . FUNCTION) for fencing input strings.
 Each function takes INPUT-ID and STRING, returns fenced string.")
 
+(defvar detached-input-output-parser-functions '((shell . detached-shell-extract-fenced-output)
+                                                  (python . detached-python-extract-fenced-output))
+  "TBD")
+
 ;;;;; Private
 
 (defvar detached--process-config nil
@@ -718,7 +722,7 @@ Optionally check if it fulfill the predicate."
 (defun detached-process-inputs (process-or-id)
   "Return the inputs for the PROCESS-OR-ID."
   (when-let ((process-id (detached-process-id process-or-id)))
-    (detached-db-get-process-input process-id)))
+    (detached-db-get-process-inputs process-id)))
 
 (defun detached-process-commands (process-or-id)
   "Return all the commands run in the PROCESS-OR-ID."
@@ -726,8 +730,9 @@ Optionally check if it fulfill the predicate."
     (detached-db-get-process-history process-id)))
 
 (defun detached-process-first-command (process-id)
-  "Return the first command of the process-id."
-  (seq-first (detached-process-commands process-id)))
+  "Return the session input command of the process-id."
+  ;; TODO: Rename the function
+  (detached-db-get-process-session-command process-id))
 
 (defun detached-process-persistent-history-file (process-or-id)
   "Return the persistent history file for the PROCESS-OR-ID."
@@ -845,7 +850,8 @@ PROMPT and TYPE(default command) is optional."
                  :process-id process-id
                  :command command
                  :start-time (time-to-seconds)
-                 :working-directory (expand-file-name working-directory))))
+                 :working-directory (expand-file-name working-directory)
+                 :status "initialized")))
     (when prompt
       (setq input (plist-put input :prompt prompt)))
     (detached-db-add-input input)))
@@ -949,10 +955,7 @@ Signals an error if required parameters are not provided."
 
 (defun detached-input-uuid (input-or-id)
   "Return the uuid for the INPUT-OR-ID."
-  (let* ((process-id (detached-input-process-id input-or-id))
-          (process-uuid (detached-process-uuid process-id))
-          (input-number (detached-input-number input-or-id)))
-    (format "%s:%s" process-uuid input-number)))
+  (detached--get-input-value input-or-id :uuid))
 
 (defun detached-input-uuid-to-input-id (input-uuid)
   "Return the input-id for the INPUT-UUID."
@@ -985,9 +988,13 @@ Signals an error if required parameters are not provided."
   (detached--get-input-value input-or-id :process-id))
 
 (defun detached-input-output (input-or-id)
-  "Return the output of the INPUT-OR-ID."
-  (when-let ((input-id (detached-input-id input-or-id)))
-    (detached-db-get-input-output input-id)))
+  "Return the output of the INPUT-OR-ID.
+
+Extract from the database or parse it from process output."
+  (if-let* ((input-id (detached-input-id input-or-id))
+             (output (detached-db-get-input-output input-id)))
+    output
+    (detached-parse-input-output input-or-id)))
 
 (defun detached-input-metadatas (input-or-id)
   "Return all the metadatas for the INPUT-OR-ID."
@@ -1002,10 +1009,6 @@ Signals an error if required parameters are not provided."
       (lambda (metadata)
         (string= key (detached-metadata-key metadata)))
       metadatas)))
-
-(defun detached-input-completed-p (input-or-id)
-  "Return t if input is completed."
-  (detached--get-input-value input-or-id :completed))
 
 ;;;;; Metadata
 
@@ -1167,30 +1170,6 @@ Signals an error if required parameters are not provided."
       :output output
       :input-id input-id)))
 
-(defun detached-comint-output-parser (process-id)
-  "Parse the output of the process with PROCESS-ID and update its inputs."
-  (when-let* ((inputs (detached-db-get-process-input process-id))
-               (process-output (detached-process-output process-id))
-               (parsed-results (detached--comint-parse-output
-                                 process-output inputs
-                                 (detached-db-process-terminated-p process-id))))
-
-    ;; Update each input with its output and prompt (unless it has already been done)
-    (dolist (result parsed-results)
-      (let ((input-id (plist-get result :input-id))
-             (output (plist-get result :output)))
-
-        (unless (detached-db-get-input-output input-id)
-
-          ;; Add the output for this input
-          (detached-add-output
-            :output output
-            :input-id input-id)
-
-          ;; Update status to completed unless it already is
-          (unless (detached-input-completed-p input-id)
-            (detached-input-set input-id :completed t)))))))
-
 (defun detached-comint-send-input (fn &rest args)
   "Wrap FN to create detached input sessions for supported process types.
 ARGS are (NEW-LINE ARTIFICIAL) passed to the original function."
@@ -1200,6 +1179,7 @@ ARGS are (NEW-LINE ARTIFICIAL) passed to the original function."
                (is-session (detached-process-session-p process-id))
                (is-supported (member (detached-process-origin process-id)
                                '(shell python)))
+               (inputs-terminated (detached-process-inputs-terminated-p process-id))
                (working-directory default-directory)
                (prompt (detached-comint-get-current-prompt)))
       ;; Launch a detached input
@@ -1246,7 +1226,7 @@ the verbosity of the message. CONTEXT is a string identifier for
 the source of the message. FORMAT and ARGS are passed to
 `format` for the actual debug message."
   (when (detached--should-log level)
-    (let ((timestamp (format-time-string "%Y-%m-%d %H:%M:%S")))
+    (let ((timestamp (format-time-string "%Y-%m-%d %H:%M:%S:%N")))
       (message "[detached] [%s] [%s] [%s] %s"
         timestamp
         (symbol-name level)
@@ -1268,6 +1248,7 @@ the source of the message. FORMAT and ARGS are passed to
       (unless (eq buffer (current-buffer))
         (select-window
           (display-buffer buffer detached-display-buffer-action)))
+      (detached-parse-process-output process-id)
       (when-let* ((detached-process-id process-id)
                    (default-directory (detached-process-working-directory process-id))
                    (attach-fun (detached-process-attach-fn process-id)))
@@ -1496,7 +1477,7 @@ Optionally use provided BUFFER and NAME."
             :log-type 'terminal
             :name name
             :command-transformer #'detached-command-list-transformer
-            :output-parser-fn #'detached-shell-fenced-output-parser
+            :output-parser-fn #'detached-shell-output-parser
             :body (shell buffer)))))
     (message "`detached-shell-enabled' is nil")))
 
@@ -1526,20 +1507,6 @@ if one already exists."
               (comint-simple-send proc new-string))))
          (detached--process-config (list :process-mode 'exit)))
     (comint-send-input)))
-
-(defun detached-shell-output-parser (process-id)
-  "Parse the output of the process with PROCESS-ID and update its inputs."
-  (detached-comint-output-parser process-id))
-
-(defun detached-shell-fence-input-str (input-id str)
-  "Return modification of STR with proper fencing including timestamps and exit code."
-  (let* ((start_identifier (format "start_detached-process:%s" (detached-input-uuid input-id)))
-          (end_identifier (format "end_detached-process:%s" (detached-input-uuid input-id))))
-    (format "{ trap 'echo \"%s:$(date -u +%%s.%%N):$?\" ; exit 1' INT TERM; echo \"%s:$(date -u +%%s.%%N)\"; %s; _exit_code=$?; echo \"%s:$(date -u +%%s.%%N):$_exit_code\"; }"
-      end_identifier
-      start_identifier
-      str
-      end_identifier)))
 
 ;;;;; Eshell
 
@@ -2239,7 +2206,9 @@ Returns detached-input-id on success, nil on error."
   `(let ((detached-input-id
            (detached-db-add-input
              (list :process-id ,process-id
-               :start-time ,(time-to-seconds)))))
+               :start-time ,(time-to-seconds)
+               :status "initialized"
+               :type "command"))))
      (condition-case nil
        (progn
          ,@body
@@ -2247,63 +2216,6 @@ Returns detached-input-id on success, nil on error."
        (error
          (detached-delete-input detached-input-id)
          nil))))
-
-(defun detached-shell-preoutput-filter (output)
-  "Remove detached process fences and echoed commands from OUTPUT.
-Removes three patterns:
-1. Echoed command: { trap 'echo \"end...\"; }
-2. Start fence: start_detached-process:UUID:N
-3. End fence: end_detached-process:UUID:N"
-  ;; Remove echoed command line (the { ... } wrapper)
-  (setq output
-    (replace-regexp-in-string
-      "{ trap 'echo \"end_detached-process:.*}\n"
-      ""
-      output))
-
-  ;; Remove start fence
-  (setq output
-    (replace-regexp-in-string
-      "start_detached-process:[a-f0-9-]+:[0-9]+\n"
-      ""
-      output))
-
-  ;; Remove end fence
-  (setq output
-    (replace-regexp-in-string
-      "end_detached-process:[a-f0-9-]+:[0-9]+\n"
-      ""
-      output))
-
-  output)
-
-(defun detached-shell-fenced-output-parser (process-id)
-  "Parsee the otuput of the process with PROCESS-ID."
-  (detached-comint-fenced-output-parser process-id shell-prompt-pattern))
-
-(defun detached-comint-fenced-output-parser (process-id prompt-regexp)
-  "Parse the output of the process with the PROCESS-ID and update its inputs."
-  (when-let* ((inputs (seq-rest (detached-db-get-process-input process-id)))
-               (process-output (detached-process-output process-id))
-               (parsed-results (detached--comint-parse-fenced-output inputs prompt-regexp)))
-
-    ;; Update each input with its output and prompt (unless it has already been done)
-    (dolist (result parsed-results)
-      (let ((input-id (plist-get result :input-id))
-             (completed (plist-get result :completed))
-             (output (plist-get result :output)))
-
-        (when-let ((input-completed completed)
-                    (no-previous-output (not (detached-db-get-input-output input-id))))
-
-          ;; Add the output for this input
-          (detached-add-output
-            :output output
-            :input-id input-id)
-
-          ;; Update status to completed unless it already is
-          (unless (detached-input-completed-p input-id)
-            (detached-input-set input-id :completed t)))))))
 
 (defun detached--comint-parse-fenced-output (inputs prompt-regexp)
   "Parse output and associate with INPUTS in order.
@@ -2314,6 +2226,326 @@ Returns a list of plists with :input-id :incomplete and :output."
         (detached-org-uuid (detached-input-id input))
         prompt-regexp))
     inputs))
+
+
+;;;;; WIP:
+
+;;;;;; General
+
+(defun detached-parse-input-output (input-or-id)
+  "Parse the output of the INPUT-OR-ID."
+  (when-let* ((input-id (detached-input-id input-or-id))
+               (process-id (detached-input-process-id input-or-id))
+               (process-origin (detached-process-origin process-id))
+               (parser (detached-input-output-parser process-origin))
+               (output (detached-process-output process-id)))
+    (when-let ((result
+                 (car
+                   (funcall parser output `(,input-id)))))
+      (plist-get result :output))))
+
+(defun detached-input-output-parser (process-origin)
+  "Get the input parser function for process-origin."
+  (alist-get process-origin detached-input-output-parser-functions))
+
+(defun detached-input-initialized-p (input-or-id)
+  "Return t if status is initialized."
+  (string= "initialized"
+    (detached--get-input-value input-or-id :status)))
+
+(defun detached-input-running-p (input-or-id)
+  "Return t if status is running."
+  (string= "running"
+    (detached--get-input-value input-or-id :status)))
+
+(defun detached-input-terminated-p (input-or-id)
+  "Return t if status is terminated."
+  (string= "terminated"
+    (detached--get-input-value input-or-id :status)))
+
+(defun detached-process-initialized-inputs (process-id)
+  "Return all the inputs with status initialized for process with PROCESS-ID."
+  (seq-filter
+    #'detached-input-initialized-p
+    (detached-db-get-process-inputs process-id)))
+
+(defun detached-process-running-inputs (process-id)
+  "Return all the inputs with status running for process with PROCESS-ID."
+  (seq-filter
+    #'detached-input-running-p
+    (detached-db-get-process-inputs process-id)))
+
+(defun detached-process-terminated-inputs (process-id)
+  "Return all the inputs with status terminated for process with PROCESS-ID."
+  (seq-filter
+    #'detached-input-terminated-p
+    (detached-db-get-process-inputs process-id)))
+
+(defun detached-process-inputs-terminated-p (process-id)
+  "Return t if all inputs for process with PROCESS-ID has terminated."
+  (let* ((query "SELECT id
+       FROM inputs
+       WHERE process_id = ? AND type = 'command' AND status != 'terminated'")
+          (result (detached-db-execute query `(,process-id))))
+    (not (listp result))))
+
+;;;;;; Generic
+
+(defun detached-detect-running-inputs (output parser-fn &optional inputs)
+  "Parse the OUTPUT for running inputs using PARSER-FN and register any that is detected."
+  (when-let* ((running-inputs (funcall parser-fn output inputs)))
+    (seq-do
+      (lambda (input)
+        (let* ((input-uuid (plist-get input :uuid))
+                (input-id (detached-input-uuid-to-input-id input-uuid))
+                (start-time (plist-get input :start-time)))
+          (detached-input-set input-id :status "running")
+          (detached-input-set input-id :start-time start-time)))
+      running-inputs)))
+
+(defun detached-detect-terminated-inputs (output parser-fn &optional inputs)
+  "Parse the OUTPUT for terminated inputs using PARSER-FN and register any that is detected.
+
+Optionally provide INPUTS."
+  (when-let* ((terminated-inputs (funcall parser-fn output inputs)))
+    (detached-debug-message 'debug "input-terminated" "terminated inputs: %s" terminated-inputs)
+    (seq-do
+      (lambda (input)
+        (when-let* ((input-uuid (plist-get input :uuid))
+                     (input-id (detached-input-uuid-to-input-id input-uuid))
+                     (end-time (plist-get input :end-time))
+                     (exit-code (plist-get input :exit-code)))
+          (detached-debug-message 'debug "input-terminated"
+            "update db for input: %s" input-id)
+
+          ;; Terminate input
+          (detached-input-set input-id :status "terminated")
+          (detached-input-set input-id :end-time end-time)
+          (detached-input-set input-id :exit-code exit-code)))
+
+      terminated-inputs)))
+
+(defun detached-comint-output-parser (process-id
+                                       start-fence-parser-fn
+                                       end-fence-parser-fn
+                                       input-output-parser-fn)
+  "Parse the comint based output of the process with PROCESS-ID."
+  (let ((process-output (detached-process-output process-id)))
+
+    ;; 1) Update status of initialized inputs
+    (when-let* ((initialized-inputs (detached-process-initialized-inputs process-id)))
+      (detached-detect-running-inputs process-output start-fence-parser-fn initialized-inputs))
+
+    ;; 2) Update status of running inputs
+    (when-let* ((running-inputs (detached-process-running-inputs process-id)))
+      (detached-detect-terminated-inputs process-output end-fence-parser-fn running-inputs))
+
+    ;; 3) Add output of terminated inputs
+    (when-let* ((inputs-without-outputs (detached-db-get-process-input-ids-without-output process-id))
+                 (results (funcall input-output-parser-fn process-output inputs-without-outputs)))
+      (seq-do (lambda (result)
+                (when-let ((output (plist-get result :output))
+                            (input-id (plist-get result :input-id)))
+                  (detached-add-output
+                    :output output
+                    :input-id input-id)))
+        results))))
+
+(defun detached--comint-extract-single-output (start-regexp end-regexp)
+  "Extract output between START-REGEXP and END-REGEXP from current buffer.
+Returns the text between start_detached-process and end_detached-process fences,
+or nil if not found.
+Assumes point is positioned before the fence to search for."
+  ;; Search for the start fence
+  (when (re-search-forward start-regexp nil t)
+    (let ((start-pos (point)))
+      ;; Search for the corresponding end fence
+      (if (re-search-forward end-regexp nil t)
+        (let ((end-pos (match-beginning 0)))
+          ;; Extract the text between the fences
+          (buffer-substring-no-properties start-pos end-pos))
+        (let ((end-pos (point-max)))
+          ;; Extract the text between start fence and end of buffer
+          (buffer-substring-no-properties start-pos end-pos))))))
+
+(defun detached-comint-extract-fenced-output (output inputs start-regexp-format end-regexp-format)
+  "TBD."
+  (with-temp-buffer
+    (insert output)
+    (goto-char (point-min))
+    (let ((results nil)
+           (continue t))
+      (dolist (input inputs)
+        (when continue
+          (let* ((input-uuid (detached-input-uuid input))
+                  (input-id (detached-input-id input))
+                  (input-start-regexp
+                    (format start-regexp-format (regexp-quote input-uuid)))
+                  (input-end-regexp
+                    (format end-regexp-format (regexp-quote input-uuid)))
+                  (extracted-output (detached--comint-extract-single-output
+                                      input-start-regexp
+                                      input-end-regexp)))
+            (if extracted-output
+              (push (list :input-id input-id :output extracted-output) results)
+              ;; Input not found, stop processing
+              (setq continue nil)))))
+      ;; Return results in original order
+      (nreverse results))))
+
+(defun detached-comint-start-fence-parser (output start-regexp-format start-regexp &optional inputs)
+  "TBD."
+  (with-temp-buffer
+    (insert output)
+    (goto-char (point-min))
+    (if inputs
+      ;; Sequential parsing with specific UUIDs from inputs
+      (let ((results nil)
+             (current-inputs inputs))
+        (while current-inputs
+          (let* ((input (car current-inputs))
+                  (uuid (detached-input-uuid input))
+                  (regexp (format start-regexp-format uuid)))
+            (if (re-search-forward regexp nil t)
+              (progn
+                (push (list :uuid uuid
+                        :start-time (string-to-number (match-string 1)))
+                  results)
+                (setq current-inputs (cdr current-inputs)))
+              ;; No match found, stop searching remaining inputs
+              (setq current-inputs nil))))
+        (nreverse results))
+      ;; Generic parsing - find all occurrences
+      (let ((results nil))
+        (while (re-search-forward start-regexp nil t)
+          (push (list :uuid (match-string 1)
+                  :start-time (string-to-number (match-string 2)))
+            results))
+        (nreverse results)))))
+
+(defun detached-comint-end-fence-parser (output end-regexp-format end-regexp &optional inputs)
+  "TBD."
+  (with-temp-buffer
+    (insert output)
+    (goto-char (point-min))
+    (if inputs
+      ;; Sequential parsing with specific UUIDs from inputs
+      (let ((results nil)
+             (current-inputs inputs))
+        (while current-inputs
+          (let* ((input (car current-inputs))
+                  (uuid (detached-input-uuid input))
+                  (regexp (format end-regexp-format uuid)))
+            (if (re-search-forward regexp nil t)
+              (progn
+                (push (list :uuid uuid
+                        :end-time (string-to-number (match-string 1))
+                        :exit-code (string-to-number (match-string 2)))
+                  results)
+                (setq current-inputs (cdr current-inputs)))
+              ;; No match found, stop searching remaining inputs
+              (setq current-inputs nil))))
+        (nreverse results))
+      ;; Generic parsing - find all occurrences
+      (let ((results nil))
+        (while (re-search-forward end-regexp nil t)
+          (push (list :uuid (match-string 1)
+                  :end-time (string-to-number (match-string 2))
+                  :exit-code (string-to-number (match-string 3)))
+            results))
+        (nreverse results)))))
+
+;;;;;; Specific shell
+
+(defun detached-shell-preoutput-filter (output)
+  "Filter to extract data from OUTPUT and also modify it."
+  (detached-detect-running-inputs output #'detached-shell-start-fence-parser)
+  (detached-detect-terminated-inputs output #'detached-shell-end-fence-parser)
+  (detached--shell-filter-fences output))
+
+(defun detached-shell-fence-input-str (input-id str)
+  "Return modification of STR with proper fencing including timestamps and exit code."
+  (let* ((start_identifier (format "start_detached-process:%s" (detached-input-uuid input-id)))
+          (end_identifier (format "end_detached-process:%s" (detached-input-uuid input-id))))
+    (format "{ trap 'echo \"%s:$(date -u +%%s.%%N):$?\" ; exit 1' INT TERM; echo \"%s:$(date -u +%%s.%%N)\"; %s; _exit_code=$?; echo \"%s:$(date -u +%%s.%%N):$_exit_code\"; }"
+      end_identifier
+      start_identifier
+      str
+      end_identifier)))
+
+(defun detached-shell-extract-fenced-output (output inputs)
+  "Extract outputs for INPUTS from OUTPUT buffer.
+Returns an alist of (input-id . extracted-text) pairs.
+INPUTS should be a list of input-ids in sequential order.
+Stops processing if an input is not found, as subsequent inputs won't be found either."
+  (detached-comint-extract-fenced-output
+    output
+    inputs
+    (concat "start_detached-process:" "%s" ":\\([0-9.]+\\)\n")
+    (concat "end_detached-process:" "%s" ":\\([0-9.]+\\):\\([0-9]+\\)")))
+
+(defun detached-shell-output-parser (process-id)
+  "Parse the output of the process with PROCESS-ID."
+  (detached-comint-output-parser process-id
+    #'detached-shell-start-fence-parser
+    #'detached-shell-end-fence-parser
+    #'detached-shell-extract-fenced-output))
+
+(defun detached-shell-start-fence-parser (output &optional inputs)
+  "Parse start fence from OUTPUT.
+If INPUTS is provided, parse sequentially for each detached-input object.
+Otherwise, find all occurrences matching the generic pattern."
+  (detached-comint-start-fence-parser
+    output
+    "^start_detached-process:%s:\\([0-9.]+\\)"
+    "^start_detached-process:\\([^:]+:[^:]+\\):\\([0-9.]+\\)"
+    inputs))
+
+(defun detached-shell-end-fence-parser (output &optional inputs)
+  "Parse end fence from OUTPUT.
+If INPUTS is provided, parse sequentially for each detached-input object.
+Otherwise, find all occurrences matching the generic pattern."
+  (detached-comint-end-fence-parser
+    output
+    "^end_detached-process:%s:\\([0-9.]+\\):\\([0-9]+\\)"
+    "^end_detached-process:\\([^:]+:[^:]+\\):\\([0-9.]+\\):\\([0-9]+\\)"
+    inputs))
+
+(defun detached--shell-filter-fences (output)
+  "Remove detached process fences and echoed commands from OUTPUT.
+Removes three patterns:
+1. Start fence: start_detached-process:UUID:N
+2. End fence: end_detached-process:UUID:N
+3. Echoed command: { trap 'echo ; }"
+  ;; Remove start fence
+  (setq output
+    (replace-regexp-in-string
+      "^start_detached-process:[a-f0-9-]+.*\n"
+      ""
+      output))
+
+  ;; Remove end fence
+  (setq output
+    (replace-regexp-in-string
+      "^end_detached-process:[a-f0-9-]+.*\n"
+      ""
+      output))
+
+  ;; Remove echoed command line (the { ... } wrapper)
+  ;; It is not guarnteed that we get the full wrapper that is why we
+  ;; need multiple checks in case it is broken up
+  (setq output
+    (replace-regexp-in-string
+      "{ trap 'echo \"end_.*\n?"
+      ""
+      output))
+  (setq output
+    (replace-regexp-in-string
+      ".*_exit_code\"; }\n?"
+      ""
+      output))
+
+  output)
 
 (provide 'detached)
 

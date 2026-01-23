@@ -120,13 +120,15 @@ fallback language when no specific mapping is found."
 
 (defun detached-org-add-output (org-uuid output)
   "Add OUTPUT to the ORG-UUID if it hasn't already been done."
-  (pcase-let* ((`(,_process-id ,input-id)
-                 (detached-org--parse-uuid org-uuid)))
-    (when-let ((input-completed (detached-input-completed-p input-id))
-                (no-previous-output (not (detached-input-output input-id))))
-      (detached-add-output
-        :output output
-        :input-id input-id))))
+  ;; TODO: Deprecate this should not be part of the logic to do parsing here.
+  ;; (pcase-let* ((`(,_process-id ,input-id)
+  ;;                (detached-org--parse-uuid org-uuid)))
+  ;;   (when-let ((input-completed (detached-input-completed-p input-id))
+  ;;               (no-previous-output (not (detached-input-output input-id))))
+  ;;     (detached-add-output
+  ;;       :output output
+  ;;       :input-id input-id)))
+  )
 
 (defun detached-org-buffer (org-uuid)
   "Return buffer with ORG-UUID."
@@ -466,9 +468,9 @@ Returns the generated content as a string."
             :output output
             :input-id input-id)
 
-          ;; Update status to completed unless it already is
-          (unless (detached-input-completed-p input-id)
-            (detached-input-set input-id :completed t)))))))
+          ;; Update status to terminated unless it already is
+          (unless (detached-input-terminated-p input-id)
+            (detached-input-set input-id :status "terminated")))))))
 
 (defun detached-org--parse-output (inputs prompt-regexp)
   "Parse output and associate with INPUTS in order.
