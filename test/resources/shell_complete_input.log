@@ -1,0 +1,4 @@
+niklas@gnubook:~$ { trap 'echo "end_detached-process:f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:2:$(date -u +%s.%N):$?" ; exit 1' INT TERM; echo "start_detached-process:f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:2:$(date -u +%s.%N)"; echo "first command"; _exit_code=$?; echo "end_detached-process:f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:2:$(date -u +%s.%N):$_exit_code"; }
+start_detached-process:f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:2:1769115551.367281375
+first command
+end_detached-process:f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:2:1769115551.369580142:0

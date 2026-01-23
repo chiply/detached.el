@@ -1,0 +1,15 @@
+Script started on 2026-01-22 21:59:01+01:00 [TERM="dumb" TTY="/dev/pts/4" COLUMNS="106" LINES="-1"]
+niklas@gnubook:~$ { trap 'echo "end_detached-process:f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:2:$(date -u +%s.%N):$?" ; exit 1' INT TERM; echo "start_detached-process:f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:2:$(date -u +%s.%N)"; echo "first command"; _exit_code=$?; echo "end_detached-process:f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:2:$(date -u +%s.%N):$_exit_code"; }
+start_detached-process:f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:2:1769115551.367281375
+first command
+end_detached-process:f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:2:1769115551.369580142:0
+niklas@gnubook:~$ { trap 'echo "end_detached-process:f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:3:$(date -u +%s.%N):$?" ; exit 1' INT TERM; echo "start_detached-process:f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:3:$(date -u +%s.%N)"; echo "second command"; _exit_code=$?; echo "end_detached-process:f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:3:$(date -u +%s.%N):$_exit_code"; }
+start_detached-process:f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:3:1769115557.012987881
+second command
+end_detached-process:f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:3:1769115557.014574612:0
+niklas@gnubook:~$ { trap 'echo "end_detached-process:f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:4:$(date -u +%s.%N):$?" ; exit 1' INT TERM; echo "start_detached-process:f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:4:$(date -u +%s.%N)"; cd /tmp; _exit_code=$?; echo "end_detached-process:f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:4:$(date -u +%s.%N):$_exit_code"; }
+start_detached-process:f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:4:1769115561.425493522
+end_detached-process:f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:4:1769115561.427734024:0
+niklas@gnubook:/tmp$ { trap 'echo "end_detached-process:f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:5:$(date -u +%s.%N):$?" ; exit 1' INT TERM; echo "start_detached-process:f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:5:$(date -u +%s.%N)"; echo "fourth command"; _exit_code=$?; echo "end_detached-process:f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:5:$(date -u +%s.%N):$_exit_code"; }
+start_detached-process:f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:5:1769115567.557679476
+fourth command
