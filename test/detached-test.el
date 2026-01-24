@@ -249,23 +249,23 @@ Try multiple locations in order:
 
     ;; With inputs (to search for specific UUIDs in the fences)
     (should (= 2 (seq-length (detached-shell-start-fence-parser output
-                               '((:uuid "f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:2")
-                                  (:uuid "f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:3"))))))
+                               '((:uuid "8630a68f-546f-4808-8643-f00e92923efb:20:67:1")
+                                  (:uuid "8630a68f-546f-4808-8643-f00e92923efb:20:70:4"))))))
 
     (should (= 1 (seq-length (detached-shell-end-fence-parser output
-                               '((:uuid "f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:4")
-                                  (:uuid "f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:5"))))))))
+                               '((:uuid "8630a68f-546f-4808-8643-f00e92923efb:20:67:1")
+                                  (:uuid "8630a68f-546f-4808-8643-f00e92923efb:20:70:4"))))))))
 
 (ert-deftest detached-test-shell-output-parsing ()
   "Verify that parsing the output of a specific input works."
-  (let* ((log (detached-test-resource "shell_complete_input.log"))
+  (let* ((log (detached-test-resource "shell_output.log"))
           (output
             (with-temp-buffer
-              (insert-file-contents-literally log)
+              (insert-file-contents log)
               (buffer-string)))
           (result (detached-shell-extract-fenced-output output
-                    '((:uuid "f8ec0fa8-3fbe-4fa4-8417-70eb69559b32:2" :id 10)))))
-    (should (equal '((:input-id 10 :output "first command\n"))
+                    '((:uuid "8630a68f-546f-4808-8643-f00e92923efb:20:67:1" :id 67)))))
+    (should (equal '((:input-id 67 :output "first command\n"))
               result))))
 
 (ert-deftest detached-test-shell-filter-output ()
@@ -275,7 +275,7 @@ Try multiple locations in order:
             (with-temp-buffer
               (insert-file-contents-literally log)
               (buffer-string))))
-    (should (string= "niklas@gnubook:~$ first command\n"
+    (should (string= "niklas@gnubook:~/dev/emacs_packages/detached.el$ first command\n"
               (detached--shell-filter-fences output)))))
 
 (provide 'detached-test)
