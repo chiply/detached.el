@@ -1192,6 +1192,14 @@ ARGS are (NEW-LINE ARTIFICIAL) passed to the original function."
       (when-let* ((detached-input-id
                     (detached-with-input process-id
                       (apply fn args))))
+
+        ;; TODO: Instead of detached-with-input we could consider
+        ;; adding a variable to tell code in
+        ;; `detached-comint-simple-send' to create the detached-input
+        ;; once instead of twice like now, then leverage our
+        ;; detached-input-id which we let bind here so we can set it
+        ;; in the code further down adn use it to collect metadata.
+
         ;; If successful add more data to the input
         (detached-input-set
           :input-id detached-input-id
