@@ -74,6 +74,40 @@ Try multiple locations in order:
                     '((:uuid "fa13d143-1919-496f-a244-a56c5e5bf4c7:24:85:1" :id 85)))))
     (should result)))
 
+;;;;; ob-python
+
+(ert-deftest detached-ob-python-test-shell-parsing ()
+  "Verify that parsing the fences works."
+  (let* ((log (detached-ob-test-resource "ob_python_output.log"))
+          (output
+            (with-temp-buffer
+              (insert-file-contents-literally log)
+              (buffer-string))))
+    ;; All outputs
+    (should (eq 4 (seq-length (detached-ob-python-start-fence-parser output))))
+    (should (eq 3 (seq-length (detached-ob-python-end-fence-parser output))))
+
+    ;; Filtered outputs
+    (should (eq 2 (seq-length
+                    (detached-ob-python-start-fence-parser output
+                      '((:uuid "2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:90:1" :id 90)
+                         (:uuid "2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:96:7" :id 96))))))
+    (should (eq 1 (seq-length
+                    (detached-ob-python-end-fence-parser output
+                      '((:uuid "2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:90:1" :id 90)
+                         (:uuid "2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:96:7" :id 96))))))))
+
+(ert-deftest detached-test-ob-python-output-parsing ()
+  "Verify that parsing the output of a specific input works."
+  (let* ((log (detached-ob-test-resource "ob_python_output.log"))
+          (output
+            (with-temp-buffer
+              (insert-file-contents log)
+              (buffer-string)))
+          (result (detached-ob-python-extract-fenced-output output
+                    '((:uuid "2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:94:5" :id 94)))))
+    (should (string= "third command\n" (plist-get (car result) :output)))))
+
 (provide 'detached-ob-test)
 
 ;;; detached-ob-test.el ends here

@@ -1,7 +1,7 @@
-Script started on 2026-01-23 15:40:39+01:00 [COMMAND="python3 -i" TERM="dumb" TTY="/dev/pts/7" COLUMNS="106" LINES="-1"]
+Script started on 2026-01-24 23:10:30+01:00 [COMMAND="python3 -i" TERM="dumb" TTY="/dev/pts/5" COLUMNS="127" LINES="-1"]
 Python 3.12.3 (main, Jan  8 2026, 11:30:50) [GCC 13.3.0] on linux
 Type "help", "copyright", "credits" or "license" for more information.
-<&= ~termios.ECHO\n    termios.tcsetattr(0, termios.TCSADRAIN, attr)")
+<\n    attr[3] &= ~termios.ECHO\n    termios.tcsetattr(0, termios.TCSADRAIN, attr)")
 >>> >>> >>>  	
 `~!@#$%^&*()-=+[{]}\|;:'",<>/?
 >>> >>> python.el: native completion setup loaded
@@ -21,37 +21,8 @@ __import__
 __debug__
 
 0__dummy_completion__  1__dummy_completion__  
-start_detached-process:86a10be3-786b-409b-ae4c-3468ec5b8cd5:2:0
-ob_comint_async_python_start_detached-process:86a10be3-786b-409b-ae4c-3468ec5b8cd5:1
-snap-private-tmp
-.X11-unix
-.ICE-unix
-.XIM-unix
-.font-unix
-systemd-private-156708e5941e43afad2dd8eb94d9b0eb-systemd-oomd.service-qgfxo1
-systemd-private-156708e5941e43afad2dd8eb94d9b0eb-systemd-resolved.service-XfpyYk
-systemd-private-156708e5941e43afad2dd8eb94d9b0eb-systemd-timesyncd.service-8IViu0
-systemd-private-156708e5941e43afad2dd8eb94d9b0eb-bluetooth.service-QaWM2E
-systemd-private-156708e5941e43afad2dd8eb94d9b0eb-iio-sensor-proxy.service-5CSauW
-systemd-private-156708e5941e43afad2dd8eb94d9b0eb-polkit.service-hLFiPx
-systemd-private-156708e5941e43afad2dd8eb94d9b0eb-power-profiles-daemon.service-S3v3w4
-systemd-private-156708e5941e43afad2dd8eb94d9b0eb-switcheroo-control.service-TRBsSx
-systemd-private-156708e5941e43afad2dd8eb94d9b0eb-systemd-logind.service-ylgE7Y
-systemd-private-156708e5941e43afad2dd8eb94d9b0eb-ModemManager.service-CQbaAG
-systemd-private-156708e5941e43afad2dd8eb94d9b0eb-bolt.service-NbTOcf
-.X1024-lock
-.X1025-lock
-systemd-private-156708e5941e43afad2dd8eb94d9b0eb-colord.service-pYRIMB
-systemd-private-156708e5941e43afad2dd8eb94d9b0eb-upower.service-67sTQc
-.X0-lock
-.X1-lock
-systemd-private-156708e5941e43afad2dd8eb94d9b0eb-fwupd.service-Ioekly
-babel-gLMyxj
-babel-stable-506
-ob_comint_async_python_end_detached-process:86a10be3-786b-409b-ae4c-3468ec5b8cd5:1
-end_detached-process:86a10be3-786b-409b-ae4c-3468ec5b8cd5:2:0:0
->>> start_detached-process:86a10be3-786b-409b-ae4c-3468ec5b8cd5:4:0
-ob_comint_async_python_start_detached-process:86a10be3-786b-409b-ae4c-3468ec5b8cd5:3
+start_detached-process:2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:91:2:1769292630.498252
+ob_comint_async_python_start_detached-process:2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:90:1
 .git
 .build.yml
 .gitignore
@@ -68,9 +39,24 @@ detached-python.el
 detached-ui.el
 detached-org.el
 detached.el
-detached-db.el
 notes.org
-ob_comint_async_python_end_detached-process:86a10be3-786b-409b-ae4c-3468ec5b8cd5:3
-end_detached-process:86a10be3-786b-409b-ae4c-3468ec5b8cd5:4:0:0
->>> start_detached-process:86a10be3-786b-409b-ae4c-3468ec5b8cd5:6:0
-ob_comint_async_python_start_detached-process:86a10be3-786b-409b-ae4c-3468ec5b8cd5:5
+detached-python.elc
+detached-org.elc
+detached-python.eln
+detached-org.eln
+detached-db.el
+ob_comint_async_python_end_detached-process:2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:90:1
+end_detached-process:2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:91:2:1769292630.4993806:0
+>>> start_detached-process:2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:93:4:1769292635.040609
+ob_comint_async_python_start_detached-process:2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:92:3
+Hello World
+ob_comint_async_python_end_detached-process:2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:92:3
+end_detached-process:2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:93:4:1769292635.041517:0
+>>> start_detached-process:2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:95:6:1769292646.813939
+ob_comint_async_python_start_detached-process:2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:94:5
+third command
+ob_comint_async_python_end_detached-process:2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:94:5
+end_detached-process:2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:95:6:1769292646.8141394:0
+>>> start_detached-process:2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:97:8:1769292655.4649796
+ob_comint_async_python_start_detached-process:2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:96:7
+fourth command
