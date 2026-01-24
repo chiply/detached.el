@@ -170,20 +170,22 @@ Stops processing if an input is not found, as subsequent inputs won't be found e
 (defun detached--python-filter-fences (output)
   "Remove detached process fences and echoed commands from OUTPUT.
 Removes three patterns:
-1. Start fence: start_detached-process:UUID:N
-2. End fence: end_detached-process:UUID:N
+1. Start fence: start_detached-process:UUID:N (optionally preceded by prompt)
+2. End fence: end_detached-process:UUID:N (optionally preceded by prompt)
 3. Prompt prefixes: >>>"
-  ;; 1) Remove start fence
+  ;; 1) Remove start fence (with optional preceding prompt)
   (setq output
     (replace-regexp-in-string
-      "start_detached-process:[a-f0-9-]+:[0-9]+\n" "" output))
+      (concat "\\(?:" python-shell-prompt-regexp "\\)?"
+        "start_detached-process:\\([^:]+:[^:]+:[^:]+:[^:]+\\):\\([0-9.]+\\)" "\n?")
+      "" output))
   
-  ;; 2) Remove end fence (either with or without preceding prompt)
+  ;; 2) Remove end fence (with optional preceding prompt)
   (setq output
     (replace-regexp-in-string
-      (concat python-shell-prompt-regexp "end_detached-process:[a-f0-9-]+:[0-9]+\n?") "" output))
-  (setq output
-    (replace-regexp-in-string "end_detached-process:[a-f0-9-]+:[0-9]+\n?" "" output))
+      (concat "\\(?:" python-shell-prompt-regexp "\\)?"
+        "end_detached-process:\\([^:]+:[^:]+:[^:]+:[^:]+\\):\\([0-9.]+\\):\\([0-9]+\\)" "\n?")
+      "" output))
 
   ;; 3) Remove prompt prefixes
   (setq output (replace-regexp-in-string "^>>> \\(.+\\)$" "\\1" output))
