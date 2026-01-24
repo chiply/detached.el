@@ -1172,6 +1172,9 @@ Extract from the database or parse it from process output."
   "Parse the output for a command type process with PROCESS-ID."
   (let* ((output (detached-process-output process-id))
           (input-id (detached-db-get-input-id process-id 1)))
+    (detached-input-set
+      :input-id input-id
+      :status "terminated")
     (detached-add-output
       :output output
       :input-id input-id)))
