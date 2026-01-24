@@ -42,7 +42,7 @@ Try multiple locations in order:
 
 ;;;;; ob-shell
 
-(ert-deftest detached-ob-test-shell-parsing ()
+(ert-deftest detached-ob-shell-test-shell-parsing ()
   "Verify that parsing the fences works."
   (let* ((log (detached-ob-test-resource "ob_shell_output.log"))
           (output
@@ -50,14 +50,29 @@ Try multiple locations in order:
               (insert-file-contents-literally log)
               (buffer-string))))
     ;; All outputs
-    (should (eq 2 (seq-length (detached-ob-shell-start-fence-parser output))))
-    (should (eq 2 (seq-length (detached-ob-shell-end-fence-parser output))))
+    (should (eq 4 (seq-length (detached-ob-shell-start-fence-parser output))))
+    (should (eq 3 (seq-length (detached-ob-shell-end-fence-parser output))))
 
     ;; Filtered outputs
-    (should (eq 1 (seq-length (detached-ob-shell-start-fence-parser output
-                                '((:uuid "39351513-60eb-45aa-86c7-8f2960521bde:1"))))))
-    (should (eq 1 (seq-length (detached-ob-shell-end-fence-parser output
-                                '((:uuid "39351513-60eb-45aa-86c7-8f2960521bde:2"))))))))
+    (should (eq 2 (seq-length
+                    (detached-ob-shell-start-fence-parser output
+                      '((:uuid "fa13d143-1919-496f-a244-a56c5e5bf4c7:24:85:1" :id 83)
+                         (:uuid "fa13d143-1919-496f-a244-a56c5e5bf4c7:24:88:4" :id 88))))))
+    (should (eq 1 (seq-length
+                    (detached-ob-shell-end-fence-parser output
+                      '((:uuid "fa13d143-1919-496f-a244-a56c5e5bf4c7:24:85:1" :id 83)
+                         (:uuid "fa13d143-1919-496f-a244-a56c5e5bf4c7:24:88:4" :id 88))))))))
+
+(ert-deftest detached-test-ob-shell-output-parsing ()
+  "Verify that parsing the output of a specific input works."
+  (let* ((log (detached-ob-test-resource "ob_shell_output.log"))
+          (output
+            (with-temp-buffer
+              (insert-file-contents log)
+              (buffer-string)))
+          (result (detached-ob-shell-extract-fenced-output output
+                    '((:uuid "fa13d143-1919-496f-a244-a56c5e5bf4c7:24:85:1" :id 85)))))
+    (should result)))
 
 (provide 'detached-ob-test)
 

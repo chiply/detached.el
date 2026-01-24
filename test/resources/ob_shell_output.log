@@ -1,53 +1,59 @@
-niklas@gnubook:/tmp$ org_babel_sh_prompt> ob_comint_async_shell_start_detached-process:39351513-60eb-45aa-86c7-8f2960521bde:1
-org_babel_sh_prompt> total 32K
-drwxrwxrwt 1 root   root   2.2K Jan 23 14:36 .
-drwxr-xr-x 1 root   root    260 Aug 29  2024 ..
-drwx------ 1 niklas niklas    0 Jan 23 14:30 babel-nXzA02
-drwxrwxr-x 1 niklas niklas    0 Jan 23 14:30 babel-stable-984
-drwxrwxrwt 1 root   root      0 Jan 23 14:30 .font-unix
-drwxrwxrwt 1 root   root     16 Jan 23 14:30 .ICE-unix
-drwx------ 1 root   root     78 Jan 23 14:30 snap-private-tmp
-drwx------ 1 root   root      6 Jan 23 14:30 systemd-private-156708e5941e43afad2dd8eb94d9b0eb-bluetooth.service-QaWM2E
-drwx------ 1 root   root      6 Jan 23 14:30 systemd-private-156708e5941e43afad2dd8eb94d9b0eb-bolt.service-NbTOcf
-drwx------ 1 root   root      6 Jan 23 14:30 systemd-private-156708e5941e43afad2dd8eb94d9b0eb-colord.service-pYRIMB
-drwx------ 1 root   root      6 Jan 23 14:30 systemd-private-156708e5941e43afad2dd8eb94d9b0eb-iio-sensor-proxy.service-5CSauW
-drwx------ 1 root   root      6 Jan 23 14:30 systemd-private-156708e5941e43afad2dd8eb94d9b0eb-ModemManager.service-CQbaAG
-drwx------ 1 root   root      6 Jan 23 14:30 systemd-private-156708e5941e43afad2dd8eb94d9b0eb-polkit.service-hLFiPx
-drwx------ 1 root   root      6 Jan 23 14:30 systemd-private-156708e5941e43afad2dd8eb94d9b0eb-power-profiles-daemon.service-S3v3w4
-drwx------ 1 root   root      6 Jan 23 14:30 systemd-private-156708e5941e43afad2dd8eb94d9b0eb-switcheroo-control.service-TRBsSx
-drwx------ 1 root   root      6 Jan 23 14:30 systemd-private-156708e5941e43afad2dd8eb94d9b0eb-systemd-logind.service-ylgE7Y
-drwx------ 1 root   root      6 Jan 23 14:30 systemd-private-156708e5941e43afad2dd8eb94d9b0eb-systemd-oomd.service-qgfxo1
-drwx------ 1 root   root      6 Jan 23 14:30 systemd-private-156708e5941e43afad2dd8eb94d9b0eb-systemd-resolved.service-XfpyYk
-drwx------ 1 root   root      6 Jan 23 14:30 systemd-private-156708e5941e43afad2dd8eb94d9b0eb-systemd-timesyncd.service-8IViu0
-drwx------ 1 root   root      6 Jan 23 14:30 systemd-private-156708e5941e43afad2dd8eb94d9b0eb-upower.service-67sTQc
--r--r--r-- 1 niklas niklas   11 Jan 23 14:30 .X0-lock
--r--r--r-- 1 gdm    gdm      11 Jan 23 14:30 .X1024-lock
--r--r--r-- 1 gdm    gdm      11 Jan 23 14:30 .X1025-lock
-drwxrwxrwt 1 root   root     28 Jan 23 14:30 .X11-unix
--r--r--r-- 1 niklas niklas   11 Jan 23 14:30 .X1-lock
-drwxrwxrwt 1 root   root      0 Jan 23 14:30 .XIM-unix
-org_babel_sh_prompt> ob_comint_async_shell_end_detached-process:39351513-60eb-45aa-86c7-8f2960521bde:1
-org_babel_sh_prompt> ob_comint_async_shell_start_detached-process:39351513-60eb-45aa-86c7-8f2960521bde:2
-org_babel_sh_prompt> total 328K
-drwxrwxr-x 1 niklas niklas  422 Jan 23 10:45 .
-drwxrwxr-x 1 niklas niklas   68 Dec 25 10:53 ..
--rw-rw-r-- 1 niklas niklas  145 Sep  8  2024 .build.yml
--rw-rw-r-- 1 niklas niklas 9.9K Sep  8  2024 CHANGELOG.org
--rw-rw-r-- 1 niklas niklas 5.2K Jan  9 21:54 detached-consult.el
--rw-rw-r-- 1 niklas niklas  26K Jan 23 14:15 detached-db.el
--rw-rw-r-- 1 niklas niklas 102K Jan 23 13:03 detached.el
--rw-rw-r-- 1 niklas niklas  24K Jan 22 12:15 detached-monitor.el
--rw-rw-r-- 1 niklas niklas 9.7K Jan 20 22:23 detached-ob.el
--rw-rw-r-- 1 niklas niklas  21K Jan 23 09:47 detached-org.el
--rw-rw-r-- 1 niklas niklas 7.8K Jan 23 14:13 detached-python.el
--rw-rw-r-- 1 niklas niklas  13K Jan 20 22:23 detached-ui.el
--rw-rw-r-- 1 niklas niklas  106 Jan  8 22:06 .dir-locals.el
-drwxrwxr-x 1 niklas niklas  204 Jan 23 14:35 .git
--rw-rw-r-- 1 niklas niklas   65 Sep  8  2024 .gitignore
--rw-rw-r-- 1 niklas niklas 1.4K Jan 23 10:41 guix.scm
--rw-rw-r-- 1 niklas niklas  35K Sep  8  2024 LICENSE
--rw-rw-r-- 1 niklas niklas  687 Dec 23 10:03 Makefile
--rw-rw-r-- 1 niklas niklas  33K Jan 23 10:45 notes.org
-drwxrwxr-x 1 niklas niklas  176 Jan 22 21:59 test
-org_babel_sh_prompt> ob_comint_async_shell_end_detached-process:39351513-60eb-45aa-86c7-8f2960521bde:2
-org_babel_sh_prompt>
+niklas@gnubook:/tmp$ org_babel_sh_prompt> ob_comint_async_shell_start_detached-process:fa13d143-1919-496f-a244-a56c5e5bf4c7:24:85:1
+org_babel_sh_prompt> babel-stable-50
+babel-ucshGk
+snap-private-tmp
+systemd-private-359bba5e787c49aab2883bbf00c423dd-bluetooth.service-ET8pNL
+systemd-private-359bba5e787c49aab2883bbf00c423dd-bolt.service-885Kg4
+systemd-private-359bba5e787c49aab2883bbf00c423dd-colord.service-6FOTN0
+systemd-private-359bba5e787c49aab2883bbf00c423dd-fwupd.service-PfF8tR
+systemd-private-359bba5e787c49aab2883bbf00c423dd-iio-sensor-proxy.service-9ZMFyq
+systemd-private-359bba5e787c49aab2883bbf00c423dd-ModemManager.service-8x06gk
+systemd-private-359bba5e787c49aab2883bbf00c423dd-polkit.service-s5gGtB
+systemd-private-359bba5e787c49aab2883bbf00c423dd-power-profiles-daemon.service-reN42l
+systemd-private-359bba5e787c49aab2883bbf00c423dd-switcheroo-control.service-3xzIHM
+systemd-private-359bba5e787c49aab2883bbf00c423dd-systemd-logind.service-5lyV3K
+systemd-private-359bba5e787c49aab2883bbf00c423dd-systemd-oomd.service-opPFwP
+systemd-private-359bba5e787c49aab2883bbf00c423dd-systemd-resolved.service-DFcm4W
+systemd-private-359bba5e787c49aab2883bbf00c423dd-systemd-timesyncd.service-2WcWt9
+systemd-private-359bba5e787c49aab2883bbf00c423dd-upower.service-kJM5s2
+org_babel_sh_prompt> ob_comint_async_shell_end_detached-process:fa13d143-1919-496f-a244-a56c5e5bf4c7:24:85:1
+org_babel_sh_prompt> ob_comint_async_shell_start_detached-process:fa13d143-1919-496f-a244-a56c5e5bf4c7:24:86:2
+org_babel_sh_prompt> babel-stable-50
+babel-ucshGk
+snap-private-tmp
+systemd-private-359bba5e787c49aab2883bbf00c423dd-bluetooth.service-ET8pNL
+systemd-private-359bba5e787c49aab2883bbf00c423dd-bolt.service-885Kg4
+systemd-private-359bba5e787c49aab2883bbf00c423dd-colord.service-6FOTN0
+systemd-private-359bba5e787c49aab2883bbf00c423dd-fwupd.service-PfF8tR
+systemd-private-359bba5e787c49aab2883bbf00c423dd-iio-sensor-proxy.service-9ZMFyq
+systemd-private-359bba5e787c49aab2883bbf00c423dd-ModemManager.service-8x06gk
+systemd-private-359bba5e787c49aab2883bbf00c423dd-polkit.service-s5gGtB
+systemd-private-359bba5e787c49aab2883bbf00c423dd-power-profiles-daemon.service-reN42l
+systemd-private-359bba5e787c49aab2883bbf00c423dd-switcheroo-control.service-3xzIHM
+systemd-private-359bba5e787c49aab2883bbf00c423dd-systemd-logind.service-5lyV3K
+systemd-private-359bba5e787c49aab2883bbf00c423dd-systemd-oomd.service-opPFwP
+systemd-private-359bba5e787c49aab2883bbf00c423dd-systemd-resolved.service-DFcm4W
+systemd-private-359bba5e787c49aab2883bbf00c423dd-systemd-timesyncd.service-2WcWt9
+systemd-private-359bba5e787c49aab2883bbf00c423dd-upower.service-kJM5s2
+org_babel_sh_prompt> ob_comint_async_shell_end_detached-process:fa13d143-1919-496f-a244-a56c5e5bf4c7:24:86:2
+org_babel_sh_prompt> ob_comint_async_shell_start_detached-process:fa13d143-1919-496f-a244-a56c5e5bf4c7:24:87:3
+org_babel_sh_prompt> babel-stable-50
+babel-ucshGk
+snap-private-tmp
+systemd-private-359bba5e787c49aab2883bbf00c423dd-bluetooth.service-ET8pNL
+systemd-private-359bba5e787c49aab2883bbf00c423dd-bolt.service-885Kg4
+systemd-private-359bba5e787c49aab2883bbf00c423dd-colord.service-6FOTN0
+systemd-private-359bba5e787c49aab2883bbf00c423dd-fwupd.service-PfF8tR
+systemd-private-359bba5e787c49aab2883bbf00c423dd-iio-sensor-proxy.service-9ZMFyq
+systemd-private-359bba5e787c49aab2883bbf00c423dd-ModemManager.service-8x06gk
+systemd-private-359bba5e787c49aab2883bbf00c423dd-polkit.service-s5gGtB
+systemd-private-359bba5e787c49aab2883bbf00c423dd-power-profiles-daemon.service-reN42l
+systemd-private-359bba5e787c49aab2883bbf00c423dd-switcheroo-control.service-3xzIHM
+systemd-private-359bba5e787c49aab2883bbf00c423dd-systemd-logind.service-5lyV3K
+systemd-private-359bba5e787c49aab2883bbf00c423dd-systemd-oomd.service-opPFwP
+systemd-private-359bba5e787c49aab2883bbf00c423dd-systemd-resolved.service-DFcm4W
+systemd-private-359bba5e787c49aab2883bbf00c423dd-systemd-timesyncd.service-2WcWt9
+systemd-private-359bba5e787c49aab2883bbf00c423dd-upower.service-kJM5s2
+org_babel_sh_prompt> ob_comint_async_shell_end_detached-process:fa13d143-1919-496f-a244-a56c5e5bf4c7:24:87:3
+org_babel_sh_prompt> ob_comint_async_shell_start_detached-process:fa13d143-1919-496f-a244-a56c5e5bf4c7:24:88:4
+org_babel_sh_prompt> fourth command

@@ -237,8 +237,8 @@ If INPUTS is provided, parse sequentially for each detached-input object.
 Otherwise, find all occurrences matching the generic pattern."
   (detached-comint-start-fence-parser
     output
-    "ob_comint_async.*start_detached-process:%s"
-    "ob_comint_async.*start_detached-process:\\([^:]+:[^:]+[^:]+[^:]\\)"
+    "org_babel_sh_prompt>[^\n]*ob_comint_async.*start_detached-process:%s"
+    "org_babel_sh_prompt>[^\n]*ob_comint_async[^\n]*start_detached-process:\\([^:\n]+:[^:\n]+:[^:\n]+:[^:\n]+\\)"
     inputs))
 
 (defun detached-ob-shell-end-fence-parser (output &optional inputs)
@@ -247,8 +247,8 @@ If INPUTS is provided, parse sequentially for each detached-input object.
 Otherwise, find all occurrences matching the generic pattern."
   (detached-comint-end-fence-parser
     output
-    "org_babel_sh_prompt>.*ob_comint_async.*end_detached-process:%s"
-    "org_babel_sh_prompt>.*ob_comint_async.*end_detached-process:\\([^:]+:[^:]+[^:]+[^:]\\)"
+    "org_babel_sh_prompt>[^\n]*ob_comint_async.*end_detached-process:%s"
+    "org_babel_sh_prompt>[^\n]*ob_comint_async[^\n]*end_detached-process:\\([^:\n]+:[^:\n]+:[^:\n]+:[^:\n]+\\)"
     inputs))
 
 (defun detached-ob-shell-extract-fenced-output (output inputs)
@@ -259,8 +259,8 @@ Otherwise, find all occurrences matching the generic pattern."
             (detached-comint-extract-fenced-output
               output
               inputs
-              (concat prompt-re "ob_comint_async.*start_detached-process:%s\n")
-              (concat prompt-re "ob_comint_async.*end_detached-process:%s"))))
+              "org_babel_sh_prompt>[^\n]*ob_comint_async.*start_detached-process:%s"
+              "org_babel_sh_prompt>[^\n]*ob_comint_async.*end_detached-process:%s")))
     ;; Additional parsing
     (seq-map
       (lambda (result)
