@@ -1,3 +1,3 @@
-start_detached-process:6430285c-cacf-468f-a487-9db5f9058112:2:0
->>> 2
->>> end_detached-process:6430285c-cacf-468f-a487-9db5f9058112:2:0:0
+start_detached-process:5d0c1ec1-18fe-4a4a-88bb-ab348b27eaab:22:73:1:0
+>>> first command
+>>> end_detached-process:5d0c1ec1-18fe-4a4a-88bb-ab348b27eaab:22:73:1:0:0
