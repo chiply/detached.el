@@ -77,12 +77,12 @@
     (detached-python-fence-input-str detached-input-id python-substring)))
 
 (defun detached-python-fence-input-str (input-id str)
-  "Return modification of STR."
-  (let* ((start_identifier (format "start_detached-process:%s:0" (detached-input-uuid input-id)))
-          (end_identifier (format "end_detached-process:%s:0:0" (detached-input-uuid input-id))))
-    (concat (format "print(\"%s\")\n" start_identifier)
+  "Return modification of STR with proper fencing including timestamps and exit code."
+  (let* ((start_identifier (format "start_detached-process:%s" (detached-input-uuid input-id)))
+          (end_identifier (format "end_detached-process:%s" (detached-input-uuid input-id))))
+    (concat (format "import time; print(\"%s:\" + str(time.time()))\n" start_identifier)
       str
-      (format "\nprint(\"%s\")" end_identifier))))
+      (format "\nimport time; print(\"%s:\" + str(time.time()) + \":0\")" end_identifier))))
 
 (defun detached-python-shell-send-region (fn &rest args)
   "Register region as input to detached process before calling FN with ARGS."
