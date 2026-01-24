@@ -129,7 +129,7 @@ Otherwise, find all occurrences matching the generic pattern."
   (detached-comint-end-fence-parser
     output
     "end_detached-process:%s:\\([0-9.]+\\):\\([0-9]+\\)"
-    "end_detached-process:\\([^:]+:[^:]+[^:]+[^:]+\\):\\([0-9.]+\\):\\([0-9]+\\)"
+    "end_detached-process:\\([^:]+:[^:]+:[^:]+:[^:]+\\):\\([0-9.]+\\):\\([0-9]+\\)"
     inputs))
 
 (defun detached-python-start-fence-parser (output &optional inputs)
@@ -139,7 +139,7 @@ Otherwise, find all occurrences matching the generic pattern."
   (detached-comint-start-fence-parser
     output
     "start_detached-process:%s:\\([0-9.]+\\)"
-    "start_detached-process:\\([^:]+:[^:]+[^:]+[^:]+\\):\\([0-9.]+\\)"
+    "start_detached-process:\\([^:]+:[^:]+:[^:]+:[^:]+\\):\\([0-9.]+\\)"
     inputs))
 
 (defun detached-python-extract-fenced-output (output inputs)
