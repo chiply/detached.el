@@ -2598,10 +2598,6 @@ Removes three patterns:
         :id (string-to-number process-id)
         :uuid process-uuid))))
 
-;; TODO: Use for tests
-;; (detached-input-uuid-to-input "86a10be3-786b-409b-ae4c-3468ec5b8cd5:10:74:3")
-;; (detached-input-uuid-to-process "86a10be3-786b-409b-ae4c-3468ec5b8cd5:10:74:3")
-
 (provide 'detached)
 
 ;;; detached.el ends here
