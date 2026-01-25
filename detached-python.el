@@ -37,6 +37,12 @@
 (defun detached-python-setup ()
   "Setup integration with `python'."
 
+  ;; Register Python-specific functions
+  (add-to-list 'detached-input-fence-functions
+    '(python . detached-python-fence-input-str))
+  (add-to-list 'detached-input-output-parser-functions
+    '(python . detached-python-extract-fenced-output))
+
   (eval-when-compile
     ;; Detached functions
     (define-detached-function run-python

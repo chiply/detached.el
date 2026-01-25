@@ -195,14 +195,13 @@ Each function is called with INPUT-ID as argument."
   ;; TODO: Should this be public?
   "If non-nil contains the id of the attached process.")
 
-(defvar detached-input-fence-functions '((shell . detached-shell-fence-input-str)
-                                          (python . detached-python-fence-input-str))
+(defvar detached-input-fence-functions '((shell . detached-shell-fence-input-str))
   "Alist of (ORIGIN . FUNCTION) for fencing input strings.
 Each function takes INPUT-ID and STRING, returns fenced string.")
 
-(defvar detached-input-output-parser-functions '((shell . detached-shell-extract-fenced-output)
-                                                  (python . detached-python-extract-fenced-output))
-  "TBD")
+(defvar detached-input-output-parser-functions '((shell . detached-shell-extract-fenced-output))
+  "Alist of (ORIGIN . FUNCTION) for extracting fenced output.
+Each function takes OUTPUT and INPUTS, returns list of results.")
 
 ;;;;; Private
 
@@ -973,6 +972,25 @@ will be updated in the database."
 (defun detached-input-uuid (input-or-id)
   "Return the uuid for the INPUT-OR-ID."
   (detached--get-input-value input-or-id :uuid))
+
+(defun detached-input-uuid-to-input (input-uuid)
+  "Return the input for the INPUT-UUID."
+  (when (string-match "\\(.+\\):\\(.+\\):\\(.+\\):\\(.+\\)" input-uuid)
+    (when-let* ((input-id (match-string 3 input-uuid))
+                 (input-number (match-string 4 input-uuid)))
+      (list
+        :id (string-to-number input-id)
+        :uuid input-uuid
+        :input-number (string-to-number input-number)))))
+
+(defun detached-input-uuid-to-process (input-uuid)
+  "Return the process for the INPUT-UUID."
+  (when (string-match "\\(.+\\):\\(.+\\):\\(.+\\):\\(.+\\)" input-uuid)
+    (when-let* ((process-uuid (match-string 1 input-uuid))
+                 (process-id (match-string 2 input-uuid)))
+      (list
+        :id (string-to-number process-id)
+        :uuid process-uuid))))
 
 (defun detached-input-command (input-or-id)
   "Return the command for the INPUT-OR-ID."
@@ -2576,27 +2594,6 @@ Removes three patterns:
       output))
 
   output)
-
-;;;;; WIP 2
-
-(defun detached-input-uuid-to-input (input-uuid)
-  "Return the input for the INPUT-UUID."
-  (when (string-match "\\(.+\\):\\(.+\\):\\(.+\\):\\(.+\\)" input-uuid)
-    (when-let* ((input-id (match-string 3 input-uuid))
-                 (input-number (match-string 4 input-uuid)))
-      (list
-        :id (string-to-number input-id)
-        :uuid input-uuid
-        :input-number (string-to-number input-number)))))
-
-(defun detached-input-uuid-to-process (input-uuid)
-  "Return the input for the INPUT-UUID."
-  (when (string-match "\\(.+\\):\\(.+\\):\\(.+\\):\\(.+\\)" input-uuid)
-    (when-let* ((process-uuid (match-string 1 input-uuid))
-                 (process-id (match-string 2 input-uuid)))
-      (list
-        :id (string-to-number process-id)
-        :uuid process-uuid))))
 
 (provide 'detached)
 
