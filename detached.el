@@ -1206,7 +1206,7 @@ ARGS are (NEW-LINE ARTIFICIAL) passed to the original function."
                (is-session (detached-process-session-p process-id))
                (is-supported (member (detached-process-origin process-id)
                                '(shell python)))
-               (inputs-terminated (detached-process-inputs-terminated-p process-id))
+               (process-idling (detached-process-idle-p process-id))
                (working-directory default-directory)
                (prompt (detached-comint-get-current-prompt)))
       ;; Launch a detached input
@@ -2306,8 +2306,8 @@ Returns detached-input-id on success, nil on error."
     #'detached-input-terminated-p
     (detached-db-get-process-inputs process-id)))
 
-(defun detached-process-inputs-terminated-p (process-id)
-  "Return t if all inputs for process with PROCESS-ID has terminated."
+(defun detached-process-idle-p (process-id)
+  "Return t if all command inputs have terminated and the process is waiting."
   (let* ((query "SELECT id
        FROM inputs
        WHERE process_id = ? AND type = 'command' AND status != 'terminated'")
