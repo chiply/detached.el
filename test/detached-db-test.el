@@ -221,7 +221,7 @@
 (ert-deftest detached-db-test-get-process-history ()
   "Test that getting history for a process works."
   (detached-db-test-with-temp-database
-    (let* ((process1-id (detached-db-add-process '(:origin "shell" :type "session")))
+    (let* ((process1-id (detached-db-add-process '(:origin "shell")))
             (input0-id (detached-db-add-input `(:process-id ,process1-id :type "session" :start-time 2 :command "bash -i")))
             (input1-id (detached-db-add-input `(:process-id ,process1-id :type "command" :start-time 2 :command "ls")))
             (input2-id (detached-db-add-input `(:process-id ,process1-id :type "command" :start-time 1 :command "ls -la")))
@@ -334,6 +334,7 @@
             (input1-id
               (detached-db-add-input
                 `(:command "cd /home"
+                   :type "command"
                    :process-id ,process1-id
                    :working-directory "/tmp"
                    :status "running"
@@ -343,6 +344,7 @@
             (input2-id
               (detached-db-add-input
                 `(:command "ls -la"
+                   :type "command"
                    :process-id ,process2-id
                    :working-directory "/home"
                    :status "terminated"
@@ -365,7 +367,7 @@
         (should (equal (plist-get process1 :id) 1))
         (should (stringp (plist-get process1 :uuid)))  ; UUID should be a string
         (should (equal (plist-get process1 :origin) "shell"))
-        (should (equal (plist-get process1 :type) nil))
+        (should (equal (plist-get process1 :type) "command"))
         (should (equal (plist-get process1 :log-type) nil))
         (should (equal (plist-get process1 :dtach-type) nil))
         (should (equal (plist-get process1 :name) "process1"))
@@ -386,7 +388,7 @@
         (should (equal (plist-get process2 :id) 2))
         (should (stringp (plist-get process2 :uuid)))  ; UUID should be a string
         (should (equal (plist-get process2 :origin) "compile"))
-        (should (equal (plist-get process2 :type) nil))
+        (should (equal (plist-get process2 :type) "command"))
         (should (equal (plist-get process2 :log-type) nil))
         (should (equal (plist-get process2 :dtach-type) nil))
         (should (equal (plist-get process2 :name) "process2"))

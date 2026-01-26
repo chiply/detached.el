@@ -418,7 +418,6 @@ Accepts the following ARGS:
               (process-id
                 (detached-add-process
                   :origin (detached--get-process-config :origin)
-                  :type process-type
                   :log-type (detached--get-process-config :log-type)
                   :dtach-type (detached--get-process-config :dtach-type)
                   :directory process-directory
@@ -810,11 +809,11 @@ Optionally check if it fulfill the predicate."
 
 ;;;;; Adders
 
-(cl-defun detached-add-process (&key origin type log-type dtach-type
+(cl-defun detached-add-process (&key origin log-type dtach-type
                                  directory name attach-fn output-parser-fn)
   "Add process to detached database.
 ORIGIN and DIRECTORY are required.
-TYPE (default: command), LOG-TYPE (default: text),
+LOG-TYPE (default: text),
 DTACH-TYPE (default: command),
 NAME, ATTACH-FN, and OUTPUT-PARSER-FN are optional."
   (cl-check-type origin (not null) "origin is required")
@@ -823,7 +822,6 @@ NAME, ATTACH-FN, and OUTPUT-PARSER-FN are optional."
   (let* ((process (list
                     :origin (symbol-name origin)
                     :directory (expand-file-name directory)
-                    :type (symbol-name (or type 'command))
                     :log-type (symbol-name (or log-type 'text))
                     :dtach-type (symbol-name (or dtach-type 'command)))))
     (when name
