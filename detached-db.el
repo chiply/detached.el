@@ -47,11 +47,7 @@
                      "directory TEXT"
                      "name TEXT"
                      "attach_fn TEXT"
-                     "output_parser_fn TEXT"
-                     "start_time REAL"
-                     "end_time REAL"
-                     "status TEXT"
-                     "exit_code INTEGER"))
+                     "output_parser_fn TEXT"))
      ("inputs" . ("id INTEGER PRIMARY KEY"
                    "command TEXT"
                    "process_id INTEGER"
@@ -590,10 +586,10 @@ Returns the number of rows updated."
       (detached-db-get
         (format
           "SELECT
-         processes.id, processes.origin, processes.status,
+         processes.id, processes.origin, first_input.status,
          processes.name, processes.directory,
-         processes.start_time, processes.end_time,
-         processes.exit_code, processes.attach_fn, processes.type,
+         first_input.start_time, first_input.end_time,
+         first_input.exit_code, processes.attach_fn, processes.type,
          (SELECT COUNT(*)
           FROM inputs
           WHERE inputs.process_id = processes.id) AS input_count,
@@ -615,21 +611,26 @@ Returns the number of rows updated."
          latest_input.working_directory
      FROM processes
      LEFT JOIN (
+       SELECT process_id, start_time, end_time, exit_code, status,
+              ROW_NUMBER() OVER (PARTITION BY process_id ORDER BY id ASC) AS rn
+       FROM inputs
+     ) AS first_input ON first_input.process_id = processes.id AND first_input.rn = 1
+     LEFT JOIN (
        SELECT process_id, command, working_directory,
               ROW_NUMBER() OVER (PARTITION BY process_id ORDER BY id DESC) AS rn
        FROM inputs
      ) AS latest_input ON latest_input.process_id = processes.id AND latest_input.rn = 1
      %s
      ORDER BY
-       CASE WHEN end_time IS NULL THEN 0 ELSE 1 END,
-       CASE WHEN end_time IS NULL THEN start_time ELSE end_time END DESC"
+       CASE WHEN first_input.end_time IS NULL THEN 0 ELSE 1 END,
+       CASE WHEN first_input.end_time IS NULL THEN first_input.start_time ELSE first_input.end_time END DESC"
           where-clause)
         params))))
 
 (defun detached-db--get-process-note-id (process-id)
   "Return the note-id for the process with PROCESS-ID.
 If the process doesn't have a note, return nil."
-  (let* ((query "SELECT id 
+  (let* ((query "SELECT id
                  FROM notes
                  WHERE process_id = ?")
           (result (detached-db-execute query `(,process-id))))
@@ -650,11 +651,11 @@ This function always runs on the localhost and never on a remote machine."
 
 (defun detached-db--parse-properties (properties)
   "Parse PROPERTIES plist to generate columns and values for an SQL query.
-Returns a cons cell (COLUMNS . VALUES): 
+Returns a cons cell (COLUMNS . VALUES):
 - COLUMNS is a list of column names as strings.
 - VALUES is a list of corresponding values."
   (let ((columns (mapcar (lambda (key)
-                           (replace-regexp-in-string "-" "_" 
+                           (replace-regexp-in-string "-" "_"
                              (substring (symbol-name key) 1)))
                    (cl-loop for (key _) on properties by #'cddr collect key)))
          (values (cl-loop for (_ value) on properties by #'cddr collect value)))
