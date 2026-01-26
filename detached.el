@@ -1499,8 +1499,7 @@ Optionally use provided BUFFER and NAME."
                    (detached-ui-select-process
                      (lambda (process)
                        (and (detached-process-running-p process)
-                         (string= (detached-process-name process) name)))
-                     'auto-select))))
+                         (string= (detached-process-name process) name)))))))
         (detached-attach-process process-id)
         ;; Create new process
         (let* ((buffer-name (format "*%s*" name))
