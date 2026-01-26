@@ -1,0 +1,26 @@
+:org_babel_sh_prompt> echo 'ob_comint_async_shell_start_detached-process:39351513-60eb-45aa-86c7-8f2960521bde:2'
+cd ~/dev/emacs_packages/detached.el && ls -lah
+echo 'ob_comint_async_shell_end_detached-process:39351513-60eb-45aa-86c7-8f2960521bde:2'
+ob_comint_async_shell_start_detached-process:39351513-60eb-45aa-86c7-8f2960521bde:2
+org_babel_sh_prompt> total 328K
+drwxrwxr-x 1 niklas niklas  422 Jan 23 10:45 .
+drwxrwxr-x 1 niklas niklas   68 Dec 25 10:53 ..
+-rw-rw-r-- 1 niklas niklas  145 Sep  8  2024 .build.yml
+-rw-rw-r-- 1 niklas niklas 9.9K Sep  8  2024 CHANGELOG.org
+-rw-rw-r-- 1 niklas niklas 5.2K Jan  9 21:54 detached-consult.el
+-rw-rw-r-- 1 niklas niklas  26K Jan 23 14:15 detached-db.el
+-rw-rw-r-- 1 niklas niklas 102K Jan 23 13:03 detached.el
+-rw-rw-r-- 1 niklas niklas  24K Jan 22 12:15 detached-monitor.el
+-rw-rw-r-- 1 niklas niklas 9.7K Jan 20 22:23 detached-ob.el
+-rw-rw-r-- 1 niklas niklas  21K Jan 23 09:47 detached-org.el
+-rw-rw-r-- 1 niklas niklas 7.8K Jan 23 14:13 detached-python.el
+-rw-rw-r-- 1 niklas niklas  13K Jan 20 22:23 detached-ui.el
+-rw-rw-r-- 1 niklas niklas  106 Jan  8 22:06 .dir-locals.el
+drwxrwxr-x 1 niklas niklas  204 Jan 23 14:35 .git
+-rw-rw-r-- 1 niklas niklas   65 Sep  8  2024 .gitignore
+-rw-rw-r-- 1 niklas niklas 1.4K Jan 23 10:41 guix.scm
+-rw-rw-r-- 1 niklas niklas  35K Sep  8  2024 LICENSE
+-rw-rw-r-- 1 niklas niklas  687 Dec 23 10:03 Makefile
+-rw-rw-r-- 1 niklas niklas  33K Jan 23 10:45 notes.org
+drwxrwxr-x 1 niklas niklas  176 Jan 22 21:59 test
+org_babel_sh_prompt> ob_comint_async_shell_end_detached-process:39351513-60eb-45aa-86c7-8f2960521bde:2

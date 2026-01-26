@@ -54,11 +54,14 @@
                      "exit_code INTEGER"))
      ("inputs" . ("id INTEGER PRIMARY KEY"
                    "command TEXT"
-                   "start_time REAL"
                    "process_id INTEGER"
+                   "start_time REAL"
+                   "end_time REAL"
                    "working_directory TEXT"
+                   "type TEXT"
                    "prompt TEXT"
-                   "completed BOOLEAN"
+                   "status TEXT"
+                   "exit_code INTEGER"
                    "FOREIGN KEY (process_id) REFERENCES processes(id) ON DELETE CASCADE"))
      ("outputs" . ("id INTEGER PRIMARY KEY"
                     "content TEXT"
@@ -233,12 +236,24 @@ If PROCESS-IDS is provided (a list of integers), only return those processes."
     (when (listp results)
       (caar results))))
 
-(defun detached-db-get-process-input (process-id)
-  "Return the inputs for the process with PROCESS-ID"
-  (detached-db-get "SELECT *
-                   FROM inputs
-                   WHERE process_id = ?
-                   ORDER BY start_time"
+(defun detached-db-get-process-inputs (process-id)
+  "Return the inputs for the process with PROCESS-ID.
+Each input includes input_number and uuid (process_uuid:process_id:input_id:input_number)."
+  (detached-db-get "SELECT
+                       i.*,
+                       (SELECT COUNT(*)
+                        FROM inputs AS i2
+                        WHERE i2.process_id = i.process_id AND i2.type = 'command'
+                        AND i2.id <= i.id) AS input_number,
+                       (p.uuid || ':' || i.process_id || ':' || i.id || ':' ||
+                        (SELECT COUNT(*)
+                         FROM inputs AS i2
+                         WHERE i2.process_id = i.process_id AND i2.type = 'command'
+                         AND i2.id <= i.id)) AS uuid
+                   FROM inputs AS i
+                   JOIN processes AS p ON i.process_id = p.id
+                   WHERE i.process_id = ? AND i.type = 'command'
+                   ORDER BY i.id"
     `(,process-id)))
 
 (defun detached-db-get-process-history (process-id)
@@ -247,11 +262,23 @@ If PROCESS-IDS is provided (a list of integers), only return those processes."
           (detached-db-execute
             "SELECT i.command
              FROM inputs i
-             WHERE i.process_id = ?
+             WHERE i.process_id = ? AND type = 'command'
              ORDER BY i.start_time ASC"
             `(,process-id))))
     (when (listp results)
       (flatten-list results))))
+
+(defun detached-db-get-process-session-command (process-id)
+  "Return the session command for process with PROCESS-ID."
+  (let ((results
+          (detached-db-execute
+            "SELECT i.command
+             FROM inputs i
+             WHERE i.process_id = ? AND type = 'session'
+             LIMIT 1"
+            `(,process-id))))
+    (when (listp results)
+      (caar results))))
 
 (defun detached-db-get-input-metadata (input-id)
   "Return the metadata for the input with INPUT-ID."
@@ -314,7 +341,7 @@ If PROCESS-IDS is provided (a list of integers), only return those processes."
           (detached-db-execute
             "SELECT id
            FROM inputs
-           WHERE process_id = ?
+           WHERE process_id = ? AND type = 'command'
            ORDER BY start_time ASC
            LIMIT 1 OFFSET ?;"
             `(,process-id ,(1- input-number)))))
@@ -325,12 +352,47 @@ If PROCESS-IDS is provided (a list of integers), only return those processes."
   "Return the input with INPUT-ID."
   (let ((results
           (detached-db-get
-            "SELECT *
-           FROM inputs
-           WHERE id = ?"
+            "SELECT
+                i.*,
+                (SELECT COUNT(*)
+                 FROM inputs AS i2
+                 WHERE i2.process_id = i.process_id AND i2.type = 'command'
+                 AND i2.id <= i.id) AS input_number,
+                (p.uuid || ':' || i.process_id || ':' || i.id || ':' ||
+                 (SELECT COUNT(*)
+                  FROM inputs AS i2
+                  WHERE i2.process_id = i.process_id AND i2.type = 'command'
+                  AND i2.id <= i.id)) AS uuid
+            FROM inputs AS i
+            JOIN processes AS p ON i.process_id = p.id
+            WHERE i.id = ?"
             `(,input-id))))
     (when (listp results)
       (car results))))
+
+;; Database
+
+(defun detached-db-get-process-inputs-without-output (process-id)
+  "Return input IDs for PROCESS-ID that are not associated with any output.
+Returns a list of input IDs ordered by their row ID."
+  (detached-db-get "SELECT
+                       i.*,
+                       (SELECT COUNT(*)
+                        FROM inputs AS i2
+                        WHERE i2.process_id = i.process_id AND i2.type = 'command'
+                        AND i2.id <= i.id) AS input_number,
+                       (p.uuid || ':' || i.process_id || ':' || i.id || ':' ||
+                        (SELECT COUNT(*)
+                         FROM inputs AS i2
+                         WHERE i2.process_id = i.process_id AND i2.type = 'command'
+                         AND i2.id <= i.id)) AS uuid
+                   FROM inputs AS i
+                   LEFT JOIN input_outputs AS io ON i.id = io.input_id
+                   JOIN processes AS p ON i.process_id = p.id
+                   WHERE i.process_id = ? AND i.type = 'command'
+                   AND io.output_id IS NULL
+                   ORDER BY i.id"
+    `(,process-id)))
 
 ;;;;; General
 

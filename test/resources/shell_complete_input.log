@@ -1,0 +1,4 @@
+niklas@gnubook:~/dev/emacs_packages/detached.el$ { trap 'echo "end_detached-process:8630a68f-546f-4808-8643-f00e92923efb:20:67:1:$(date -u +%s.%N):$?" ; exit 1' INT TERM; echo "start_detached-process:8630a68f-546f-4808-8643-f00e92923efb:20:67:1:$(date -u +%s.%N)"; echo "first command"; _exit_code=$?; echo "end_detached-process:8630a68f-546f-4808-8643-f00e92923efb:20:67:1:$(date -u +%s.%N):$_exit_code"; }
+start_detached-process:8630a68f-546f-4808-8643-f00e92923efb:20:67:1:1769248408.144704271
+first command
+end_detached-process:8630a68f-546f-4808-8643-f00e92923efb:20:67:1:1769248408.147012213:0

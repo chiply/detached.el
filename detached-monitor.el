@@ -498,7 +498,7 @@ The default value is 0 if no exit code is found in the OUTPUT."
 (defun detached-monitor--write-comint-history (process-id)
   "Write process with PROCESS-ID's `comint' history to file."
   (when-let* ((is-session (detached-process-session-p process-id))
-               (process-history (seq-rest (detached-process-commands process-id)))
+               (process-history (detached-process-commands process-id))
                (process-history-content (format "%s\n" (string-join process-history comint-input-ring-separator)))
                (persistent-history-file (detached-process-persistent-history-file process-id)))
     (detached-debug-message 'debug "write-history" "append history [%s] for process: %s" process-history process-id)

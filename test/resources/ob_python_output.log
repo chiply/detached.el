@@ -1,0 +1,62 @@
+Script started on 2026-01-24 23:10:30+01:00 [COMMAND="python3 -i" TERM="dumb" TTY="/dev/pts/5" COLUMNS="127" LINES="-1"]
+Python 3.12.3 (main, Jan  8 2026, 11:30:50) [GCC 13.3.0] on linux
+Type "help", "copyright", "credits" or "license" for more information.
+<\n    attr[3] &= ~termios.ECHO\n    termios.tcsetattr(0, termios.TCSADRAIN, attr)")
+>>> >>> >>>  	
+`~!@#$%^&*()-=+[{]}\|;:'",<>/?
+>>> >>> python.el: native completion setup loaded
+>>> _
+__name__
+__doc__
+__package__
+__loader__()
+__spec__
+__annotations__
+__PYTHON_EL_eval
+__PYTHON_EL_eval_file
+__org_babel_python_format_value
+__PYTHON_EL_native_completion_setup()
+__build_class__
+__import__
+__debug__
+
+0__dummy_completion__  1__dummy_completion__  
+start_detached-process:2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:91:2:1769292630.498252
+ob_comint_async_python_start_detached-process:2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:90:1
+.git
+.build.yml
+.gitignore
+CHANGELOG.org
+LICENSE
+test
+Makefile
+.dir-locals.el
+guix.scm
+detached-consult.el
+detached-monitor.el
+detached-ob.el
+detached-python.el
+detached-ui.el
+detached-org.el
+detached.el
+notes.org
+detached-python.elc
+detached-org.elc
+detached-python.eln
+detached-org.eln
+detached-db.el
+ob_comint_async_python_end_detached-process:2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:90:1
+end_detached-process:2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:91:2:1769292630.4993806:0
+>>> start_detached-process:2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:93:4:1769292635.040609
+ob_comint_async_python_start_detached-process:2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:92:3
+Hello World
+ob_comint_async_python_end_detached-process:2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:92:3
+end_detached-process:2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:93:4:1769292635.041517:0
+>>> start_detached-process:2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:95:6:1769292646.813939
+ob_comint_async_python_start_detached-process:2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:94:5
+third command
+ob_comint_async_python_end_detached-process:2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:94:5
+end_detached-process:2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:95:6:1769292646.8141394:0
+>>> start_detached-process:2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:97:8:1769292655.4649796
+ob_comint_async_python_start_detached-process:2a8cf23e-7b06-4e8f-80c7-b2c2aa710de6:25:96:7
+fourth command

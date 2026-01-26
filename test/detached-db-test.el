@@ -53,7 +53,7 @@
   (detached-db-test-with-temp-database
     (let ((process1 '(:origin "shell" :uuid "1"))
            (process2 '(:origin "compile" :uuid "2")))
-      
+
       (detached-db-transaction
         ;; Insert within a transaction
         (detached-db-insert "processes" process1)
@@ -138,10 +138,10 @@
   (detached-db-test-with-temp-database
     (let* ((process1-id (detached-db-add-process `(:origin "shell")))
             (process2-id (detached-db-add-process `(:origin "compile")))
-            (input1-id (detached-db-add-input `(:process-id ,process1-id :start-time 1)))
-            (input2-id (detached-db-add-input `(:process-id ,process2-id :start-time 2)))
-            (input3-id (detached-db-add-input `(:process-id ,process2-id :start-time 3)))
-            (input4-id (detached-db-add-input `(:process-id ,process1-id :start-time 4))))
+            (input1-id (detached-db-add-input `(:process-id ,process1-id :start-time 1 :type "session")))
+            (input2-id (detached-db-add-input `(:process-id ,process2-id :start-time 2 :type "command")))
+            (input3-id (detached-db-add-input `(:process-id ,process2-id :start-time 3 :type "command")))
+            (input4-id (detached-db-add-input `(:process-id ,process1-id :start-time 4 :type "command"))))
 
       ;; Test that getting the number works
       (should (= 1 (detached-db-get-input-number input2-id)))
@@ -150,26 +150,65 @@
       (should (= 2 (detached-db-get-input-number input3-id)))
 
       ;; Test that going back to input-id works
-      (should (= 1 (detached-db-get-input-id process1-id 1)))
+      (should (= 4 (detached-db-get-input-id process1-id 1)))
       (should (= 2 (detached-db-get-input-id process2-id 1)))
       (should (= 3 (detached-db-get-input-id process2-id 2)))
-      (should (= 4 (detached-db-get-input-id process1-id 2))))))
+      (should (null (detached-db-get-input-id process1-id 2))))))
 
-(ert-deftest detached-db-test-get-process-input ()
-  "Test that getting all input for a process works."
+(ert-deftest detached-db-test-get-process-inputs ()
+  "Test that getting all inputs for a process works."
   (detached-db-test-with-temp-database
     (let* ((process1-id (detached-db-add-process '(:origin "shell")))
             (process2-id (detached-db-add-process '(:origin "compile")))
-            (input1-id (detached-db-add-input `(:process-id ,process1-id :start-time 2 :command "ls")))
-            (input2-id (detached-db-add-input `(:process-id ,process1-id :start-time 1 :command "ls -la")))
-            (input3-id (detached-db-add-input `(:process-id ,process2-id :start-time 0 :command "ls -lh"))))
-      ;; Verify that ids are order by the start time
-      (should (equal '(2 1)
-                (thread-last (detached-db-get-process-input process1-id)
+            (input1-id (detached-db-add-input `(:process-id ,process1-id :type "command" :start-time 2 :command "ls")))
+            (input2-id (detached-db-add-input `(:process-id ,process1-id :type "command" :start-time 1 :command "ls -la")))
+            (input3-id (detached-db-add-input `(:process-id ,process2-id :type "command" :start-time 0 :command "ls -lh"))))
+      ;; Verify that ids are ordered correctly
+      (should (equal '(1 2)
+                (thread-last (detached-db-get-process-inputs process1-id)
                   (seq-map (lambda (it) (plist-get it :id))))))
       (should (equal '(3)
-                (thread-last (detached-db-get-process-input process2-id)
+                (thread-last (detached-db-get-process-inputs process2-id)
                   (seq-map (lambda (it) (plist-get it :id)))))))))
+
+(ert-deftest detached-db-test-get-process-inputs-without-output ()
+  "Test that getting inputs without output works."
+  (detached-db-test-with-temp-database
+    (let* ((process1-id (detached-db-add-process '(:origin "shell")))
+            (input1-id (detached-db-add-input `(:process-id ,process1-id
+                                                 :type "command"
+                                                 :command "ls"
+                                                 :start-time 1)))
+            (input2-id (detached-db-add-input `(:process-id ,process1-id
+                                                 :type "command"
+                                                 :command "pwd"
+                                                 :start-time 2)))
+            (input3-id (detached-db-add-input `(:process-id ,process1-id
+                                                 :type "command"
+                                                 :command "whoami"
+                                                 :start-time 3))))
+
+      ;; Initially, all inputs should be without output
+      (let ((inputs-without-output (detached-db-get-process-inputs-without-output process1-id)))
+        (should (= 3 (length inputs-without-output)))
+        (should (equal '(1 2 3)
+                  (mapcar (lambda (it) (plist-get it :id)) inputs-without-output))))
+
+      ;; Add output to input2
+      (detached-db-add-input-output "output for input2" input2-id)
+
+      ;; Now only input1 and input3 should be without output
+      (let ((inputs-without-output (detached-db-get-process-inputs-without-output process1-id)))
+        (should (= 2 (length inputs-without-output)))
+        (should (equal '(1 3)
+                  (mapcar (lambda (it) (plist-get it :id)) inputs-without-output))))
+
+      ;; Add output to all remaining inputs
+      (detached-db-add-input-output "output for input1" input1-id)
+      (detached-db-add-input-output "output for input3" input3-id)
+
+      ;; Now no inputs should be without output
+      (should (null (detached-db-get-process-inputs-without-output process1-id))))))
 
 (ert-deftest detached-db-test-get-input ()
   "Test that getting input works."
@@ -182,12 +221,31 @@
 (ert-deftest detached-db-test-get-process-history ()
   "Test that getting history for a process works."
   (detached-db-test-with-temp-database
-    (let* ((process1-id (detached-db-add-process '(:origin "shell")))
-            (input1-id (detached-db-add-input `(:process-id ,process1-id :start-time 2 :command "ls")))
-            (input2-id (detached-db-add-input `(:process-id ,process1-id :start-time 1 :command "ls -la")))
-            (input3-id (detached-db-add-input `(:process-id ,process1-id :start-time 0 :command "ls -lh"))))
+    (let* ((process1-id (detached-db-add-process '(:origin "shell" :type "session")))
+            (input0-id (detached-db-add-input `(:process-id ,process1-id :type "session" :start-time 2 :command "bash -i")))
+            (input1-id (detached-db-add-input `(:process-id ,process1-id :type "command" :start-time 2 :command "ls")))
+            (input2-id (detached-db-add-input `(:process-id ,process1-id :type "command" :start-time 1 :command "ls -la")))
+            (input3-id (detached-db-add-input `(:process-id ,process1-id :type "command" :start-time 0 :command "ls -lh"))))
       (should (equal '("ls -lh" "ls -la" "ls")
                 (detached-db-get-process-history process1-id))))))
+
+(ert-deftest detached-db-test-get-process-session-command ()
+  "Test that getting the session command for a process works."
+  (detached-db-test-with-temp-database
+    (let* ((process1-id (detached-db-add-process '(:origin "shell")))
+            (process2-id (detached-db-add-process '(:origin "shell")))
+            (session-cmd "bash -i")
+            (input1-id (detached-db-add-input `(:process-id ,process1-id
+                                                 :type "session"
+                                                 :command ,session-cmd)))
+            (input2-id (detached-db-add-input `(:process-id ,process1-id
+                                                 :type "command"
+                                                 :command "ls"))))
+      ;; Should return the session command
+      (should (equal session-cmd (detached-db-get-process-session-command process1-id)))
+
+      ;; Process without session command should return nil
+      (should (null (detached-db-get-process-session-command process2-id))))))
 
 (ert-deftest detached-db-test-get-note ()
   "Test that getting a note works."
@@ -212,6 +270,22 @@
       (should (equal "ls -la" (detached-process-command process1)))
       (should (equal "/home/user" (detached-process-working-directory process1)))
       (should (not (detached-db-get-process process2-id))))))
+
+(ert-deftest detached-db-test-get-process-id ()
+  "Test that getting process ID by UUID works."
+  (detached-db-test-with-temp-database
+    (let* ((process1-id (detached-db-add-process '(:origin "shell")))
+            (process1 (detached-db-get-process process1-id))
+            (uuid (plist-get process1 :uuid)))
+      ;; Verify UUID was generated
+      (should uuid)
+      (should (stringp uuid))
+
+      ;; Test retrieval by UUID
+      (should (equal process1-id (detached-db-get-process-id uuid)))
+
+      ;; Test non-existent UUID
+      (should (null (detached-db-get-process-id "non-existent-uuid"))))))
 
 (ert-deftest detached-db-test-get-input-metadata ()
   "Test that getting input metadata works."
@@ -295,13 +369,30 @@
                      :exit-code 128 :attach-fn nil :type nil :input-count 1 :note-title "Compiling" :metadata nil
                      :command "ls -la" :working-directory "/home")))))))
 
+(ert-deftest detached-db-test-get-processes-with-filter ()
+  "Test getting processes with ID filter."
+  (detached-db-test-with-temp-database
+    (let* ((process1-id (detached-db-add-process '(:origin "shell" :name "proc1")))
+            (process2-id (detached-db-add-process '(:origin "compile" :name "proc2")))
+            (process3-id (detached-db-add-process '(:origin "shell" :name "proc3"))))
+
+      ;; Get all processes
+      (should (= 3 (length (detached-db-get-processes))))
+
+      ;; Get specific processes
+      (let ((filtered (detached-db-get-processes (list process1-id process3-id))))
+        (should (= 2 (length filtered)))
+        (should (member process1-id (mapcar (lambda (p) (plist-get p :id)) filtered)))
+        (should (member process3-id (mapcar (lambda (p) (plist-get p :id)) filtered)))
+        (should (not (member process2-id (mapcar (lambda (p) (plist-get p :id)) filtered))))))))
+
 ;;;;; Delete
 
 (ert-deftest detached-db-test-delete-note ()
   "Test that deleting a note works."
   (detached-db-test-with-temp-database
     (let* ((process1-id (detached-db-add-process '(:origin "shell")))
-            (process2-id (detached-db-add-process '(:origin "shell"))) 
+            (process2-id (detached-db-add-process '(:origin "shell")))
             (note-id1 (detached-db-add-note `(:title "Test 1" :content "Testing 1" :process-id ,process1-id)))
             (note-id2 (detached-db-add-note `(:title "Test 2" :content "Testing 2" :process-id ,process2-id))))
       (should (equal 2 (length (detached-db-get "SELECT * FROM notes"))))
@@ -316,7 +407,7 @@
            ;; Insert two processes
            (process1-id (detached-db-add-process '(:origin "shell")))
            (process2-id (detached-db-add-process '(:origin "compile"))))
-      
+
       ;; Delete first process
       (should (detached-db-delete-process process1-id))
 
@@ -343,7 +434,7 @@
             (input2-id
               (detached-db-add-input
                 `(:command "Input 2" :process-id ,process2-id :working-directory "/tmp")))
-            
+
             ;; Add outputs
             (output1-id
               (detached-db-add-process-output "Output for Process 1" process1-id))
@@ -353,13 +444,13 @@
               (detached-db-add-input-output "Output for Input 1" input1-id))
             (output4-id
               (detached-db-add-input-output "Output for Input 2" input2-id))
-            
+
             ;; Add notes
             (note1-id
               (detached-db-add-note `(:process-id ,process1-id :title "Note 1")))
             (note2-id
               (detached-db-add-note `(:process-id ,process2-id :title "Note 2")))
-            
+
             ;; Add input metadatas
             ;; Metadata1 input1 exclusive
             ;; Metadata2 shared between inputs
@@ -406,6 +497,29 @@
         (equal `(:id 1 :origin "compile")
           (car (detached-db-get "SELECT id, origin FROM processes;")))))))
 
+(ert-deftest detached-db-test-update-input ()
+  "Test that updating an input works."
+  (detached-db-test-with-temp-database
+    (let* ((process1-id (detached-db-add-process '(:origin "shell")))
+            (input1-id (detached-db-add-input `(:process-id ,process1-id
+                                                 :command "ls"
+                                                 :status "running"
+                                                 :working-directory "/tmp"))))
+      ;; Verify initial state
+      (let ((input (detached-db-get-input input1-id)))
+        (should (equal "ls" (plist-get input :command)))
+        (should (equal "running" (plist-get input :status))))
+
+      ;; Update the input
+      (detached-db-update-input `(:status "completed" :exit-code 0) input1-id)
+
+      ;; Verify updated state
+      (let ((updated-input (detached-db-get-input input1-id)))
+        (should (equal "completed" (plist-get updated-input :status)))
+        (should (equal 0 (plist-get updated-input :exit-code)))
+        ;; Command should remain unchanged
+        (should (equal "ls" (plist-get updated-input :command)))))))
+
 (ert-deftest detached-db-test-update-note ()
   "Test that updating a note works."
   (detached-db-test-with-temp-database
@@ -442,6 +556,26 @@
             (process2-id 2))
       (should (detached-db-process-exist-p process1-id))
       (should (not (detached-db-process-exist-p process2-id))))))
+
+(ert-deftest detached-db-test-process-has-note-p ()
+  "Test that checking if a process has a note works."
+  (detached-db-test-with-temp-database
+    (let* ((process1-id (detached-db-add-process '(:origin "shell")))
+            (process2-id (detached-db-add-process '(:origin "compile"))))
+
+      ;; Initially, neither process has a note
+      (should (not (detached-db-process-has-note-p process1-id)))
+      (should (not (detached-db-process-has-note-p process2-id)))
+
+      ;; Add note to process1
+      (detached-db-add-note `(:process-id ,process1-id :title "Test Note"))
+
+      ;; Now process1 should have a note, but not process2
+      (should (detached-db-process-has-note-p process1-id))
+      (should (not (detached-db-process-has-note-p process2-id)))
+
+      ;; Test with non-existent process ID
+      (should (not (detached-db-process-has-note-p 999))))))
 
 (provide 'detached-db-test)
 

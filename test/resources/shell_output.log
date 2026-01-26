@@ -1,0 +1,17 @@
+Script started on 2026-01-24 10:53:21+01:00 [TERM="dumb" TTY="/dev/pts/5" COLUMNS="127" LINES="-1"]
+niklas@gnubook:~/dev/emacs_packages/detached.el$ { trap 'echo "end_detached-process:8630a68f-546f-4808-8643-f00e92923efb:20:67:1:$(date -u +%s.%N):$?" ; exit 1' INT TERM; echo "start_detached-process:8630a68f-546f-4808-8643-f00e92923efb:20:67:1:$(date -u +%s.%N)"; echo "first command"; _exit_code=$?; echo "end_detached-process:8630a68f-546f-4808-8643-f00e92923efb:20:67:1:$(date -u +%s.%N):$_exit_code"; }
+start_detached-process:8630a68f-546f-4808-8643-f00e92923efb:20:67:1:1769248408.144704271
+first command
+end_detached-process:8630a68f-546f-4808-8643-f00e92923efb:20:67:1:1769248408.147012213:0
+niklas@gnubook:~/dev/emacs_packages/detached.el$ { trap 'echo "end_detached-process:8630a68f-546f-4808-8643-f00e92923efb:20:68:2:$(date -u +%s.%N):$?" ; exit 1' INT TERM; echo "start_detached-process:8630a68f-546f-4808-8643-f00e92923efb:20:68:2:$(date -u +%s.%N)"; ls; _exit_code=$?; echo "end_detached-process:8630a68f-546f-4808-8643-f00e92923efb:20:68:2:$(date -u +%s.%N):$_exit_code"; }
+start_detached-process:8630a68f-546f-4808-8643-f00e92923efb:20:68:2:1769248415.349730200
+CHANGELOG.org        detached.el          detached-org.el   detached-python.el   detached-ui.el  Makefile
+detached-consult.el  detached-monitor.el  detached-org.elc  detached-python.elc  guix.scm        notes.org
+detached-db.el       detached-ob.el       detached-org.eln  detached-python.eln  LICENSE         test
+end_detached-process:8630a68f-546f-4808-8643-f00e92923efb:20:68:2:1769248415.354114357:0
+niklas@gnubook:~/dev/emacs_packages/detached.el$ { trap 'echo "end_detached-process:8630a68f-546f-4808-8643-f00e92923efb:20:69:3:$(date -u +%s.%N):$?" ; exit 1' INT TERM; echo "start_detached-process:8630a68f-546f-4808-8643-f00e92923efb:20:69:3:$(date -u +%s.%N)"; cd test; _exit_code=$?; echo "end_detached-process:8630a68f-546f-4808-8643-f00e92923efb:20:69:3:$(date -u +%s.%N):$_exit_code"; }
+start_detached-process:8630a68f-546f-4808-8643-f00e92923efb:20:69:3:1769248417.618045218
+end_detached-process:8630a68f-546f-4808-8643-f00e92923efb:20:69:3:1769248417.621148817:0
+niklas@gnubook:~/dev/emacs_packages/detached.el/test$ { trap 'echo "end_detached-process:8630a68f-546f-4808-8643-f00e92923efb:20:70:4:$(date -u +%s.%N):$?" ; exit 1' INT TERM; echo "start_detached-process:8630a68f-546f-4808-8643-f00e92923efb:20:70:4:$(date -u +%s.%N)"; ls; _exit_code=$?; echo "end_detached-process:8630a68f-546f-4808-8643-f00e92923efb:20:70:4:$(date -u +%s.%N):$_exit_code"; }
+start_detached-process:8630a68f-546f-4808-8643-f00e92923efb:20:70:4:1769248419.372326613
+detached-db-test.el  detached-monitor-test.el  detached-ob-test.el  detached-org-test.el  detached-test.el  resources
