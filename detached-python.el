@@ -100,6 +100,8 @@
                     (detached-buffer-process-id)))
                 (detached-input-id nil))
     (if-let* ((valid-process (detached-valid-process-p detached-process-id))
+               (is-not-babel (with-current-buffer python-buffer
+                               (not org-babel-comint-async-indicator)))
                (string (buffer-substring-no-properties start end)))
       (progn
         (with-current-buffer python-buffer
