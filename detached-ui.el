@@ -37,6 +37,10 @@
 (declare-function detached-process-status "detached")
 (declare-function detached-process-identifier "detached")
 (declare-function detached-process-duration "detached")
+(declare-function detached-delete-process "detached")
+(declare-function detached-terminate-process "detached")
+(declare-function detached-process-terminated-p "detached")
+(declare-function detached-process-running-p "detached")
 
 ;;;; Variables
 
@@ -61,6 +65,11 @@
   :type '(repeat symbol)
   :group 'detached)
 
+(defcustom detached-ui-mark-character ?*
+  "Character used to mark entries in the process list."
+  :type 'character
+  :group 'detached)
+
 ;;;;; Faces
 
 (defface detached-ui-failure-face
@@ -83,11 +92,17 @@
   '((t :inherit font-lock-variable-name-face))
   "Face used to highlight working directory in `detached'.")
 
+(defface detached-ui-marked-face
+  '((t :inherit warning))
+  "Face used to highlight marked entries in `detached'.")
+
 ;;;;; Private
 
 (defvar-local detached-ui--items-fn nil)
 (defvar-local detached-ui--id-fn nil)
 (defvar-local detached-ui--list-format nil)
+(defvar-local detached-ui--marked-processes nil
+  "Hash table of marked process IDs in the current buffer.")
 
 ;;;; Functions
 
@@ -150,10 +165,14 @@ selected automatically."
         detached-ui--id-fn id-fn
         detached-ui--list-format list-format)
 
-      ;; 3. Configure revert
+      ;; 3. Initialize marked processes hash table
+      (unless detached-ui--marked-processes
+        (setq-local detached-ui--marked-processes (make-hash-table :test #'equal)))
+
+      ;; 4. Configure revert
       (setq-local revert-buffer-function #'detached-ui--revert-buffer)
 
-      ;; 4. Populate the buffer
+      ;; 5. Populate the buffer
       (detached-ui--revert-buffer))
 
     (switch-to-buffer buffer)))
@@ -196,6 +215,206 @@ selected automatically."
   "Display detached processes in a tabulated list."
   (interactive)
   (detached-ui-list))
+
+;;;;; Mark/Unmark Commands
+
+(defun detached-ui-mark ()
+  "Mark the process at point and move to the next line."
+  (interactive)
+  (when-let ((process-id (tabulated-list-get-id)))
+    (puthash process-id t detached-ui--marked-processes)
+    (tabulated-list-put-tag (propertize (char-to-string detached-ui-mark-character)
+                              'face 'detached-ui-marked-face))
+    (forward-line 1)))
+
+(defun detached-ui-unmark ()
+  "Unmark the process at point and move to the next line."
+  (interactive)
+  (when-let ((process-id (tabulated-list-get-id)))
+    (remhash process-id detached-ui--marked-processes)
+    (tabulated-list-put-tag " ")
+    (forward-line 1)))
+
+(defun detached-ui-unmark-backward ()
+  "Move up one line and unmark the process there."
+  (interactive)
+  (forward-line -1)
+  (when-let ((process-id (tabulated-list-get-id)))
+    (remhash process-id detached-ui--marked-processes)
+    (tabulated-list-put-tag " ")))
+
+(defun detached-ui-mark-all ()
+  "Mark all processes in the list."
+  (interactive)
+  (save-excursion
+    (goto-char (point-min))
+    (while (not (eobp))
+      (when-let ((process-id (tabulated-list-get-id)))
+        (puthash process-id t detached-ui--marked-processes)
+        (tabulated-list-put-tag (propertize (char-to-string detached-ui-mark-character)
+                                  'face 'detached-ui-marked-face)))
+      (forward-line 1)))
+  (message "All processes marked"))
+
+(defun detached-ui-unmark-all ()
+  "Unmark all processes in the list."
+  (interactive)
+  (clrhash detached-ui--marked-processes)
+  (save-excursion
+    (goto-char (point-min))
+    (while (not (eobp))
+      (tabulated-list-put-tag " ")
+      (forward-line 1)))
+  (message "All processes unmarked"))
+
+(defun detached-ui-toggle-marks ()
+  "Toggle marks: mark unmarked processes and unmark marked ones."
+  (interactive)
+  (let ((new-marks (make-hash-table :test #'equal)))
+    (save-excursion
+      (goto-char (point-min))
+      (while (not (eobp))
+        (when-let ((process-id (tabulated-list-get-id)))
+          (if (gethash process-id detached-ui--marked-processes)
+            (tabulated-list-put-tag " ")
+            (puthash process-id t new-marks)
+            (tabulated-list-put-tag (propertize (char-to-string detached-ui-mark-character)
+                                      'face 'detached-ui-marked-face))))
+        (forward-line 1)))
+    (setq detached-ui--marked-processes new-marks))
+  (message "Marks toggled"))
+
+(defun detached-ui-mark-regexp (regexp)
+  "Mark all processes whose command matches REGEXP."
+  (interactive "sMark processes matching regexp: ")
+  (let ((count 0))
+    (save-excursion
+      (goto-char (point-min))
+      (while (not (eobp))
+        (when-let* ((process-id (tabulated-list-get-id))
+                     (entry (tabulated-list-get-entry))
+                     (command (aref entry 0)))
+          (when (string-match-p regexp command)
+            (puthash process-id t detached-ui--marked-processes)
+            (tabulated-list-put-tag (propertize (char-to-string detached-ui-mark-character)
+                                      'face 'detached-ui-marked-face))
+            (setq count (1+ count))))
+        (forward-line 1)))
+    (message "Marked %d process%s" count (if (= count 1) "" "es"))))
+
+;;;;; Execution Commands
+
+(defun detached-ui--get-marked-or-current ()
+  "Return list of marked process IDs, or current process ID if none marked."
+  (let ((marked (hash-table-keys detached-ui--marked-processes)))
+    (if marked
+      marked
+      (when-let ((current (tabulated-list-get-id)))
+        (list current)))))
+
+(defun detached-ui-delete-marked ()
+  "Delete all marked processes (or current process if none marked).
+Prompts for confirmation before deletion.
+Uses `detached-delete-process' which only works on terminated processes."
+  (interactive)
+  (let* ((process-ids (detached-ui--get-marked-or-current))
+          ;; Filter to only terminated processes
+          (terminated-ids (seq-filter #'detached-process-terminated-p process-ids))
+          (skipped (- (length process-ids) (length terminated-ids))))
+    (cond
+      ((null process-ids)
+        (message "No processes to delete"))
+      ((null terminated-ids)
+        (message "Cannot delete: all selected processes are still running"))
+      (t
+        (let ((count (length terminated-ids)))
+          (when (yes-or-no-p (format "Delete %d terminated process%s%s? "
+                               count
+                               (if (= count 1) "" "es")
+                               (if (> skipped 0)
+                                 (format " (skipping %d running)" skipped)
+                                 "")))
+            (let ((deleted 0))
+              (dolist (process-id terminated-ids)
+                (condition-case err
+                  (progn
+                    (detached-delete-process process-id)
+                    (remhash process-id detached-ui--marked-processes)
+                    (setq deleted (1+ deleted)))
+                  (error (message "Failed to delete process %s: %s"
+                           process-id (error-message-string err)))))
+              (revert-buffer)
+              (message "Deleted %d process%s%s"
+                deleted
+                (if (= deleted 1) "" "es")
+                (if (> skipped 0)
+                  (format " (skipped %d running)" skipped)
+                  "")))))))))
+
+(defun detached-ui-terminate-marked ()
+  "Terminate all marked running processes (or current process if none marked).
+Prompts for confirmation before terminating.
+Uses `detached-terminate-process' which only works on running processes."
+  (interactive)
+  (let* ((process-ids (detached-ui--get-marked-or-current))
+          ;; Filter to only running processes
+          (running-ids (seq-filter #'detached-process-running-p process-ids))
+          (skipped (- (length process-ids) (length running-ids))))
+    (cond
+      ((null process-ids)
+        (message "No processes to terminate"))
+      ((null running-ids)
+        (message "Cannot terminate: all selected processes are already terminated"))
+      (t
+        (let ((count (length running-ids)))
+          (when (yes-or-no-p (format "Terminate %d running process%s%s? "
+                               count
+                               (if (= count 1) "" "es")
+                               (if (> skipped 0)
+                                 (format " (skipping %d terminated)" skipped)
+                                 "")))
+            (let ((terminated 0))
+              (dolist (process-id running-ids)
+                (condition-case err
+                  (progn
+                    (detached-terminate-process process-id)
+                    (remhash process-id detached-ui--marked-processes)
+                    (setq terminated (1+ terminated)))
+                  (error (message "Failed to terminate process %s: %s"
+                           process-id (error-message-string err)))))
+              ;; Give processes time to terminate before refreshing
+              (run-with-timer 1.0 nil #'revert-buffer)
+              (message "Terminated %d process%s%s"
+                terminated
+                (if (= terminated 1) "" "es")
+                (if (> skipped 0)
+                  (format " (skipped %d terminated)" skipped)
+                  "")))))))))
+
+(defun detached-ui-execute-on-marked (function)
+  "Execute FUNCTION on all marked processes (or current process if none marked).
+FUNCTION should accept a process ID as its argument."
+  (interactive "aFunction to execute: ")
+  (let ((process-ids (detached-ui--get-marked-or-current)))
+    (if (not process-ids)
+      (message "No processes selected")
+      (dolist (process-id process-ids)
+        (condition-case err
+          (funcall function process-id)
+          (error (message "Failed to execute on process %s: %s"
+                   process-id (error-message-string err)))))
+      (revert-buffer)
+      (message "Executed function on %d process%s"
+        (length process-ids)
+        (if (= (length process-ids) 1) "" "es")))))
+
+;;;;; Information Commands
+
+(defun detached-ui-show-marked-count ()
+  "Display the number of marked processes."
+  (interactive)
+  (let ((count (hash-table-count detached-ui--marked-processes)))
+    (message "%d process%s marked" count (if (= count 1) "" "es"))))
 
 ;;;; Support functions
 
@@ -249,7 +468,8 @@ Each candidate is transformed to (candidate prefix suffix) format."
 (defun detached-ui--revert-buffer (&rest _args)
   "Refresh the buffer by re-fetching items and re-computing the layout.
 _ARGS are ignored, but required for `revert-buffer-function' compatibility."
-  (let ((items (funcall detached-ui--items-fn)))
+  (let ((items (funcall detached-ui--items-fn))
+         (current-id (tabulated-list-get-id)))
 
     ;; 1. Re-compute column widths based on the new content
     ;;    (We must do this every time because new data might be wider)
@@ -259,7 +479,7 @@ _ARGS are ignored, but required for `revert-buffer-function' compatibility."
     ;; 2. Re-initialize the header to reflect potentially new widths
     (tabulated-list-init-header)
 
-    ;; 3. generate the entries
+    ;; 3. Generate the entries
     (setq tabulated-list-entries
       (seq-map
         (lambda (item)
@@ -268,7 +488,32 @@ _ARGS are ignored, but required for `revert-buffer-function' compatibility."
         items))
 
     ;; 4. Print the table
-    (tabulated-list-print t)))
+    (tabulated-list-print t)
+
+    ;; 5. Restore marks
+    (detached-ui--restore-marks)
+
+    ;; 6. Try to restore position
+    (when current-id
+      (goto-char (point-min))
+      (let ((found nil))
+        (while (and (not found) (not (eobp)))
+          (when (equal (tabulated-list-get-id) current-id)
+            (setq found t))
+          (unless found
+            (forward-line 1)))))))
+
+(defun detached-ui--restore-marks ()
+  "Restore mark indicators after buffer refresh."
+  (when detached-ui--marked-processes
+    (save-excursion
+      (goto-char (point-min))
+      (while (not (eobp))
+        (when-let ((process-id (tabulated-list-get-id)))
+          (when (gethash process-id detached-ui--marked-processes)
+            (tabulated-list-put-tag (propertize (char-to-string detached-ui-mark-character)
+                                      'face 'detached-ui-marked-face))))
+        (forward-line 1)))))
 
 (defun detached-ui--compute-tabulated-format (items list-format)
   "Compute the `tabulated-list-format` vector based on ITEMS and LIST-FORMAT.
@@ -312,11 +557,74 @@ property in LIST-FORMAT."
 
 ;;;; Major modes
 
+(defvar detached-ui-process-mode-map
+  (let ((map (make-sparse-keymap)))
+    ;; Standard navigation
+    (define-key map (kbd "g") #'revert-buffer)
+
+    ;; Mark/Unmark operations
+    (define-key map (kbd "m") #'detached-ui-mark)
+    (define-key map (kbd "u") #'detached-ui-unmark)
+    (define-key map (kbd "DEL") #'detached-ui-unmark-backward)
+    (define-key map (kbd "U") #'detached-ui-unmark-all)
+    (define-key map (kbd "M") #'detached-ui-mark-all)
+    (define-key map (kbd "t") #'detached-ui-toggle-marks)
+    (define-key map (kbd "% m") #'detached-ui-mark-regexp)
+
+    ;; Bulk execution operations (uppercase for bulk, matching detached conventions)
+    (define-key map (kbd "X d") #'detached-ui-delete-marked)
+    (define-key map (kbd "X k") #'detached-ui-terminate-marked)
+    (define-key map (kbd "X !") #'detached-ui-execute-on-marked)
+
+    ;; Information
+    (define-key map (kbd "?") #'detached-ui-show-marked-count)
+
+    map)
+  "Keymap for `detached-ui-process-mode'.")
+
 (define-derived-mode detached-ui-process-mode tabulated-list-mode "Detached"
-  "Major mode for browsing detached processes in a table."
+  "Major mode for browsing detached processes in a table.
+
+This mode supports marking entries and performing bulk operations.
+It inherits from `detached-action-map' which provides single-process commands.
+
+Key bindings:
+\\{detached-ui-process-mode-map}
+
+Marking commands:
+  m     - Mark current process
+  u     - Unmark current process
+  DEL   - Unmark process on previous line
+  M     - Mark all processes
+  U     - Unmark all processes
+  t     - Toggle marks
+  % m   - Mark processes matching regexp
+
+Bulk execution commands (X prefix):
+  X d   - Delete marked terminated processes (or current if none marked)
+  X k   - Terminate marked running processes (or current if none marked)
+  X !   - Execute function on marked processes (or current if none marked)
+
+Single process commands (from detached-action-map):
+  a     - Attach to process
+  c     - Compile process (view with compilation mode)
+  D     - Delete process (terminated only)
+  K     - Terminate process (running only)
+  l     - List processes
+  n     - Edit process note
+  t     - Tail process
+  v     - View process output
+  w     - Copy process output
+  .     - Describe process
+
+Other commands:
+  g     - Refresh the list
+  ?     - Show count of marked processes"
   (setq tabulated-list-padding 2)
   (set-keymap-parent detached-ui-process-mode-map detached-action-map)
-  (define-key detached-ui-process-mode-map (kbd "g") #'revert-buffer))
+  ;; Initialize marked processes hash table
+  (unless detached-ui--marked-processes
+    (setq-local detached-ui--marked-processes (make-hash-table :test #'equal))))
 
 (provide 'detached-ui)
 
