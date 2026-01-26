@@ -67,8 +67,9 @@
 (ert-deftest detached-process-status-test ()
   "Test function `detached-process-status'."
   (detached-test-with-temp-database
-    (let* ((process-id (detached-add-process :origin 'test :directory "/tmp")))
-      ;; New process should have status "initialized"
+    (let* ((process-id (detached-add-process :origin 'test :directory "/tmp"))
+            (input-id (detached-add-input :command "ls" :process-id process-id :working-directory "/home")))
+      ;; New proces with input should have status "initialized"
       (should (string= (detached-process-status process-id) "initialized")))))
 
 (ert-deftest detached-process-dtach-type-test ()

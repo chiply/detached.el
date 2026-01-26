@@ -27,9 +27,12 @@
 (ert-deftest detached-monitor-test-get-running-process-directories ()
   "Test that getting the running process directories works."
   (detached-monitor-test-with-temp-database
-    (let* ((process1-id (detached-db-add-process '(:origin "shell" :directory "/tmp" :status "running")))
-            (process2-id (detached-db-add-process '(:origin "shell" :directory "/home" :status "terminated")))
-            (process3-id (detached-db-add-process '(:origin "shell" :directory "/usr" :status "running"))))
+    (let* ((process1-id (detached-db-add-process '(:origin "shell" :directory "/tmp")))
+            (input1-id (detached-db-add-input `(:process-id ,process1-id :status "running")))
+            (process2-id (detached-db-add-process '(:origin "shell" :directory "/home")))
+            (input3-id (detached-db-add-input `(:process-id ,process2-id :status "terminated")))
+            (process3-id (detached-db-add-process '(:origin "shell" :directory "/usr")))
+            (input3-id (detached-db-add-input `(:process-id ,process3-id :status "running"))))
       (should (equal '("/tmp" "/usr") (detached-monitor--get-running-process-directories)))))
 
   (detached-monitor-test-with-temp-database

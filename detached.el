@@ -523,6 +523,10 @@ Each collector is responsible for calling `detached-add-metadata' itself."
   "Return name running in PROCESS-OR-ID."
   (detached--get-process-data process-or-id :name))
 
+(defun detached-process-first-input-id (process-or-id)
+  "Return the first input id for PROCESS-OR-ID."
+  (detached--get-process-data process-or-id :first-input-id))
+
 (defun detached-process-status (process-or-id)
   "Return the status of PROCESS-OR-ID."
   (detached--get-process-data process-or-id :status))
@@ -821,9 +825,7 @@ NAME, ATTACH-FN, and OUTPUT-PARSER-FN are optional."
                     :directory (expand-file-name directory)
                     :type (symbol-name (or type 'command))
                     :log-type (symbol-name (or log-type 'text))
-                    :dtach-type (symbol-name (or dtach-type 'command))
-                    :start-time (time-to-seconds)
-                    :status "initialized")))
+                    :dtach-type (symbol-name (or dtach-type 'command)))))
     (when name
       (setq process (plist-put process :name name)))
     (when output-parser-fn

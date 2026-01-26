@@ -198,7 +198,7 @@ process is missing its deleted from the database."
                         ;; investigation. This mitigates the issue
                         ;; somewhat.
                         (detached-debug-message 'debug "validator" "updated the status to running for process: %s" process-id)
-                        (detached-process-set process-id :status "running"))
+                        (detached-input-set (detached-process-first-input-id process-id) :status "running"))
                       (detached-debug-message 'debug "validator" "didn't update the status for process: %s" process-id))))))))))))
 
 (defun detached-monitor--start (directory)
@@ -245,18 +245,30 @@ process is missing its deleted from the database."
 
 (defun detached-monitor--get-running-processes-in-directory (directory)
   "Return all the running processes in DIRECTORY."
-  ;; TODO: Add test
-  (detached-db-get "SELECT *
+  (detached-db-get "SELECT processes.*
                    FROM processes
-                   WHERE status = 'running' AND directory = ?"
+                   WHERE processes.directory = ?
+                   AND EXISTS (
+                     SELECT 1 FROM inputs
+                     WHERE inputs.process_id = processes.id
+                     AND inputs.status = 'running'
+                     ORDER BY inputs.id ASC
+                     LIMIT 1
+                   )"
     `(,directory)))
 
 (defun detached-monitor--get-running-process-directories ()
   "Return all the process directories with running processes."
   (let ((results
-          (detached-db-execute "SELECT DISTINCT directory
+          (detached-db-execute "SELECT DISTINCT processes.directory
                    FROM processes
-                   WHERE status = 'running'")))
+                   WHERE EXISTS (
+                     SELECT 1 FROM inputs
+                     WHERE inputs.process_id = processes.id
+                     AND inputs.status = 'running'
+                     ORDER BY inputs.id ASC
+                     LIMIT 1
+                   )")))
     (when (listp results)
       (flatten-list results))))
 
@@ -336,11 +348,11 @@ process is missing its deleted from the database."
           ("detached"
             (detached-debug-message 'info "monitor-handler" "log created for process: %s" process-id)
             (unless (detached-process-running-p process-id)
-              (detached-process-set process-id :status "running")))
+              (detached-input-set (detached-process-first-input-id process-id) :status "running")))
           ("socket"
             (detached-debug-message 'info "monitor-handler" "socket created for process: %s" process-id)
             (unless (detached-process-running-p process-id)
-              (detached-process-set process-id :status "running")))
+              (detached-input-set (detached-process-first-input-id process-id) :status "running")))
           (_
             (detached-debug-message 'debug "monitor-handler" "unknown file created: %s (extension %s)" file extension)))))))
 
@@ -397,7 +409,7 @@ process is missing its deleted from the database."
   (unless (detached-process-running-p process)
     (let ((id (detached-process-id process)))
       (detached-debug-message 'info "monitor-update" "update process to running: %s" id)
-      (detached-process-set id :status "running"))))
+      (detached-input-set (detached-process-first-input-id id) :status "running"))))
 
 (defun detached-monitor--connect-to-host (host)
   "Try to connect to HOST and return status."
@@ -425,7 +437,7 @@ process is missing its deleted from the database."
 The default value is 0 if no exit code is found in the OUTPUT."
   (detached-debug-message 'info "set" "exit code for process %s" process-id)
   (if (string= "text" (detached-process-log-type process-id))
-    (detached-process-set process-id :exit-code 0)
+    (detached-input-set (detached-process-first-input-id process-id) :exit-code 0)
     (let* ((regexp (rx "[COMMAND_EXIT_CODE=\"" (group (one-or-more digit)) "\"]"))
             (exit-code
               (with-temp-buffer
@@ -436,7 +448,7 @@ The default value is 0 if no exit code is found in the OUTPUT."
                 (if (search-forward-regexp regexp nil t)
                   (string-to-number (match-string 1))
                   0))))
-      (detached-process-set process-id :exit-code exit-code))))
+      (detached-input-set (detached-process-first-input-id process-id) :exit-code exit-code))))
 
 (defun detached-monitor--set-process-end-time (process-id)
   "Set the process with PROCESS-ID's end-time and delete the file."
@@ -445,7 +457,7 @@ The default value is 0 if no exit code is found in the OUTPUT."
     (lambda (end-time)
       (when end-time
         (detached-debug-message 'info "set" "end-time for process %s" process-id)
-        (detached-process-set process-id :end-time end-time))
+        (detached-input-set (detached-process-first-input-id process-id) :end-time end-time))
       (detached-async-delete-file
         (detached-process-log process-id)
         (lambda ()
@@ -466,7 +478,7 @@ The default value is 0 if no exit code is found in the OUTPUT."
       (detached-debug-message 'error "terminate" "process already terminated: %s" process-id)
 
       ;; Update the process
-      (detached-process-set process-id :status "terminated")
+      (detached-input-set (detached-process-first-input-id process-id) :status "terminated")
       (detached-monitor--post-process-output process-id)
 
       ;; Write history
@@ -491,7 +503,7 @@ The default value is 0 if no exit code is found in the OUTPUT."
           (funcall detached-monitor-notification-function process-id))
         (detached-debug-message 'warning "process-output" "output file missing for process: %s" process-id)
         (detached-db-add-process-output "Missing process output" process-id)
-        (detached-process-set process-id :exit-code -1)))))
+        (detached-input-set (detached-process-first-input-id process-id) :exit-code -1)))))
 
 ;;;;; Comint
 

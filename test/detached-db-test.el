@@ -260,8 +260,8 @@
 (ert-deftest detached-db-test-get-process ()
   "Test that getting a process with an id works."
   (detached-db-test-with-temp-database
-    (let* ((process1-id (detached-db-add-process '(:origin "shell" :status "running")))
-            (input1-id (detached-db-add-input `(:process-id ,process1-id :working-directory "/tmp" :command "ls")))
+    (let* ((process1-id (detached-db-add-process '(:origin "shell")))
+            (input1-id (detached-db-add-input `(:process-id ,process1-id :working-directory "/tmp" :command "ls" :status "running")))
             (input2-id (detached-db-add-input `(:process-id ,process1-id :working-directory "/home/user" :command "ls -la")))
             (process1 (detached-db-get-process process1-id))
             (process2-id 2)
@@ -322,29 +322,33 @@
             (process1-id
               (detached-db-add-process
                 '(:origin "shell"
-                   :status "running"
                    :name "process1"
-                   :directory "/tmp/detached"
-                   :start_time 1
-                   :end_time 3
-                   :exit-code 0)))
+                   :directory "/tmp/detached")))
             (process2-id
               (detached-db-add-process
                 '(:origin "compile"
-                   :status "terminated"
                    :name "process2"
-                   :directory "/tmp/detached"
-                   :start_time 5
-                   :end_time 6
-                   :exit-code 128)))
+                   :directory "/tmp/detached")))
 
-            ;; Add inputs
+            ;; Add inputs with status and timing info
             (input1-id
               (detached-db-add-input
-                `(:command "cd /home" :process-id ,process1-id :working-directory "/tmp")))
+                `(:command "cd /home"
+                   :process-id ,process1-id
+                   :working-directory "/tmp"
+                   :status "running"
+                   :start-time 1.0
+                   :end-time 3.0
+                   :exit-code 0)))
             (input2-id
               (detached-db-add-input
-                `(:command "ls -la" :process-id ,process2-id :working-directory "/home")))
+                `(:command "ls -la"
+                   :process-id ,process2-id
+                   :working-directory "/home"
+                   :status "terminated"
+                   :start-time 5.0
+                   :end-time 6.0
+                   :exit-code 128)))
 
             ;; Add notes
             (note1-id
@@ -357,24 +361,58 @@
               ;; Sorting by end-time of the processes
               (process2 (seq-elt processes 0))
               (process1 (seq-elt processes 1)))
-        (should (equal process1
-                  '(:id 1 :origin "shell" :status "running" :name "process1" :directory
-                     "/tmp/detached" :start-time 1.0 :end-time 3.0
-                     :exit-code 0 :attach-fn nil :type nil :input-count 1 :note-title
-                     "Checking out home" :metadata nil
-                     :command "cd /home" :working-directory "/tmp")))
-        (should (equal process2
-                  '(:id 2 :origin "compile" :status "terminated" :name "process2"
-                     :directory "/tmp/detached" :start-time 5.0 :end-time 6.0
-                     :exit-code 128 :attach-fn nil :type nil :input-count 1 :note-title "Compiling" :metadata nil
-                     :command "ls -la" :working-directory "/home")))))))
+        ;; Check process1 (check all fields except UUID which is auto-generated)
+        (should (equal (plist-get process1 :id) 1))
+        (should (stringp (plist-get process1 :uuid)))  ; UUID should be a string
+        (should (equal (plist-get process1 :origin) "shell"))
+        (should (equal (plist-get process1 :type) nil))
+        (should (equal (plist-get process1 :log-type) nil))
+        (should (equal (plist-get process1 :dtach-type) nil))
+        (should (equal (plist-get process1 :name) "process1"))
+        (should (equal (plist-get process1 :directory) "/tmp/detached"))
+        (should (equal (plist-get process1 :attach-fn) nil))
+        (should (equal (plist-get process1 :output-parser-fn) nil))
+        (should (equal (plist-get process1 :status) "running"))
+        (should (equal (plist-get process1 :start-time) 1.0))
+        (should (equal (plist-get process1 :end-time) 3.0))
+        (should (equal (plist-get process1 :exit-code) 0))
+        (should (equal (plist-get process1 :input-count) 1))
+        (should (equal (plist-get process1 :note-title) "Checking out home"))
+        (should (equal (plist-get process1 :metadata) nil))
+        (should (equal (plist-get process1 :command) "cd /home"))
+        (should (equal (plist-get process1 :working-directory) "/tmp"))
+
+        ;; Check process2
+        (should (equal (plist-get process2 :id) 2))
+        (should (stringp (plist-get process2 :uuid)))  ; UUID should be a string
+        (should (equal (plist-get process2 :origin) "compile"))
+        (should (equal (plist-get process2 :type) nil))
+        (should (equal (plist-get process2 :log-type) nil))
+        (should (equal (plist-get process2 :dtach-type) nil))
+        (should (equal (plist-get process2 :name) "process2"))
+        (should (equal (plist-get process2 :directory) "/tmp/detached"))
+        (should (equal (plist-get process2 :attach-fn) nil))
+        (should (equal (plist-get process2 :output-parser-fn) nil))
+        (should (equal (plist-get process2 :status) "terminated"))
+        (should (equal (plist-get process2 :start-time) 5.0))
+        (should (equal (plist-get process2 :end-time) 6.0))
+        (should (equal (plist-get process2 :exit-code) 128))
+        (should (equal (plist-get process2 :input-count) 1))
+        (should (equal (plist-get process2 :note-title) "Compiling"))
+        (should (equal (plist-get process2 :metadata) nil))
+        (should (equal (plist-get process2 :command) "ls -la"))
+        (should (equal (plist-get process2 :working-directory) "/home"))))))
 
 (ert-deftest detached-db-test-get-processes-with-filter ()
   "Test getting processes with ID filter."
   (detached-db-test-with-temp-database
     (let* ((process1-id (detached-db-add-process '(:origin "shell" :name "proc1")))
             (process2-id (detached-db-add-process '(:origin "compile" :name "proc2")))
-            (process3-id (detached-db-add-process '(:origin "shell" :name "proc3"))))
+            (process3-id (detached-db-add-process '(:origin "shell" :name "proc3")))
+            ;; Add at least one input to each process so they can be queried
+            (input1-id (detached-db-add-input `(:process-id ,process1-id :command "cmd1")))
+            (input2-id (detached-db-add-input `(:process-id ,process2-id :command "cmd2")))
+            (input3-id (detached-db-add-input `(:process-id ,process3-id :command "cmd3"))))
 
       ;; Get all processes
       (should (= 3 (length (detached-db-get-processes))))
@@ -536,23 +574,27 @@
 (ert-deftest detached-db-test-process-terminated-p ()
   "Test that detecting a terminated process works."
   (detached-db-test-with-temp-database
-    (let* ((process1-id (detached-db-add-process '(:origin "shell" :status "running")))
-            (process2-id (detached-db-add-process '(:origin "shell" :status "terminated"))))
+    (let* ((process1-id (detached-db-add-process '(:origin "shell")))
+            (process2-id (detached-db-add-process '(:origin "shell")))
+            (input1-id (detached-db-add-input `(:process-id ,process1-id :status "running" :command "cmd1")))
+            (input2-id (detached-db-add-input `(:process-id ,process2-id :status "terminated" :command "cmd2"))))
       (should (detached-db-process-terminated-p process2-id))
       (should (not (detached-db-process-terminated-p process1-id))))))
 
 (ert-deftest detached-db-test-process-initialized-p ()
   "Test that detecting an initialized process works."
   (detached-db-test-with-temp-database
-    (let* ((process1-id (detached-db-add-process '(:origin "shell" :status "running")))
-            (process2-id (detached-db-add-process '(:origin "shell" :status "initialized"))))
+    (let* ((process1-id (detached-db-add-process '(:origin "shell")))
+            (process2-id (detached-db-add-process '(:origin "shell")))
+            (input1-id (detached-db-add-input `(:process-id ,process1-id :status "running" :command "cmd1")))
+            (input2-id (detached-db-add-input `(:process-id ,process2-id :status "initialized" :command "cmd2"))))
       (should (detached-db-process-initialized-p process2-id))
       (should (not (detached-db-process-initialized-p process1-id))))))
 
 (ert-deftest detached-db-test-process-exist-p ()
   "Test that checking if a process with an id exist works."
   (detached-db-test-with-temp-database
-    (let* ((process1-id (detached-db-add-process '(:origin "shell" :status "running")))
+    (let* ((process1-id (detached-db-add-process '(:origin "shell")))
             (process2-id 2))
       (should (detached-db-process-exist-p process1-id))
       (should (not (detached-db-process-exist-p process2-id))))))

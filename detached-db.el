@@ -199,15 +199,7 @@ If PROCESS-IDS is provided (a list of integers), only return those processes."
 
 (defun detached-db-get-process (process-id)
   "Return process with PROCESS-ID."
-  (car
-    (detached-db-get
-      "SELECT p.*, i.command, i.working_directory
-         FROM processes AS p
-         LEFT JOIN inputs AS i ON i.process_id = p.id
-         WHERE p.id = ?
-         ORDER BY i.id DESC
-         LIMIT 1"
-      `(,process-id))))
+  (car (detached-db-get-processes (list process-id))))
 
 (defun detached-db-get-process-note (process-id)
   "Return the process with PROCESS-ID note."
@@ -446,16 +438,20 @@ Returns the number of rows updated."
 (defun detached-db-process-terminated-p (process-id)
   "Return t if process with PROCESS-ID status is terminated."
   (let ((query "SELECT CASE WHEN COUNT(1) > 0 THEN 1 ELSE 0 END
-                 FROM processes
-                 WHERE id = ? AND status = 'terminated';"))
+                 FROM inputs
+                 WHERE process_id = ? AND status = 'terminated'
+                 ORDER BY id ASC
+                 LIMIT 1;"))
     (let ((result (detached-db-execute query `(,process-id))))
       (eq (caar result) 1))))
 
 (defun detached-db-process-initialized-p (process-id)
   "Return t if process with PROCESS-ID status is initialized."
   (let ((query "SELECT CASE WHEN COUNT(1) > 0 THEN 1 ELSE 0 END
-                 FROM processes
-                 WHERE id = ? AND status = 'initialized';"))
+                 FROM inputs
+                 WHERE process_id = ? AND status = 'initialized'
+                 ORDER BY id ASC
+                 LIMIT 1;"))
     (let ((result (detached-db-execute query `(,process-id))))
       (eq (caar result) 1))))
 
@@ -586,10 +582,13 @@ Returns the number of rows updated."
       (detached-db-get
         (format
           "SELECT
-         processes.id, processes.origin, first_input.status,
-         processes.name, processes.directory,
-         first_input.start_time, first_input.end_time,
-         first_input.exit_code, processes.attach_fn, processes.type,
+         processes.id, processes.uuid, processes.origin, processes.type,
+         processes.log_type, processes.dtach_type, processes.directory,
+         processes.name, processes.attach_fn, processes.output_parser_fn,
+         (SELECT status FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) AS status,
+         (SELECT start_time FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) AS start_time,
+         (SELECT end_time FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) AS end_time,
+         (SELECT exit_code FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) AS exit_code,
          (SELECT COUNT(*)
           FROM inputs
           WHERE inputs.process_id = processes.id) AS input_count,
@@ -607,23 +606,15 @@ Returns the number of rows updated."
             LIMIT 1
           )
           AND metadatas.is_displayable = 1) AS metadata,
-         latest_input.command,
-         latest_input.working_directory
+         (SELECT command FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id DESC LIMIT 1) AS command,
+         (SELECT working_directory FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id DESC LIMIT 1) AS working_directory
      FROM processes
-     LEFT JOIN (
-       SELECT process_id, start_time, end_time, exit_code, status,
-              ROW_NUMBER() OVER (PARTITION BY process_id ORDER BY id ASC) AS rn
-       FROM inputs
-     ) AS first_input ON first_input.process_id = processes.id AND first_input.rn = 1
-     LEFT JOIN (
-       SELECT process_id, command, working_directory,
-              ROW_NUMBER() OVER (PARTITION BY process_id ORDER BY id DESC) AS rn
-       FROM inputs
-     ) AS latest_input ON latest_input.process_id = processes.id AND latest_input.rn = 1
      %s
      ORDER BY
-       CASE WHEN first_input.end_time IS NULL THEN 0 ELSE 1 END,
-       CASE WHEN first_input.end_time IS NULL THEN first_input.start_time ELSE first_input.end_time END DESC"
+       CASE WHEN (SELECT end_time FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) IS NULL THEN 0 ELSE 1 END,
+       CASE WHEN (SELECT end_time FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) IS NULL
+            THEN (SELECT start_time FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1)
+            ELSE (SELECT end_time FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) END DESC"
           where-clause)
         params))))
 
