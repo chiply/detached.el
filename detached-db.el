@@ -74,11 +74,6 @@
                                "file TEXT"
                                "content TEXT"
                                "FOREIGN KEY (process_id) REFERENCES processes(id) ON DELETE CASCADE"))
-     ("process_outputs" . ("process_id INTEGER"
-                            "output_id INTEGER"
-                            "PRIMARY KEY (process_id, output_id)"
-                            "FOREIGN KEY (process_id) REFERENCES processes(id) ON DELETE CASCADE"
-                            "FOREIGN KEY (output_id) REFERENCES outputs(id)"))
      ("input_outputs" . ("input_id INTEGER"
                           "output_id INTEGER"
                           "PRIMARY KEY (input_id, output_id)"
@@ -125,14 +120,6 @@
 (defun detached-db-add-process-persistent-history (history)
   "Add HISTORY to the database and return its id."
   (detached-db-insert "persistent_history" history))
-
-(defun detached-db-add-process-output (output process-id)
-  "Add OUTPUT to the database.
-
- Connect it to process with PROCESS-ID."
-  (let ((output-id (detached-db--add-output output)))
-    (detached-db--add-process-output-relation process-id output-id)
-    output-id))
 
 (defun detached-db-add-input-output (output input-id)
   "Add OUTPUT to the database.
@@ -211,12 +198,18 @@ If PROCESS-IDS is provided (a list of integers), only return those processes."
       `(,process-id))))
 
 (defun detached-db-get-process-output (process-id)
-  "Return the output for the process with PROCESS-ID."
+  "Return the output for the process with PROCESS-ID.
+Uses the output from the first input of the process."
   (let ((results
           (detached-db-execute "SELECT o.content
-                   FROM process_outputs AS po
-                   LEFT OUTER JOIN outputs AS o ON po.output_id = o.id
-                   WHERE po.process_id = ?"
+                   FROM input_outputs AS io
+                   LEFT OUTER JOIN outputs AS o ON io.output_id = o.id
+                   WHERE io.input_id = (
+                     SELECT id FROM inputs
+                     WHERE process_id = ?
+                     ORDER BY id ASC
+                     LIMIT 1
+                   )"
             `(,process-id))))
     (when (listp results)
       (caar results))))
@@ -497,19 +490,6 @@ Returns the number of rows updated."
       (detached-db-execute query-insert (list output hash))
       (caar (detached-db-select query-select (list hash))))))
 
-(defun detached-db--add-process-output-relation (process-id output-id)
-  "Add a relation between PROCESS-ID and OUTPUT-ID.
-    Avoids duplicate relations."
-  (let* ((query-insert "INSERT OR IGNORE INTO process_outputs (process_id, output_id) VALUES (?, ?)")
-          (query-check "SELECT EXISTS (SELECT 1 FROM process_outputs WHERE process_id = ? AND output_id = ?)"))
-    (detached-db-transaction
-      ;; Check if the relation already exists
-      (if (= 0 (caar (detached-db-select query-check (list process-id output-id))))
-        ;; Insert the relation if it doesn't exist
-        (detached-db-execute query-insert (list process-id output-id)))
-      ;; Return t to signal success
-      t)))
-
 (defun detached-db--add-input-output-relation (input-id output-id)
   "Add a relation between INPUT-ID and OUTPUT-ID.
     Avoids duplicate relations."
@@ -557,11 +537,10 @@ Returns the number of rows updated."
      WHERE id NOT IN (SELECT metadata_id FROM input_metadatas);"))
 
 (defun detached-db--delete-unreferenced-output ()
-  "Delete all output that are not referenced by any process or input."
+  "Delete all output that are not referenced by any input."
   (detached-db-execute
     "DELETE FROM outputs
-     WHERE id NOT IN (SELECT output_id FROM process_outputs)
-       AND id NOT IN (SELECT output_id FROM input_outputs);"))
+     WHERE id NOT IN (SELECT output_id FROM input_outputs);"))
 
 ;;;;; Get
 

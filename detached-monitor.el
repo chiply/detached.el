@@ -513,7 +513,7 @@ The default value is 0 if no exit code is found in the OUTPUT."
           (detached-monitor--set-output output process-id)
           (funcall detached-monitor-notification-function process-id))
         (detached-debug-message 'warning "process-output" "output file missing for process: %s" process-id)
-        (detached-db-add-process-output "Missing process output" process-id)
+        (detached-add-output "Missing process output" :process-id process-id)
         (detached-input-set
           :input-id (detached-process-first-input-id process-id)
           :exit-code -1)))))

@@ -187,6 +187,7 @@
 
 (defun detached-ob--parse-result (org-uuid)
   "Return t if parsing of the output of ORG-UUID is successful."
+  ;; TODO: Deprecate function
   (if-let ((output (detached-org-output org-uuid)))
     output
     ;; Parsing of process output to get the output for the org-uuid

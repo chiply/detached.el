@@ -111,12 +111,16 @@
       (should (not (detached-db-get-process-persistent-history process2-id))))))
 
 (ert-deftest detached-db-test-get-process-output ()
-  "Test that getting a process output works."
+  "Test that getting a process output works.
+The process output is retrieved from the first input's output."
   (detached-db-test-with-temp-database
     (let* ((process1-id (detached-db-add-process '(:origin "shell")))
             (process2-id (detached-db-add-process '(:origin "shell")))
+            (input1-id (detached-db-add-input `(:process-id ,process1-id :start-time 1)))
+            (input2-id (detached-db-add-input `(:process-id ,process1-id :start-time 2)))
             (output1 "The output of the process"))
-      (detached-db-add-process-output output1 process1-id)
+      ;; Add output to the first input of process1
+      (detached-db-add-input-output output1 input1-id)
       (should (equal (detached-db-get-process-output process1-id)
                 "The output of the process"))
       (should (null (detached-db-get-process-output process2-id))))))
@@ -477,12 +481,8 @@
 
             ;; Add outputs
             (output1-id
-              (detached-db-add-process-output "Output for Process 1" process1-id))
-            (output2-id
-              (detached-db-add-process-output "Output for Process 2" process2-id))
-            (output3-id
               (detached-db-add-input-output "Output for Input 1" input1-id))
-            (output4-id
+            (output2-id
               (detached-db-add-input-output "Output for Input 2" input2-id))
 
             ;; Add notes
@@ -511,7 +511,6 @@
       (should (null (detached-db-get "SELECT * FROM inputs WHERE id = (?);" `(,input1-id))))
       (should (null (detached-db-get "SELECT * FROM notes WHERE id = (?);" `(,note1-id))))
       (should (null (detached-db-get "SELECT * FROM outputs WHERE id = (?);" `(,output1-id))))
-      (should (null (detached-db-get "SELECT * FROM outputs WHERE id = (?);" `(,output3-id))))
       (should (null (detached-db-get "SELECT * FROM metadatas WHERE id = (?);" `(,input1-metadata1-id))))
       (should (detached-db-get "SELECT * FROM metadatas WHERE id = (?);" `(,input1-metadata2-id)))
       ;; Verify no effect on process2
@@ -519,7 +518,6 @@
       (should (not (null (detached-db-get "SELECT * FROM inputs WHERE id = (?);" `(,input2-id)))))
       (should (not (null (detached-db-get "SELECT * FROM notes WHERE id = (?);" `(,note2-id)))))
       (should (not (null (detached-db-get "SELECT * FROM outputs WHERE id = (?);" `(,output2-id)))))
-      (should (not (null (detached-db-get "SELECT * FROM outputs WHERE id = (?);" `(,output4-id)))))
       (should (not (null (detached-db-get "SELECT * FROM metadatas WHERE id = (?);" `(,input2-metadata2-id)))))
       (should (not (null (detached-db-get "SELECT * FROM metadatas WHERE id = (?);" `(,input2-metadata3-id))))))))
 

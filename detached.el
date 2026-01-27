@@ -850,13 +850,16 @@ INPUT-ID AND KEY required; VALUE and IS-DISPLAYABLE is optional."
     input-id))
 
 (cl-defun detached-add-output (&key output process-id input-id)
-  "Add OUTPUT to PROCESS-ID or/and INPUT-ID."
+  "Add OUTPUT to PROCESS-ID or/and INPUT-ID.
+When PROCESS-ID is provided, adds output to the first input of that process."
   (cl-check-type output (not null) "output is required")
   (unless (or process-id input-id)
     (error "At least one of process-id or input-id must be provided"))
 
   (when process-id
-    (detached-db-add-process-output output process-id))
+    ;; Get the first input of the process and add output to it
+    (when-let ((first-input-id (detached-process-first-input-id process-id)))
+      (detached-db-add-input-output output first-input-id)))
 
   (when input-id
     (detached-db-add-input-output output input-id)
