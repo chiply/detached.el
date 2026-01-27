@@ -2173,12 +2173,6 @@ Returns the filtered output string."
   (let ((buffer-read-only nil))
     (comint-carriage-motion (point-min) (point-max))
     (ansi-color-apply-on-region (point-min) (point-max))
-    ;; TODO: Uncomment when detached--output-hide-script-output is refactored
-    ;; (when-let* ((process (or (when-let* ((id detached-process-id))
-    ;;                            (detached-get-process id))
-    ;;                        (detached--get-filename-process
-    ;;                          (buffer-file-name)))))
-    ;;   (detached--output-hide-script-output process))
     (set-buffer-modified-p nil))
   (setq buffer-read-only t))
 
