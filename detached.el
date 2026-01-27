@@ -1922,21 +1922,17 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 ;;;;; Comint
 
 (defun detached--comint-redraw-prompt ()
-  "Redraw the prompt if that is the last thing shown in process output."
-  (when-let* ((regexp comint-prompt-regexp)
-               (process-id detached-process-id)
+  "Redraw the prompt if the process is idling when we attach."
+  (when-let* ((process-id detached-process-id)
                (is-attaching (eq 'attach (plist-get detached--process-config :process-mode)))
                (is-session (detached-process-session-p process-id))
+               (is-idling (detached-process-idle-p process-id))
                (buffer (current-buffer)))
-    (with-temp-buffer
-      (insert-file-contents-literally (detached-process-log process-id))
-      (goto-char (point-max))
-      (when (string-match regexp (car (last (split-string (thing-at-point 'line) "\n"))))
-        (with-current-buffer buffer
-          (comint-send-input nil t)
-          ;; Sleep to make sure the commands are executed in serial
-          (sleep-for 0.1)
-          (comint-clear-buffer))))))
+    (with-current-buffer buffer
+      (comint-send-input nil t)
+      ;; Sleep to make sure the commands are executed in serial
+      (sleep-for 0.1)
+      (comint-clear-buffer))))
 
 (defun detached--comint-parse-output (output inputs &optional process-terminated)
   "Parse OUTPUT and associate with INPUTS in order.
