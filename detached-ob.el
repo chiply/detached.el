@@ -60,7 +60,6 @@
               (pcase-let* ((`(,_body ,params) adviced-args))
                 (cdr (assq :session params))))
       :command-transformer #'detached-command-list-transformer
-      :output-parser-fn #'detached-ob-python-output-parser
       :condition (pcase-let* ((`(,_body ,params) adviced-args))
                    (equal "t" (cdr (assq :detached params)))))
 
@@ -83,6 +82,12 @@
               ;; Initialize python session
               (org-babel-python-initiate-session python-shell-buffer-name))))
 
+  ;; Functions
+  (add-to-list 'detached-output-parser-functions
+    '(ob-python . detached-ob-python-output-parser))
+  (add-to-list 'detached-input-output-parser-functions
+    '(ob-python .  detached-ob-python-extract-fenced-output))
+
   ;; Hooks
   (add-hook 'inferior-python-mode-hook #'detached-ob-python-configure-buffer)
 
@@ -103,7 +108,6 @@
               (pcase-let* ((`(,_body ,params) adviced-args))
                 (cdr (assq :session params))))
       :command-transformer #'detached-command-list-transformer
-      :output-parser-fn #'detached-ob-shell-output-parser
       :condition (pcase-let* ((`(,_body ,params) adviced-args))
                    (equal "t" (cdr (assq :detached params)))))
 
@@ -130,6 +134,12 @@
                     (concat "^" (regexp-quote org-babel-sh-prompt)
                       " *")))))
       :overrides (((symbol-function #'org-babel-comint-wait-for-output) #'ignore))))
+
+  ;; Functions
+  (add-to-list 'detached-output-parser-functions
+    '(ob-shell . detached-ob-shell-output-parser))
+  (add-to-list 'detached-input-output-parser-functions
+    '(ob-shell .  detached-ob-shell-extract-fenced-output))
 
   ;; Hooks
   (add-hook 'shell-mode-hook #'detached-ob-shell-configure-buffer)

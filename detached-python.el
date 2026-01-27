@@ -42,6 +42,8 @@
     '(python . detached-python-fence-input-str))
   (add-to-list 'detached-input-output-parser-functions
     '(python . detached-python-extract-fenced-output))
+  (add-to-list 'detached-output-parser-functions
+    '(python . detached-python-output-parser))
 
   (eval-when-compile
     ;; Detached functions
@@ -50,8 +52,7 @@
       :log-type 'terminal
       :origin 'python
       :name "python"
-      :command-transformer #'detached-command-list-transformer
-      :output-parser-fn #'detached-python-output-parser)
+      :command-transformer #'detached-command-list-transformer)
 
     ;; Attach functions
     (define-detached-attach-function run-python

@@ -1,6 +1,6 @@
 ;;; detached.el --- A package which implements support for detached processes -*- lexical-binding: t; -*-
 
-;; Copyright (C) 2020-2025  Free Software Foundation, Inc.
+;; Copyright (C) 2020-2026  Free Software Foundation, Inc.
 
 ;; Author: Niklas Eklund <niklas.eklund@posteo.net>
 ;; Maintainer: detached.el Development <~niklaseklund/detached.el@lists.sr.ht>
@@ -203,6 +203,10 @@ Each function takes INPUT-ID and STRING, returns fenced string.")
   "Alist of (ORIGIN . FUNCTION) for extracting fenced output.
 Each function takes OUTPUT and INPUTS, returns list of results.")
 
+(defvar detached-output-parser-functions '((shell . detached-shell-output-parser))
+  "Alist of (ORIGIN . FUNCTION) for parsing process output.
+Each function takes PROCESS-ID and parses its complete output.")
+
 ;;;;; Private
 
 (defvar detached--process-config nil
@@ -221,7 +225,6 @@ Accepts the following ARGS:
   :log-type - The type of the log (terminal or file).
   :dtach-type - The type of the dtach (command or session).
   :attach - The attach function of the process (symbol).
-  :output-parser-fn - The parser function for the output (symbol).
   :command-transformer - The command transformer function.
   :condition - The condition to evaluate the body (t or nil).
   :body - The body to evaluate."
@@ -232,7 +235,6 @@ Accepts the following ARGS:
           (log-type (or (plist-get args :log-type) (quote 'terminal)))
           (dtach-type (or (plist-get args :dtach-type) (quote 'command)))
           (attach (plist-get args :attach))
-          (output-parser-fn (plist-get args :output-parser-fn))
           (dispatcher (or (plist-get args :dispatcher)
                         (quote (if (file-remote-p default-directory)
                                  'start-file-process
@@ -258,7 +260,6 @@ Accepts the following ARGS:
            (detached--set-process-config :log-type ,log-type)
            (detached--set-process-config :dtach-type ,dtach-type)
            (detached--set-process-config :attach ,attach)
-           (detached--set-process-config :output-parser-fn ,output-parser-fn)
            (detached--set-process-config :command-transformer ,command-transformer)
            (progn
              ,body))))))
@@ -275,7 +276,6 @@ Accepts the following ARGS:
   :log-type - The type of the log (terminal or file).
   :dtach-type - The type of the dtach (command or session).
   :attach - The attach function of the process (symbol).
-  :output-parser-fn - The parser function for the output (symbol).
   :command-transformer - The command transformer function.
   :condition - The condition to evaluate the body (t or nil).
   :overrides - The overrides to use in the detached function.
@@ -413,7 +413,6 @@ Accepts the following ARGS:
           (process-directory (file-name-as-directory (detached--get-process-directory host))))
     (with-connection-local-variables
       (detached-debug-message 'debug "create" "process with following config: %s" detached--process-config)
-      (detached-debug-message 'debug "create" "output-parser-fn: %s" (detached--get-process-config :output-parser-fn))
       (let* ((attach-fn
                (if-let ((attach (detached--get-process-config :attach)))
                  attach
@@ -424,8 +423,7 @@ Accepts the following ARGS:
                   :origin (detached--get-process-config :origin)
                   :directory process-directory
                   :name (detached--get-process-config :name)
-                  :attach-fn attach-fn
-                  :output-parser-fn (detached--get-process-config :output-parser-fn)))
+                  :attach-fn attach-fn))
               (input-id (detached-add-input
                           :type process-type
                           :command command
@@ -546,11 +544,12 @@ Each collector is responsible for calling `detached-add-metadata' itself."
     (funcall parser process-id)))
 
 (defun detached-process-output-parser (process-or-id)
-  "Run the output parser function for PROCESS-OR-ID."
-  (let* ((process-id (detached-process-id process-or-id)))
-    ;; Get the parser-fn from the process
-    (when-let ((parser (detached--get-process-data process-or-id :output-parser-fn)))
-      (intern parser))))
+  "Return the output parser function for PROCESS-OR-ID.
+Looks up the parser in `detached-output-parser-functions' based on process origin."
+  (let* ((process-id (detached-process-id process-or-id))
+          (origin (detached--get-process-data process-id :origin)))
+    (when origin
+      (alist-get (intern origin) detached-output-parser-functions))))
 
 (defun detached-process-duration (process-or-id)
   "Return duration of PROCESS-OR-ID."
@@ -798,10 +797,10 @@ Optionally check if it fulfill the predicate."
 
 ;;;;; Adders
 
-(cl-defun detached-add-process (&key origin directory name attach-fn output-parser-fn)
+(cl-defun detached-add-process (&key origin directory name attach-fn)
   "Add process to detached database.
 ORIGIN and DIRECTORY are required.
-NAME, ATTACH-FN, and OUTPUT-PARSER-FN are optional."
+NAME and ATTACH-FN are optional."
   (cl-check-type origin (not null) "origin is required")
   (cl-check-type directory (not null) "directory is required")
 
@@ -810,8 +809,6 @@ NAME, ATTACH-FN, and OUTPUT-PARSER-FN are optional."
                     :directory (expand-file-name directory))))
     (when name
       (setq process (plist-put process :name name)))
-    (when output-parser-fn
-      (setq process (plist-put process :output-parser-fn (symbol-name output-parser-fn))))
     (when attach-fn
       (setq process (plist-put process :attach-fn (symbol-name attach-fn))))
     (detached-debug-message 'debug "add" "process with content: %s" process)
@@ -1504,7 +1501,6 @@ Optionally use provided BUFFER and NAME."
             :log-type 'terminal
             :name name
             :command-transformer #'detached-command-list-transformer
-            :output-parser-fn #'detached-shell-output-parser
             :body (shell buffer)))))
     (message "`detached-shell-enabled' is nil")))
 
