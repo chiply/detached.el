@@ -548,12 +548,8 @@ Each collector is responsible for calling `detached-add-metadata' itself."
   "Run the output parser function for PROCESS-OR-ID."
   (let* ((process-id (detached-process-id process-or-id)))
     ;; Get the parser-fn from the process
-    (or (when-let ((parser (detached--get-process-data process-or-id :output-parser-fn)))
-          (intern parser))
-      ;; If not specified and the proces is a command fallback to default parser
-      ;; For sessions we don't know what to do and therefore do nothing
-      (when (detached-process-command-p process-id)
-        #'detached-command-output-parser))))
+    (when-let ((parser (detached--get-process-data process-or-id :output-parser-fn)))
+      (intern parser))))
 
 (defun detached-process-duration (process-or-id)
   "Return duration of PROCESS-OR-ID."
@@ -1190,17 +1186,6 @@ Extract from the database or parse it from process output."
 (defun detached-command-list-transformer (input)
   "Transform list INPUT to a string."
   (string-join input " "))
-
-(defun detached-command-output-parser (process-id)
-  "Parse the output for a command type process with PROCESS-ID."
-  (let* ((output (detached-process-output process-id))
-          (input-id (detached-db-get-input-id process-id 1)))
-    (detached-input-set
-      :input-id input-id
-      :status "terminated")
-    (detached-add-output
-      :output output
-      :input-id input-id)))
 
 (defun detached-comint-send-input (fn &rest args)
   "Wrap FN to create detached input sessions for supported process types.
