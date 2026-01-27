@@ -51,7 +51,7 @@
   :group 'detached)
 
 (defcustom detached-ui-process-list-format
-  '((:name "Command" :width 50 :function detached-process-identifier :face nil)
+  '((:name "Command" :width 50 :function detached-ui-identifier-str :face nil)
      (:name "Status" :width 8 :function detached-ui-status-str :face detached-ui-failure-face)
      (:name "Note" :width 30 :function detached-ui-note-title-str :face detached-ui-note-face)
      (:name "Working Dir" :width 35 :function detached-process-working-directory-str :face detached-ui-working-dir-face)
@@ -167,6 +167,10 @@ selected automatically."
 (defun detached-process-working-directory-str (process)
   "Return string for the PROCESS working-directory."
   (or (detached-process-working-directory process) ""))
+
+(defun detached-ui-identifier-str (process)
+  "Return string for PROCESS identifier."
+  (car (split-string (detached-process-identifier process) "\n")))
 
 (defun detached-ui-status-str (process)
   "Return string if PROCESS has failed."
