@@ -413,8 +413,8 @@ process is missing its deleted from the database."
 (defun detached-monitor--update-to-running (process)
   "Update PROCESS status to running if not already."
   (unless (detached-process-running-p process)
-    (let ((id (detached-process-id process)))
-      (detached-debug-message 'info "monitor-update" "update process to running: %s" id)
+    (let ((process-id (detached-process-id process)))
+      (detached-debug-message 'info "monitor-update" "update process to running: %s" process-id)
       (detached-process-set
         :process-id process-id
         :status "running"))))
