@@ -171,6 +171,26 @@ Stops processing if an input is not found, as subsequent inputs won't be found e
           (plist-put (copy-sequence result) :output cleaned-output)))
       results)))
 
+(defun detached-python-reconstructor (process-id)
+  "Reconstruct python process with PROCESS-ID."
+  (let* ((inputs (detached-process-inputs process-id))
+          (buffer (get-buffer-create (detached--get-buffer-name 'reconstructed)))
+          (header-format "#%%%% Input: %s\n")
+          (content
+            (seq-map
+              (lambda (input)
+                (concat
+                  (format header-format (detached-input-number input))
+                  (string-trim (detached-input-command input))))
+              inputs)))
+    (with-current-buffer buffer
+      (erase-buffer)
+      (cd (detached-process-working-directory process-id))
+      (insert (string-join content "\n\n"))
+      (python-mode)
+      (goto-char (point-min))
+      (pop-to-buffer (current-buffer)))))
+
 ;;;; Commands
 
 ;;;; Support functions
