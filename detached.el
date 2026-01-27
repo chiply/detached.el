@@ -478,7 +478,8 @@ Each collector is responsible for calling `detached-add-metadata' itself."
 
 (defun detached-process-exit-code (process-or-id)
   "Return the exit code for PROCESS-OR-ID."
-  (detached--get-process-data process-or-id :exit-code))
+  (or (detached--get-process-data process-or-id :exit-code)
+    0))
 
 (defun detached-process-number-of-input (process-or-id)
   "Return number of inputs registered to PROCESS-OR-ID."
