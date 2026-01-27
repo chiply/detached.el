@@ -170,9 +170,9 @@ selected automatically."
 
 (defun detached-ui-status-str (process)
   "Return string if PROCESS has failed."
-  (cond ((detached-process-terminated-p process)
+  (cond ((string= (detached-process-status process) "terminated")
           (if (detached-process-failed-p process) "!" ""))
-    ((detached-process-running-p process)
+    ((string= (detached-process-status process) "running")
       (if (detached-process-monitored-p process) "*" "?"))
     (t "")))
 
