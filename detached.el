@@ -910,9 +910,24 @@ Signals an error if required parameters are not provided."
 
 ;;;;; Setters
 
-(defun detached-process-set (process-id key value)
-  "Set the KEY to the VALUE of the process with the PROCESS-ID."
-  (detached-db-update-process `(,key ,value) process-id))
+(cl-defun detached-process-set (&key process-id start-time
+                                 status end-time
+                                 exit-code)
+  "Update process related fields in detached database.
+PROCESS-ID is required. All other fields are optional and only non-nil values
+will be updated in the database."
+  (cl-check-type process-id (not null) "process-id is required")
+  (let ((input-id (detached-process-first-input-id process-id))
+         (updates nil))
+    (when start-time
+      (setq updates (plist-put updates :start-time start-time)))
+    (when status
+      (setq updates (plist-put updates :status status)))
+    (when end-time
+      (setq updates (plist-put updates :end-time end-time)))
+    (when exit-code
+      (setq updates (plist-put updates :exit-code exit-code)))
+    (detached-db-update-input updates input-id)))
 
 (cl-defun detached-input-set (&key input-id command start-time
                                working-directory status prompt end-time
