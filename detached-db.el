@@ -426,24 +426,26 @@ Returns the number of rows updated."
 ;;;;; Predicates
 
 (defun detached-db-process-terminated-p (process-id)
-  "Return t if process with PROCESS-ID status is terminated."
-  (let ((query "SELECT CASE WHEN COUNT(1) > 0 THEN 1 ELSE 0 END
-                 FROM inputs
-                 WHERE process_id = ? AND status = 'terminated'
-                 ORDER BY id ASC
-                 LIMIT 1;"))
+  "Return t if the first input to PROCESS-ID has status 'terminated'."
+  (let ((query "SELECT status
+                FROM inputs
+                WHERE process_id = ?
+                ORDER BY id ASC
+                LIMIT 1;"))
     (let ((result (detached-db-execute query `(,process-id))))
-      (eq (caar result) 1))))
+      (and result
+        (string= (caar result) "terminated")))))
 
 (defun detached-db-process-initialized-p (process-id)
-  "Return t if process with PROCESS-ID status is initialized."
-  (let ((query "SELECT CASE WHEN COUNT(1) > 0 THEN 1 ELSE 0 END
-                 FROM inputs
-                 WHERE process_id = ? AND status = 'initialized'
-                 ORDER BY id ASC
-                 LIMIT 1;"))
+  "Return t if the first input to PROCESS-ID has status 'initialized'."
+  (let ((query "SELECT status
+                FROM inputs
+                WHERE process_id = ?
+                ORDER BY id ASC
+                LIMIT 1;"))
     (let ((result (detached-db-execute query `(,process-id))))
-      (eq (caar result) 1))))
+      (and result
+        (string= (caar result) "initialized")))))
 
 (defun detached-db-process-exist-p (process-id)
   "Return t if a process with PROCESS-ID exists in the database."
