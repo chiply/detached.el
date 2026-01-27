@@ -72,30 +72,6 @@
       ;; New proces with input should have status "initialized"
       (should (string= (detached-process-status process-id) "initialized")))))
 
-(ert-deftest detached-process-dtach-type-test ()
-  "Test function `detached-process-dtach-type'."
-  (detached-test-with-temp-database
-    (let* ((command-process (detached-add-process :origin 'test
-                              :directory "/tmp"
-                              :dtach-type 'command))
-            (session-process (detached-add-process :origin 'test
-                               :directory "/tmp"
-                               :dtach-type 'session)))
-      (should (eq (detached-process-dtach-type command-process) 'command))
-      (should (eq (detached-process-dtach-type session-process) 'session)))))
-
-(ert-deftest detached-process-log-type-test ()
-  "Test function `detached-process-log-type'."
-  (detached-test-with-temp-database
-    (let* ((terminal-log (detached-add-process :origin 'test
-                           :directory "/tmp"
-                           :log-type 'terminal))
-            (text-log (detached-add-process :origin 'test
-                        :directory "/tmp"
-                        :log-type 'text)))
-      (should (eq (detached-process-log-type terminal-log) 'terminal))
-      (should (eq (detached-process-log-type text-log) 'text)))))
-
 ;;;;; Process Files
 
 (ert-deftest detached-process-socket-test ()
@@ -126,12 +102,10 @@
     (let* ((detached-dtach-program "dtach")
             (process-id
               (detached-add-process :origin 'test
-                :directory "/tmp/foo"
-                :dtach-type 'command))
+                :directory "/tmp/foo"))
             (remote-process-id
               (detached-add-process :origin 'test
-                :directory "/ssh:remote:/tmp/bar"
-                :dtach-type 'session)))
+                :directory "/ssh:remote:/tmp/bar")))
       (should (equal (detached--process-attach-cmd process-id)
                 `("dtach" "-a" "/tmp/foo/detached_process_1.socket")))
       (should (equal (detached--process-attach-cmd remote-process-id)
@@ -142,21 +116,19 @@
   (detached-test-with-temp-database
     (let* ((command-process-id
              (detached-add-process :origin 'test
-               :directory "/ssh:remote:/tmp/bar"
-               :dtach-type 'command))
+               :directory "/ssh:remote:/tmp/bar"))
             (_ (detached-add-input :command "foo"
                  :process-id command-process-id
                  :working-directory "/tmp"))
             (session-process-id
               (detached-add-process :origin 'test
-                :directory "/ssh:remote:/tmp/bar"
-                :dtach-type 'session))
+                :directory "/ssh:remote:/tmp/bar"))
             (_ (detached-add-input :command "bar"
                  :process-id session-process-id
                  :working-directory "/tmp")))
-      (should (equal (detached--process-script-cmd command-process-id)
+      (should (equal (detached--process-script-cmd command-process-id 'command)
                 "script --quiet --flush --return --log-out /tmp/bar/detached_process_1.detached --command \"foo\""))
-      (should (equal (detached--process-script-cmd session-process-id)
+      (should (equal (detached--process-script-cmd session-process-id 'session)
                 "script --quiet --flush --return --log-out /tmp/bar/detached_process_2.detached")))))
 
 (ert-deftest detached-process-tee-cmd-test ()
@@ -165,21 +137,19 @@
     (let* ((detached-process-shell "bash")
             (command-process-id
               (detached-add-process :origin 'test
-                :directory "/ssh:remote:/tmp/bar"
-                :dtach-type 'command))
+                :directory "/ssh:remote:/tmp/bar"))
             (_ (detached-add-input :command "foo"
                  :process-id command-process-id
                  :working-directory "/tmp"))
             (session-process-id
               (detached-add-process :origin 'test
-                :directory "/ssh:remote:/tmp/bar"
-                :dtach-type 'session))
+                :directory "/ssh:remote:/tmp/bar"))
             (_ (detached-add-input :command "bar"
                  :process-id session-process-id
                  :working-directory "/tmp")))
-      (should (equal (detached--process-tee-cmd command-process-id)
+      (should (equal (detached--process-tee-cmd command-process-id 'command)
                 "{ bash -c \"foo\"; } 2>&1 | tee /tmp/bar/detached_process_1.detached"))
-      (should (equal (detached--process-tee-cmd session-process-id)
+      (should (equal (detached--process-tee-cmd session-process-id 'session)
                 "{ bar; } 2>&1 | tee /tmp/bar/detached_process_2.detached")))))
 
 (ert-deftest detached-process-create-cmd-test ()
@@ -196,24 +166,22 @@
                 ;; Create processes
                 (terminal-log-process-id
                   (detached-add-process :origin 'test
-                    :directory "/ssh:remote:/tmp/foo"
-                    :log-type 'terminal))
+                    :directory "/ssh:remote:/tmp/foo"))
                 (text-log-process-id
                   (detached-add-process :origin 'test
-                    :directory "/ssh:remote:/tmp/foo"
-                    :log-type 'text )))
+                    :directory "/ssh:remote:/tmp/foo" )))
 
       ;; Terminal process log
       (should (equal '("dtach" "-c" "/tmp/foo/detached_process_1.socket" "-z" "-r" "none" "bash" "-c" "script")
-                (detached--process-create-cmd terminal-log-process-id)))
+                (detached--process-create-cmd terminal-log-process-id 'terminal 'command)))
       (should (string= "dtach -c /tmp/foo/detached_process_1.socket -z -r none bash -c \"script\""
-                (detached--process-create-cmd terminal-log-process-id :return-type 'string)))
+                (detached--process-create-cmd terminal-log-process-id 'terminal 'command :return-type 'string)))
 
       ;; Text process log
       (should (equal '("dtach" "-c" "/tmp/foo/detached_process_2.socket" "-z" "-r" "none" "bash" "-c" "tee")
-                (detached--process-create-cmd text-log-process-id)))
+                (detached--process-create-cmd text-log-process-id 'text 'command)))
       (should (string= "dtach -c /tmp/foo/detached_process_2.socket -z -r none bash -c \"tee\""
-                (detached--process-create-cmd text-log-process-id :return-type 'string))))))
+                (detached--process-create-cmd text-log-process-id 'text 'command :return-type 'string))))))
 
 ;;;;; Process Configuration
 

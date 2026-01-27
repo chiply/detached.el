@@ -41,8 +41,6 @@
   '(("processes" . ("id INTEGER PRIMARY KEY AUTOINCREMENT"
                      "uuid TEXT UNIQUE NOT NULL"
                      "origin TEXT"
-                     "log_type TEXT"
-                     "dtach_type TEXT"
                      "directory TEXT"
                      "name TEXT"
                      "attach_fn TEXT"
@@ -582,7 +580,7 @@ Returns the number of rows updated."
         (format
           "SELECT
          processes.id, processes.uuid, processes.origin,
-         processes.log_type, processes.dtach_type, processes.directory,
+         processes.directory,
          processes.name, processes.attach_fn, processes.output_parser_fn,
          (SELECT type FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) AS type,
          (SELECT status FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) AS status,

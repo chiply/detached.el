@@ -347,7 +347,9 @@ Accepts the following ARGS:
       ((eq 'create (detached--get-process-config :process-mode))
         (let* ((command (funcall (detached--get-process-config :command-transformer) (plist-get args :command)))
                 (process-id (detached-create-process command 'local))
-                (dtach-command (detached--process-create-cmd process-id)))
+                (log-type (detached--get-process-config :log-type))
+                (dtach-type (detached--get-process-config :dtach-type))
+                (dtach-command (detached--process-create-cmd process-id log-type dtach-type)))
           (setq detached-process-id process-id)
           (detached-debug-message 'debug "make-process" "create process with args: %s" args)
           (setq args (plist-put args :command dtach-command))))
@@ -387,7 +389,9 @@ Accepts the following ARGS:
           ((eq 'create (detached--get-process-config :process-mode))
             (let* ((command (funcall (detached--get-process-config :command-transformer) program-and-args))
                     (process-id (detached-create-process command 'remote))
-                    (dtach-command (detached--process-create-cmd process-id)))
+                    (log-type (detached--get-process-config :log-type))
+                    (dtach-type (detached--get-process-config :dtach-type))
+                    (dtach-command (detached--process-create-cmd process-id log-type dtach-type)))
               (setq detached-process-id process-id)
               (detached-debug-message 'debug "start-file-process" "create process with args: %s" args)
               (setq args `(,name ,buffer ,@dtach-command))))
@@ -418,8 +422,6 @@ Accepts the following ARGS:
               (process-id
                 (detached-add-process
                   :origin (detached--get-process-config :origin)
-                  :log-type (detached--get-process-config :log-type)
-                  :dtach-type (detached--get-process-config :dtach-type)
                   :directory process-directory
                   :name (detached--get-process-config :name)
                   :attach-fn attach-fn
@@ -464,11 +466,6 @@ Each collector is responsible for calling `detached-add-metadata' itself."
   (intern
     (detached--get-process-data process-or-id :origin)))
 
-(defun detached-process-log-type (process-or-id)
-  "Return type of log used to log PROCESS-OR-ID output."
-  (intern
-    (detached--get-process-data process-or-id :log-type)))
-
 (defun detached-process-id (process-or-id)
   "Return id for PROCESS-OR-ID."
   (if (numberp process-or-id)
@@ -504,11 +501,6 @@ Each collector is responsible for calling `detached-add-metadata' itself."
         (detached-process-command process-or-id))
       name)
     (detached-process-command process-or-id)))
-
-(defun detached-process-dtach-type (process-or-id)
-  "Return dtach type for PROCESS-OR-ID."
-  (intern
-    (detached--get-process-data process-or-id :dtach-type)))
 
 (defun detached-process-directory (process-or-id)
   "Return PROCESS-OR-ID directory."
@@ -809,21 +801,16 @@ Optionally check if it fulfill the predicate."
 
 ;;;;; Adders
 
-(cl-defun detached-add-process (&key origin log-type dtach-type
-                                 directory name attach-fn output-parser-fn)
+(cl-defun detached-add-process (&key origin directory name attach-fn output-parser-fn)
   "Add process to detached database.
 ORIGIN and DIRECTORY are required.
-LOG-TYPE (default: text),
-DTACH-TYPE (default: command),
 NAME, ATTACH-FN, and OUTPUT-PARSER-FN are optional."
   (cl-check-type origin (not null) "origin is required")
   (cl-check-type directory (not null) "directory is required")
 
   (let* ((process (list
                     :origin (symbol-name origin)
-                    :directory (expand-file-name directory)
-                    :log-type (symbol-name (or log-type 'text))
-                    :dtach-type (symbol-name (or dtach-type 'command)))))
+                    :directory (expand-file-name directory))))
     (when name
       (setq process (plist-put process :name name)))
     (when output-parser-fn
@@ -1796,49 +1783,53 @@ Works with local and TRAMP paths."
                 (_ 'other))))
     (setq detached-buffer-process (list :id detached-process-id :mode mode))))
 
-(cl-defun detached--process-create-cmd (process-id &key (return-type 'list))
+(cl-defun detached--process-create-cmd (process-id log-type dtach-type &key (return-type 'list))
   "Return command to create a `detached' process with PROCESS-ID.
 
-  Optionally specify the RETURN-TYPE."
+LOG-TYPE specifies the log type (terminal or file).
+DTACH-TYPE specifies the dtach type (command or session).
+Optionally specify the RETURN-TYPE."
   (with-connection-local-variables
     (let* ((return-string (eq return-type 'string))
-            (command  (if (eq (detached-process-log-type process-id) 'terminal)
+            (command  (if (eq log-type 'terminal)
                         (list detached-dtach-program
                           "-c" (detached-process-socket process-id :relative-path t)
                           "-z" "-r" "none" detached-process-shell "-c"
                           (if return-string
-                            (format "\"%s\"" (detached--process-script-cmd process-id return-string))
-                            (detached--process-script-cmd process-id return-string)))
+                            (format "\"%s\"" (detached--process-script-cmd process-id dtach-type return-string))
+                            (detached--process-script-cmd process-id dtach-type return-string)))
                         (list detached-dtach-program
                           "-c" (detached-process-socket process-id :relative-path t)
                           "-z" "-r" "none" detached-process-shell "-c"
                           (if return-string
-                            (format "\"%s\"" (detached--process-tee-cmd process-id return-string))
-                            (detached--process-tee-cmd process-id return-string))))))
+                            (format "\"%s\"" (detached--process-tee-cmd process-id dtach-type return-string))
+                            (detached--process-tee-cmd process-id dtach-type return-string))))))
       (if return-string
         (string-join command " ")
         command))))
 
-(defun detached--process-script-cmd (process-id &optional quote)
+(defun detached--process-script-cmd (process-id dtach-type &optional quote)
   "Return script command for creating a process with PROCESS-ID.
 
-  Optionally QUOTE the command."
+DTACH-TYPE specifies the dtach type (command or session).
+Optionally QUOTE the command."
   (let* ((command (detached-process-first-command process-id)))
     (format "script --quiet --flush --return --log-out %s%s"
       (detached-process-log process-id :relative-path t)
-      (if (eq 'command (detached-process-dtach-type process-id))
+      (if (eq 'command dtach-type)
         (if quote
           (format " --command \\\"%s\\\"" command)
           ;; TODO: Is it only quotes that needs to be escape or more is needed here?
           (format " --command \"%s\"" (string-replace "\"" "\\\"" command)))
         ""))))
 
-(defun detached--process-tee-cmd (process-id &optional quote)
+(defun detached--process-tee-cmd (process-id dtach-type &optional quote)
   "Return tee command for creating a process with PROCESS-ID.
 
-  Optionally QUOTE the command."
+DTACH-TYPE specifies the dtach type (command or session).
+Optionally QUOTE the command."
   (format "{ %s; } 2>&1 | tee %s"
-    (if (eq 'command (detached-process-dtach-type process-id))
+    (if (eq 'command dtach-type)
       (if quote
         (format "%s -c \\\"%s\\\""
           detached-process-shell
@@ -2044,7 +2035,9 @@ the `comint-input-ring' is used instead to the record the history."
 			          eshell-last-output-end (1- (point))))
             (process-id (detached-create-process command))
             (detached-process-id process-id)
-            (dtach-command (detached--process-create-cmd process-id :return-type 'list)))
+            (log-type (detached--get-process-config :log-type))
+            (dtach-type (detached--get-process-config :dtach-type))
+            (dtach-command (detached--process-create-cmd process-id log-type dtach-type :return-type 'list)))
       (detached--set-buffer-process)
       (detached-mode)
       dtach-command)
@@ -2151,19 +2144,20 @@ Optionally create hidden buffer if HIDDEN is t."
     ;; No host specified
     (t default-directory)))
 
-(defun detached--output-hide-script-output (process)
-  "Hide script output from PROCESS."
-  (when (eq 'terminal (detached-process-log-type process))
-    ;; Remove header
-    (save-excursion
-      (goto-char (point-min))
-      (delete-region (point) (progn (forward-line 1) (point))))
-
-    (when (equal "terminated" (detached-process-status process))
-      ;; Remove footer
-      (save-excursion
-        (goto-char (point-max))
-        (delete-region (point) (progn (forward-line -2) (point)))))))
+;; TODO: Refactor this function to use a regexp filter instead of relying on log-type
+;; (defun detached--output-hide-script-output (process)
+;;   "Hide script output from PROCESS."
+;;   (when (eq 'terminal (detached-process-log-type process))
+;;     ;; Remove header
+;;     (save-excursion
+;;       (goto-char (point-min))
+;;       (delete-region (point) (progn (forward-line 1) (point))))
+;;
+;;     (when (equal "terminated" (detached-process-status process))
+;;       ;; Remove footer
+;;       (save-excursion
+;;         (goto-char (point-max))
+;;         (delete-region (point) (progn (forward-line -2) (point)))))))
 
 (defun detached--get-host ()
   "Return the name of the host."
@@ -2180,11 +2174,12 @@ Optionally create hidden buffer if HIDDEN is t."
   (let ((buffer-read-only nil))
     (comint-carriage-motion (point-min) (point-max))
     (ansi-color-apply-on-region (point-min) (point-max))
-    (when-let* ((process (or (when-let* ((id detached-process-id))
-                               (detached-get-process id))
-                           (detached--get-filename-process
-                             (buffer-file-name)))))
-      (detached--output-hide-script-output process))
+    ;; TODO: Uncomment when detached--output-hide-script-output is refactored
+    ;; (when-let* ((process (or (when-let* ((id detached-process-id))
+    ;;                            (detached-get-process id))
+    ;;                        (detached--get-filename-process
+    ;;                          (buffer-file-name)))))
+    ;;   (detached--output-hide-script-output process))
     (set-buffer-modified-p nil))
   (setq buffer-read-only t))
 
