@@ -589,6 +589,7 @@ Returns the number of rows updated."
          (SELECT start_time FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) AS start_time,
          (SELECT end_time FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) AS end_time,
          (SELECT exit_code FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) AS exit_code,
+         (SELECT id FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) AS first_input_id,
          (SELECT COUNT(*)
           FROM inputs
           WHERE inputs.process_id = processes.id) AS input_count,
