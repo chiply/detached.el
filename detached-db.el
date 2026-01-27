@@ -546,18 +546,9 @@ Returns the number of rows updated."
 
 (defun detached-db--get-processes-query (where-clause params)
   "Internal function to execute process query with WHERE-CLAUSE and PARAMS."
-  (let ((metadata-parser
-          (lambda (it)
-            (setq it
-              (plist-put it :metadata
-                (seq-map #'read
-                  (json-parse-string
-                    (plist-get it :metadata))))))))
-    (seq-map
-      metadata-parser
-      (detached-db-get
-        (format
-          "SELECT
+  (detached-db-get
+    (format
+      "SELECT
          processes.id, processes.uuid, processes.origin,
          processes.directory,
          processes.name, processes.attach_fn, processes.output_parser_fn,
@@ -573,17 +564,6 @@ Returns the number of rows updated."
          (SELECT notes.title
           FROM notes
           WHERE notes.process_id = processes.id) AS note_title,
-         (SELECT json_group_array(metadatas.content)
-          FROM input_metadatas
-          JOIN metadatas ON input_metadatas.metadata_id = metadatas.id
-          WHERE input_metadatas.input_id = (
-            SELECT id
-            FROM inputs
-            WHERE inputs.process_id = processes.id
-            ORDER BY inputs.id
-            LIMIT 1
-          )
-          AND metadatas.is_displayable = 1) AS metadata,
          (SELECT command FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id DESC LIMIT 1) AS command,
          (SELECT working_directory FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id DESC LIMIT 1) AS working_directory
      FROM processes
@@ -593,8 +573,8 @@ Returns the number of rows updated."
        CASE WHEN (SELECT end_time FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) IS NULL
             THEN (SELECT start_time FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1)
             ELSE (SELECT end_time FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) END DESC"
-          where-clause)
-        params))))
+      where-clause)
+    params))
 
 (defun detached-db--get-process-note-id (process-id)
   "Return the note-id for the process with PROCESS-ID.
