@@ -1247,7 +1247,7 @@ ARGS are (PROC STRING) passed to the original function."
 
 (defun detached-debug-message (level context format &rest args)
   "Log a debug message at LEVEL with CONTEXT, FORMAT, and ARGS.
-  
+
 LEVEL is a symbol (error, warn, info, debug) that specifies
 the verbosity of the message. CONTEXT is a string identifier for
 the source of the message. FORMAT and ARGS are passed to
@@ -2147,20 +2147,16 @@ Optionally create hidden buffer if HIDDEN is t."
     ;; No host specified
     (t default-directory)))
 
-;; TODO: Refactor this function to use a regexp filter instead of relying on log-type
-;; (defun detached--output-hide-script-output (process)
-;;   "Hide script output from PROCESS."
-;;   (when (eq 'terminal (detached-process-log-type process))
-;;     ;; Remove header
-;;     (save-excursion
-;;       (goto-char (point-min))
-;;       (delete-region (point) (progn (forward-line 1) (point))))
-;;
-;;     (when (equal "terminated" (detached-process-status process))
-;;       ;; Remove footer
-;;       (save-excursion
-;;         (goto-char (point-max))
-;;         (delete-region (point) (progn (forward-line -2) (point)))))))
+(defun detached--output-hide-script-output (output)
+  "Remove script signatures from OUTPUT if present.
+Removes 'Script started' header and 'Script done' footer lines.
+Returns the filtered output string."
+  (when output
+    (thread-last output
+      ;; Remove header
+      (replace-regexp-in-string "\\`Script started on [^\n]+\n" "")
+      ;; Remove footer
+      (replace-regexp-in-string "\nScript done on [^\n]+" ""))))
 
 (defun detached--get-host ()
   "Return the name of the host."

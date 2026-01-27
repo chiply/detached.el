@@ -475,9 +475,10 @@ The default value is 0 if no exit code is found in the OUTPUT."
 (defun detached-monitor--set-output (output process-id)
   "Set the OUTPUT OF process with the PROCESS-ID."
   (detached-debug-message 'info "set" "output for process %s" process-id)
-  (detached-add-output
-    :output output
-    :process-id process-id)
+  (let ((filtered-output (detached--output-hide-script-output output)))
+    (detached-add-output
+      :output filtered-output
+      :process-id process-id))
   (detached-parse-process-output process-id))
 
 (defun detached-monitor--process-terminated (process)
