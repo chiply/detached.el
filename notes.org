@@ -392,11 +392,6 @@ List of example configurations for the =detached= package.
 
 #+begin_src emacs-lisp
   (use-package detached
-    :load-path "~/dev/emacs_packages/detached.el/"
-    :init
-    (add-to-list 'auto-mode-alist '("\\.detached\\'" . detached-output-mode))
-    :hook
-    ((org-mode . detached-org-mode))
     :bind-keymap ("C-c d" . detached-action-map)
     :bind (([remap project-shell] . detached-project-shell)
             ([remap org-babel-open-src-block-result] . detached-org-view-result)
@@ -430,21 +425,16 @@ List of example configurations for the =detached= package.
               (detached-debug-level 'debug)
               (detached-note-major-mode #'org-mode)
               (detached-after-add-input-output-hook '(ne/detached-add-zentest-metadata))
-              (detached-org-header-args '((shell . (:results output :session "default" :async t :detached t :detached-context 20))
-                                           (python . (:results output :session "default" :async t :detached t :detached-context 20))))
-              ;; Tweak notifications
-              (detached-notification-function #'ne/detached-process-terminated-notification)
+              (detached-org-header-args
+                '((shell . (:results output :session "default" :async t :detached t :detached-context 20))
+                   (python . (:results output :session "default" :async t :detached t :detached-context 20))))
+
               ;; Set locations
-              (detached-process-directory (expand-file-name "var/detached" user-emacs-directory))
-              ;; Annotation format
-              (detached-annotation-format
-                '((:width 3 :padding 2 :function detached-ui-status-str :face detached-failure-face)
-                   (:width 40 :padding 4 :function detached-ui-note-title-str :face detached-ui-note-face)
-                   (:width 40 :padding 4 :function detached-process-working-directory :face detached-ui-working-dir-face)
-                   (:width 10 :padding 4 :function detached-ui-duration-str :face detached-ui-duration-face)
-                   (:width 12 :padding 4 :function detached-ui-creation-str :face detached-ui-creation-face))))
+              (detached-process-directory (expand-file-name "var/detached" user-emacs-directory)))
     :config
-    
+
+    (add-hook 'org-mode-hook #'detached-org-mode)
+
     ;; Initialize
     (detached-init)
 
@@ -455,11 +445,7 @@ List of example configurations for the =detached= package.
 
     ;; Actions
     (with-eval-after-load 'embark
-      (add-to-list 'embark-keymap-alist '(detached . detached-action-map)))
-
-    ;; Recentf
-    (with-eval-after-load 'recentf
-      (add-to-list 'recentf-exclude "\\.detached$")))
+      (add-to-list 'embark-keymap-alist '(detached . detached-action-map))))
 #+end_src
 
 *** Org-Babel
