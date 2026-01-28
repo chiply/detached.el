@@ -2355,7 +2355,8 @@ Register any that is detected.  Optionally provide INPUTS."
 
     ;; 3) Add output of terminated inputs
     (when-let* ((inputs-without-outputs (detached-db-get-process-inputs-without-output process-id))
-                 (results (funcall input-output-parser-fn process-output inputs-without-outputs)))
+                 (terminated-inputs-without-outputs (seq-filter #'detached-input-terminated-p inputs-without-outputs))
+                 (results (funcall input-output-parser-fn process-output terminated-inputs-without-outputs)))
       (seq-do (lambda (result)
                 (when-let ((output (plist-get result :output))
                             (input-id (plist-get result :input-id)))
