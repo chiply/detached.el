@@ -1484,7 +1484,7 @@ Optionally use provided BUFFER and NAME."
 		                          t nil)
                                 default-directory))
             (name (or name "shell"))
-            (detached-display-buffer-action '((category . comint))))
+            (detached-display-buffer-action display-comint-buffer-action))
       ;; Attach if there is already a process with the desired name
       (if-let ((process-id
                  (and (not current-prefix-arg)
