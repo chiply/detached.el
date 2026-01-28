@@ -43,8 +43,7 @@
                      "origin TEXT"
                      "directory TEXT"
                      "name TEXT"
-                     "attach_fn TEXT"
-                     "output_parser_fn TEXT"))
+                     "attach_fn TEXT"))
      ("inputs" . ("id INTEGER PRIMARY KEY"
                    "command TEXT"
                    "process_id INTEGER"
@@ -553,7 +552,7 @@ Returns the number of rows updated."
       "SELECT
          processes.id, processes.uuid, processes.origin,
          processes.directory,
-         processes.name, processes.attach_fn, processes.output_parser_fn,
+         processes.name, processes.attach_fn,
          (SELECT type FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) AS type,
          (SELECT status FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) AS status,
          (SELECT start_time FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) AS start_time,
