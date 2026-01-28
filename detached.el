@@ -2496,11 +2496,13 @@ available groups.  Optionally provide INPUTS."
 
 (defun detached-shell-preoutput-filter (output)
   "Filter to extract data from OUTPUT and also modify it."
-  (if-let ((is-babel org-babel-comint-async-indicator))
-    output
-    (detached-detect-running-inputs output #'detached-shell-start-fence-parser)
-    (detached-detect-terminated-inputs output #'detached-shell-end-fence-parser)
-    (detached--shell-filter-fences output)))
+  (if-let ((process-id (detached-buffer-process-id))
+            (is-shell (eq 'shell (detached-process-origin process-id))))
+    (progn
+      (detached-detect-running-inputs output #'detached-shell-start-fence-parser)
+      (detached-detect-terminated-inputs output #'detached-shell-end-fence-parser)
+      (detached--shell-filter-fences output))
+    output))
 
 (defun detached-shell-fence-input-str (input-id str)
   "Return modification of STR with proper fencing.

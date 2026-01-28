@@ -102,8 +102,10 @@ Includes timestamps and exit code, using INPUT-ID."
                     (detached-buffer-process-id)))
                 (detached-input-id nil))
     (if-let* ((valid-process (detached-valid-process-p detached-process-id))
-               (is-not-babel (with-current-buffer python-buffer
-                               (not org-babel-comint-async-indicator)))
+               (is-python
+                 (with-current-buffer python-buffer
+                   (when-let ((process-id (detached-buffer-process-id)))
+                     (eq 'python (detached-process-origin process-id)))))
                (string (buffer-substring-no-properties start end)))
       (progn
         (with-current-buffer python-buffer
@@ -119,11 +121,13 @@ Includes timestamps and exit code, using INPUT-ID."
 
 (defun detached-python-preoutput-filter (output)
   "Filter to extract data from OUTPUT and also modify it."
-  (if-let ((is-babel org-babel-comint-async-indicator))
-    output
-    (detached-detect-running-inputs output #'detached-python-start-fence-parser)
-    (detached-detect-terminated-inputs output #'detached-python-end-fence-parser)
-    (detached--python-filter-fences output)))
+  (if-let ((process-id (detached-buffer-process-id))
+            (is-python (eq 'python (detached-process-origin process-id))))
+    (progn
+      (detached-detect-running-inputs output #'detached-python-start-fence-parser)
+      (detached-detect-terminated-inputs output #'detached-python-end-fence-parser)
+      (detached--python-filter-fences output))
+    output))
 
 (defun detached-python-output-parser (process-id)
   "Parse the output of the process with PROCESS-ID."

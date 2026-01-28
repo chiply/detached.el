@@ -187,7 +187,7 @@ Otherwise, find all occurrences matching the generic pattern."
 
 (defun detached-ob-shell-preoutput-filter (output)
   "Filter to extract data from OUTPUT and also modify it."
-  (when-let ((is-babel org-babel-comint-async-indicator))
+  (when (eq 'ob-shell (detached-process-origin (detached-buffer-process-id)))
     (detached-detect-running-inputs output #'detached-ob-shell-start-fence-parser)
     (detached-detect-terminated-inputs output #'detached-ob-shell-end-fence-parser))
   output)
@@ -248,7 +248,8 @@ Otherwise, find all occurrences matching the generic pattern."
 
 (defun detached-ob-python-preoutput-filter (output)
   "Filter to extract data from OUTPUT and also modify it."
-  (when-let ((is-babel org-babel-comint-async-indicator))
+  (when-let* ((process-id (detached-buffer-process-id))
+               (is-ob-python (eq 'ob-python (detached-process-origin process-id))))
     (detached-detect-running-inputs output #'detached-ob-python-start-fence-parser)
     (detached-detect-terminated-inputs output #'detached-ob-python-end-fence-parser))
   output)
