@@ -1092,7 +1092,6 @@ Extract from the database or parse it from process output."
   (detached-org-setup)
 
   ;; 3) Enable auto monitoring
-  ;; TODO: Something goes wrong with the first processes launched on an empty database, needs debugging
   (detached-monitor-setup))
 
 (defun detached-setup-core ()
@@ -2210,7 +2209,7 @@ Returns the filtered output string."
     (define-key map (kbd "K") 'detached-terminate-process)
     (define-key map (kbd "l") 'detached-ui-list-processes)
     (define-key map (kbd "n") 'detached-edit-process-note)
-    (define-key map (kbd "o") 'detached-org-view-process)
+    (define-key map (kbd "o") 'detached-org-show-process)
     (define-key map (kbd "s") 'detached-shell)
     (define-key map (kbd "t") 'detached-tail-process)
     (define-key map (kbd "v") 'detached-view-process)

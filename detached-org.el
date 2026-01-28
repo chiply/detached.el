@@ -57,7 +57,7 @@
 ;;;; Variables
 
 (defcustom detached-org-header-args
-  '((shell . (:results output :session "default" :async t :detached t :detached-context 20)))
+  '((shell . (:results output :session "default" :async t :detached t :detached-tail 20)))
   "Alist of language-specific header arguments for detached org babel blocks.
 Each entry is (LANGUAGE . PLIST) where PLIST contains the header arguments."
   :type '(alist :key-type symbol
@@ -148,7 +148,7 @@ Returns the result content as a string, or nil if no result exists."
   (save-excursion
     (let* ((element (org-element-at-point))
             (type (org-element-type element)))
-      
+
       ;; If on source block, move to its result
       (when (eq type 'src-block)
         (goto-char (org-element-begin element))
@@ -157,7 +157,7 @@ Returns the result content as a string, or nil if no result exists."
           (forward-line 1)
           (setq element (org-element-at-point)
             type (org-element-type element))))
-      
+
       ;; Extract content
       (when (memq type '(example-block fixed-width src-block))
         (string-trim (org-element-property :value element))))))
@@ -177,6 +177,61 @@ Returns the result content as a string, or nil if no result exists."
         (org-babel-insert-result uuid))
       (apply fn args))))
 
+(defun detached-org--filter-result (result header-args)
+  "Filter RESULT based on HEADER-ARGS parameters.
+
+Supports the following header arguments:
+- :detached-tail N - Show last N lines
+- :detached-head N - Show first N lines
+- :detached-start N - Start from line N (1-indexed)
+- :detached-end N - End at line N (1-indexed)
+
+When both :detached-head and :detached-tail are specified, shows
+the first N and last M lines with '...' separator in between."
+  (let* ((tail-lines (cdr (assq :detached-tail header-args)))
+          (head-lines (cdr (assq :detached-head header-args)))
+          (start-line (cdr (assq :detached-start header-args)))
+          (end-line (cdr (assq :detached-end header-args)))
+          (lines (split-string result "\n" t)))
+
+    (cond
+      ;; Both head and tail specified - show both with separator
+      ((and head-lines tail-lines)
+        (let* ((head-lines-num (string-to-number head-lines))
+                (tail-lines-num (string-to-number tail-lines))
+                (total-lines (length lines))
+                (head-part (seq-take lines head-lines-num))
+                (tail-part (last lines tail-lines-num)))
+          ;; Only add separator if there are omitted lines
+          (if (> total-lines (+ head-lines-num tail-lines-num))
+            (string-join (append head-part '("...") tail-part) "\n")
+            (string-join lines "\n"))))
+
+      ;; Only tail specified
+      (tail-lines
+        (string-join (last lines (string-to-number tail-lines)) "\n"))
+
+      ;; Only head specified
+      (head-lines
+        (string-join (seq-take lines (string-to-number head-lines)) "\n"))
+
+      ;; Start and/or end specified
+      ((or start-line end-line)
+        (let* ((start-idx (if start-line
+                            (1- (string-to-number start-line))
+                            0))
+                (end-idx (if end-line
+                           (string-to-number end-line)
+                           (length lines))))
+          ;; Handle out of bounds gracefully
+          (if (>= start-idx (length lines))
+            ""  ;; Return empty string if start is beyond end
+            (let ((selected-lines (seq-subseq lines start-idx (min end-idx (length lines)))))
+              (string-join selected-lines "\n")))))
+
+      ;; No filtering
+      (t result))))
+
 (defun detached-org-babel-insert-result (fn &rest args)
   "Limit the output that was generated from FN with ARGS."
   (pcase-let* ((`(,result ,result-params ,info ,hash ,lang ,exec-time) args)
@@ -186,51 +241,47 @@ Returns the result content as a string, or nil if no result exists."
                 (header-args (nth 2 info)))
     (if (not (equal "t" (cdr (assq :detached header-args))))
       (apply fn args)
-      (let* ((num-lines (cdr (assq :detached-context header-args)))
-              (only-detached-uuid-regexp (rx "detached-process:"
-                                           (group (regexp "[0-9a-fA-F-]+"))
-                                           ":"
-                                           (group (regexp "[0-9]+"))
-                                           ":"
-                                           (group (regexp "[0-9]+"))
-                                           ":"
-                                           (group (regexp "[0-9]+"))
-                                           string-end))
+      (let* ((only-detached-uuid-regexp (rx "detached-process:"
+                                          (group (regexp "[0-9a-fA-F-]+"))
+                                          ":"
+                                          (group (regexp "[0-9]+"))
+                                          ":"
+                                          (group (regexp "[0-9]+"))
+                                          ":"
+                                          (group (regexp "[0-9]+"))
+                                          string-end))
               (original-results (detached-org-get-babel-result))
               (modified-result
-                (if num-lines
-                  ;; TODO: The ansi-color apply shouldn't be here
-                  (ansi-color-apply
-                    (string-join (last (split-string result "\n" t) num-lines) "\n"))
-                  result)))
+                ;; TODO: The ansi-color apply shouldn't be here
+                (ansi-color-apply
+                  (detached-org--filter-result result header-args))))
         (if (string-match only-detached-uuid-regexp result)
           (apply fn args)
           (if-let ((uuid (detached-org-extract-uuid original-results)))
             ;; keep the uuid of the original content
             (setq modified-result
-              (format "%s\n%s" uuid modified-result))
+              (format "%s\n%s" modified-result uuid))
+            ;; no previous uuid
             (setq modified-result result))
-          (apply fn `(,modified-result ,result-params ,info ,hash ,lang ,exec-time)))))))
+          (apply fn (list modified-result result-params info hash lang exec-time)))))))
 
 (defun detached-org-setup ()
   "Setup integration with `org'."
   (advice-add 'org-babel-insert-result :around #'detached-org-babel-insert-result)
   (advice-add 'org-babel-remove-result :around #'detached-org-babel-remove-result))
 
-;;;; Commands
-
-(defun detached-org-view-process (process-id &optional session-name)
-  "Generate an org-mode buffer with source blocks from PROCESS-ID's
-inputs/outputs.  Opens a new buffer with a Process ID heading and
-properties.
+(defun detached-org-show-process (process-id &optional session-name)
+  "Show PROCESS-ID's outputs as org source blocks in a new buffer.
+Displays as a heading with PROCESS-ID and properties in a new
+buffer.
 
 With double prefix argument, prompt for SESSION-NAME to use in the org
   babel blocks."
   (interactive (list (detached-select-process-dwim)
                  (when (equal current-prefix-arg '(16))
-                   (read-string "Session name: "))))
-  (let* ((buffer (get-buffer-create
-                   (detached--get-buffer-name 'org))))
+                   (read-string "Session name: ")))
+    org-mode)
+  (let* ((buffer (get-buffer-create (detached--get-buffer-name 'org-results))))
     (detached-parse-process-output process-id)
     (with-current-buffer buffer
       (erase-buffer)
@@ -342,7 +393,7 @@ Returns nil if metadata is not found."
               (result-params
                 (cdr (assq :result-params params)))
               (default-directory (detached-input-working-directory input-id)))
-	    (org-babel-insert-result
+        (org-babel-insert-result
           modified-output result-params info)))))
 
 (defun detached-org--generate-babel-blocks (process-id session-name level)
@@ -355,7 +406,7 @@ Returns the generated content as a string."
          (process-note (detached-process-note process-id)))
     (with-temp-buffer
       (org-mode)
-      
+
       ;; Insert heading with properties
       (insert (make-string level ?*))
       (if-let* ((note-title (detached-note-title process-note)))
@@ -378,31 +429,31 @@ Returns the generated content as a string."
       (when-let* ((note-content (detached-note-content process-note))
                    (not-empty (not (string-empty-p note-content))))
         (insert (format "%s\n\n" note-content)))
-      
+
       ;; Iterate through inputs
       (dolist (input inputs)
         (let* ((command (plist-get input :command))
                 (input-id (plist-get input :id))
                 (working-dir (plist-get input :working-directory)))
-          
+
           ;; Insert source block
           (insert (format "#+begin_src %s :dir %s\n" language (or working-dir "~")))
           (insert (string-trim command))
           (insert "\n#+end_src\n")
-          
+
           ;; Use org-babel-insert-result to insert the output
           (save-excursion
             (forward-line -1)  ; Move back to the #+end_src line
-            (org-babel-insert-result 
+            (org-babel-insert-result
               (detached-org-uuid input-id)))
-          
+
           ;; Move to end of buffer for next block
           (goto-char (point-max))
           (insert "\n")))
 
       ;; Update the content of the blocks
       (detached-org-update-babel-result 'all)
-      
+
       ;; Return buffer contents as string
       (buffer-string))))
 
