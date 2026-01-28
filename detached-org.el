@@ -419,44 +419,6 @@ Returns the generated content as a string."
     (seq-partition plist 2)
     " "))
 
-(defun detached-org--extract-output (org-uuid &optional prompt-regexp)
-  "Extract the output related to ORG-UUID from the process."
-  ;; TODO: Deprecate this one
-  (when-let* ((process-id (detached-org-process-id org-uuid))
-               (input-id (detached-org-input-id org-uuid)))
-    (let ((begin nil)
-           (end nil)
-           (result nil)
-           (completed t))
-      (with-temp-buffer
-        (insert (detached-process-output process-id))
-        (goto-char (point-min))
-        ;; Find the start of the identifier
-        (when (re-search-forward (concat "start_" org-uuid "\n") nil t)
-          (setq begin (match-end 0))
-          ;; Find the end of the identifier
-          (if (re-search-forward (concat ".*" "end_" org-uuid) nil t)
-            ;; Extract the text in between
-            (progn
-              (setq end (match-beginning 0))
-              (setq result (buffer-substring begin end)))
-            ;; Process terminated and didn't output the end message to the log
-            ;; Extract to end of log
-            (setq completed nil)
-            (setq end (point-max))
-            (setq result (buffer-substring begin end)))))
-      (when (and result prompt-regexp)
-        (setq result
-          (org-trim
-            (string-join
-              (mapcar #'org-trim (org-babel-comint--prompt-filter result prompt-regexp))
-              "\n")
-            "\n")))
-      `(:input-id ,input-id
-         :completed ,completed
-         ;; :prompt ">" ;; TODO: Is this needed?
-         :output ,result))))
-
 ;;;; Minor modes
 
 (defvar detached-org-mode-map
