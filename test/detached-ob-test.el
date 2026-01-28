@@ -74,6 +74,19 @@ Try multiple locations in order:
                     '((:uuid "fa13d143-1919-496f-a244-a56c5e5bf4c7:24:85:1" :id 85)))))
     (should result)))
 
+(ert-deftest detached-test-ob-shell-incomplete-output ()
+  "Verify that parsing the output for incomplete output works."
+  (let* ((log (detached-ob-test-resource "ob_shell_incomplete_output.log"))
+          (output
+            (with-temp-buffer
+              (insert-file-contents log)
+              (buffer-string)))
+          (results (detached-ob-shell-end-fence-parser output)))
+    (detached-ob--handle-incomplete-results results
+      #'detached-ob-shell-start-fence-parser
+      #'detached-ob-shell-extract-fenced-output)
+    (detached-ob-shell-end-fence-parser output)))
+
 ;;;;; ob-python
 
 (ert-deftest detached-ob-python-test-shell-parsing ()

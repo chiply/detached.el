@@ -1,0 +1,42 @@
+total 172K
+drwxrwxrwt 27 root     root        16K Jan 28 10:48 .
+drwxr-xr-x 26 root     root       4.0K Dec  3 11:51 ..
+drwx------  2 s0000034 linuxusers 4.0K Jan 28 10:48 babel-456iR8
+drwxr-xr-x  2 s0000034 linuxusers 4.0K Jan 28 10:48 babel-stable-474
+-rwxr-xr-x  1 s0000034 linuxusers    0 Jan 27 16:43 dazel_02.01_425935c802f90f6ded7987d287738b78.lock
+-rw-------  1 s0000034 linuxusers  13K Jan 27 09:01 emacs-async-comp-tramp-loaddefs.el-4Mecvi.el
+drwxrwxrwt  2 root     root       4.0K Jan 26 11:51 .font-unix
+-rw-------  1 s0000034 linuxusers    0 Jan 26 11:52 gdm3-config-err-NDvVGe
+drwxrwxrwt  2 root     root       4.0K Jan 26 11:52 .ICE-unix
+-rw-------  1 s0000034 linuxusers 3.7K Jan 28 07:56 krb5cc_1283467158
+drwx------  2 s0000034 linuxusers 4.0K Jan 28 09:44 .org.chromium.Chromium.cB3Dzf
+drwx------  2 s0000034 linuxusers 4.0K Jan 27 11:42 pyright-232145-o0whBvARmYbj
+drwx------  2 s0000034 linuxusers 4.0K Jan 27 15:56 pyright-312970-P61qudDUZRb0
+drwx------  2 s0000034 linuxusers 4.0K Jan 26 11:53 scoped_dir4oKX3A
+drwx------  6 root     root       4.0K Jan 27 02:36 snap-private-tmp
+drwx------  3 root     root       4.0K Jan 26 11:51 systemd-private-525d33bace9d49ee90049160ced808de-bluetooth.service-DriT5a
+drwx------  3 root     root       4.0K Jan 26 11:51 systemd-private-525d33bace9d49ee90049160ced808de-bolt.service-zykDz4
+drwx------  3 root     root       4.0K Jan 26 11:51 systemd-private-525d33bace9d49ee90049160ced808de-colord.service-TJ28yT
+drwx------  3 root     root       4.0K Jan 26 12:49 systemd-private-525d33bace9d49ee90049160ced808de-fwupd.service-k3kKLx
+drwx------  3 root     root       4.0K Jan 26 11:51 systemd-private-525d33bace9d49ee90049160ced808de-iio-sensor-proxy.service-Hv8Zj1
+drwx------  3 root     root       4.0K Jan 26 11:51 systemd-private-525d33bace9d49ee90049160ced808de-ModemManager.service-9oLJmT
+drwx------  3 root     root       4.0K Jan 26 11:51 systemd-private-525d33bace9d49ee90049160ced808de-polkit.service-mjiqfk
+drwx------  3 root     root       4.0K Jan 26 11:51 systemd-private-525d33bace9d49ee90049160ced808de-power-profiles-daemon.service-1HpVJy
+drwx------  3 root     root       4.0K Jan 26 11:51 systemd-private-525d33bace9d49ee90049160ced808de-switcheroo-control.service-TDy1WV
+drwx------  3 root     root       4.0K Jan 26 11:51 systemd-private-525d33bace9d49ee90049160ced808de-systemd-logind.service-8KMzhu
+drwx------  3 root     root       4.0K Jan 26 11:51 systemd-private-525d33bace9d49ee90049160ced808de-systemd-oomd.service-Zyramy
+drwx------  3 root     root       4.0K Jan 26 11:51 systemd-private-525d33bace9d49ee90049160ced808de-systemd-resolved.service-VplWvU
+drwx------  3 root     root       4.0K Jan 26 11:51 systemd-private-525d33bace9d49ee90049160ced808de-systemd-timesyncd.service-T61hWr
+drwx------  3 root     root       4.0K Jan 26 11:51 systemd-private-525d33bace9d49ee90049160ced808de-upower.service-83u7iW
+-rw-------  1 s0000034 linuxusers   81 Jan 27 14:09 tmp32u8us64_docker_command.sh
+-rw-------  1 s0000034 linuxusers  510 Jan 27 14:14 tmp8sy76has_docker_command.sh
+-rw-------  1 s0000034 linuxusers  510 Jan 27 14:14 tmp90lz8hml_docker_command.sh
+-rw-------  1 s0000034 linuxusers  445 Jan 27 14:13 tmpjahjznz7_docker_command.sh
+-rw-------  1 s0000034 linuxusers  445 Jan 27 14:10 tmplqwhdtlb_docker_command.sh
+-rw-------  1 s0000034 linuxusers   82 Jan 27 14:09 tmpn4rc4vs0_docker_command.sh
+-rw-------  1 s0000034 linuxusers  510 Jan 27 14:13 tmppaksesgu_docker_command.sh
+-rw-------  1 s0000034 linuxusers  371 Jan 27 14:09 tmppblqhil1_docker_command.sh
+drwxrwxrwt  2 root     root       4.0K Jan 26 11:52 .X11-unix
+drwxrwxrwt  2 root     root       4.0K Jan 26 11:51 .XIM-unix
+org_babel_sh_prompt> ob_comint_async_shell_end_detached-process:bf113588-4ae4-404b-87b9-9c12ae84e29c:6:8:2
+org_babel_sh_prompt> 

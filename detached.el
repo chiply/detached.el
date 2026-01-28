@@ -541,8 +541,8 @@ First checks `detached-attach-functions' alist for a mapping.
 If not found, constructs function name as `detached-ORIGIN-attach'
 based on the process origin."
   (let* ((origin (intern (detached--get-process-data process-or-id :origin)))
-         (attach-fn (or (alist-get origin detached-attach-functions)
-                        (intern (format "detached-%s-attach" origin)))))
+          (attach-fn (or (alist-get origin detached-attach-functions)
+                       (intern (format "detached-%s-attach" origin)))))
     attach-fn))
 
 (defun detached-parse-process-output (process-or-id)

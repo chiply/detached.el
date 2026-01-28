@@ -36,11 +36,6 @@
 (require 'ob-python)
 (require 'ob-shell)
 
-;;;;; Forward declarations
-
-(defvar org-babel-sh-prompt)
-(declare-function detached-org--parse-uuid "detached-org" (uuid))
-
 ;;;; Functions
 
 (defun detached-ob-setup ()
@@ -67,18 +62,12 @@
     (define-detached-attach-function ob-python
       :body (pcase-let* ((info (org-babel-get-src-block-info))
                           (`(,_lang ,_body ,params) info)
-                          (python-shell-buffer-name (cdr (assq :session params)))
-                          (buffer (format "*%s*" python-shell-buffer-name)))
+                          (python-shell-buffer-name (cdr (assq :session params))))
               ;; Update current org file
               (detached-org-update-babel-result 'all)
 
               ;; Start or setup a python buffer
               (run-python)
-
-              ;; Make sure to have incomplete output coverted and that initialization has been done
-              (with-current-buffer buffer
-                (setq-local org-babel-python--initialized t)
-                (add-hook 'comint-output-filter-functions #'detached-ob--babel-comint-async-filter nil t))
 
               ;; Initialize python session
               (org-babel-python-initiate-session python-shell-buffer-name))))
@@ -123,17 +112,7 @@
               (when (and (not (string= session "none"))
                       (not (org-babel-comint-buffer-livep session)))
                 (save-window-excursion
-                  (shell session)))
-
-              ;; Configure session buffer
-              (when-let* ((buffer (detached-process-buffer process-id)))
-                (with-current-buffer buffer
-                  (add-hook 'comint-output-filter-functions #'detached-ob--babel-comint-async-filter nil t)
-                  (setq-local
-                    org-babel-comint-prompt-regexp-old comint-prompt-regexp
-                    comint-prompt-regexp
-                    (concat "^" (regexp-quote org-babel-sh-prompt)
-                      " *")))))
+                  (shell session))))
       :overrides (((symbol-function #'org-babel-comint-wait-for-output) #'ignore))))
 
   ;; Functions
@@ -148,100 +127,7 @@
   ;; Advices
   (advice-add 'org-babel-sh-evaluate :around #'detached-ob--id-uuid))
 
-;;;; Support functions
-
-(defun detached-ob--babel-ended-uuids (output)
-  "Return all the ended uuids in OUTPUT."
-  (let* ((regexp (rx "end_detached-process:" (group (regexp ".*?")) ":" (regexp ".*")))
-          (uuids nil))
-    (with-temp-buffer
-      (insert output)
-      (goto-char (point-min))
-      (while (re-search-forward regexp nil t)
-        (push (string-remove-prefix "end_" (match-string 0)) uuids)))
-    uuids))
-
-(defun detached-ob--babel-incomplete-uuids (uuids)
-  "From the list of UUIDS return the ones that has incomplete output."
-  (thread-last uuids
-    (seq-remove
-      (lambda (uuid)
-        (when-let* ((process-id (detached-org-process-id uuid))
-                     (buffer (detached-process-buffer process-id)))
-          (with-current-buffer buffer
-            ;; Here we first make sure that
-            ;; org-babel-comint-async-filter has
-            ;; been setup, otherwise we need to
-            ;; handle all ended uuids. If its
-            ;; there we only need to bother with
-            ;; the ones that have a missing start
-            ;; header in the comint buffer
-            (when (member 'org-babel-comint-async-filter comint-output-filter-functions)
-              (save-excursion
-                (goto-char (point-min))
-                (search-forward (concat "start_" uuid) nil t))
-              uuids)))))))
-
-(defun detached-ob--babel-comint-async-filter (output)
-  "Search through OUTPUT and act on ended commands."
-  ;; TODO: Re-use code here
-  (when-let* ((uuids (detached-ob--babel-ended-uuids output))
-               (incomplete-uuids (detached-ob--babel-incomplete-uuids uuids)))
-    (seq-do (lambda (uuid)
-              (when-let ((parsing-succesful (detached-ob--parse-result uuid))
-                          (buffer (detached-org-buffer uuid)))
-                (with-current-buffer buffer
-                  (save-excursion
-                    (when (detached-org-goto-src-block uuid)
-                      (detached-org-update-babel-result))))))
-      incomplete-uuids)))
-
-(defun detached-ob--parse-result (org-uuid)
-  "Return t if parsing of the output of ORG-UUID is successful."
-  ;; TODO: Deprecate function
-  (if-let ((output (detached-org-output org-uuid)))
-    output
-    ;; Parsing of process output to get the output for the org-uuid
-    (when-let* ((process-id (detached-org-process-id org-uuid))
-                 (parsed-result
-                   (detached-org--extract-output
-                     org-uuid
-                     (pcase (detached-process-origin process-id)
-                       ('ob-shell (progn (require 'ob-shell) org-babel-sh-prompt))
-                       ('ob-python "^>>> ")
-                       (_ nil)))))
-      (pcase-let* ((`(,_ ,input-id)
-                     (detached-org--parse-uuid org-uuid)))
-        ;; Only add output to database if completed is true
-        (when (plist-get parsed-result :completed)
-          (detached-add-output
-            :output (plist-get parsed-result :output)
-            :input-id input-id))))))
-
-(defun detached-ob--id-uuid (fn &rest args)
-  "Advice to alter the uuid to use before calling FN with ARGS."
-  (pcase-let* ((`(,session ,body ,_params ,_stdin ,_cdmline) args))
-    (if-let ((process-id
-               (and session
-                 (with-current-buffer session
-                   (detached-buffer-process-id))))
-              (working-directory
-                (and session
-                  (with-current-buffer session
-                    default-directory))))
-      (cl-letf* ((input-id
-                   (detached-add-input
-                     :command body
-                     :process-id process-id
-                     :working-directory working-directory))
-                  (_ (with-current-buffer session
-                       (detached-collect-metadata input-id)))
-                  ((symbol-function #'org-id-uuid)
-                    (lambda () (detached-org-uuid input-id))))
-        (apply fn args))
-      (apply fn args))))
-
-;;;;; WIP
+;;;;; Shell
 
 (defun detached-ob-shell-start-fence-parser (output &optional inputs)
   "Parse start fence from OUTPUT.
@@ -257,11 +143,20 @@ Otherwise, find all occurrences matching the generic pattern."
   "Parse end fence from OUTPUT.
 If INPUTS is provided, parse sequentially for each detached-input object.
 Otherwise, find all occurrences matching the generic pattern."
-  (detached-comint-end-fence-parser
-    output
-    "org_babel_sh_prompt>[^\n]*ob_comint_async[^\n]*end_detached-process:%s"
-    "org_babel_sh_prompt>[^\n]*ob_comint_async[^\n]*end_detached-process:\\([^:\n]+:[^:\n]+:[^:\n]+:[^:\n]+\\)"
-    inputs))
+  (let ((results
+          (detached-comint-end-fence-parser
+            output
+            "org_babel_sh_prompt>[^\n]*ob_comint_async[^\n]*end_detached-process:%s"
+            "org_babel_sh_prompt>[^\n]*ob_comint_async[^\n]*end_detached-process:\\([^:\n]+:[^:\n]+:[^:\n]+:[^:\n]+\\)"
+            inputs)))
+
+    ;; Process results to handle incomplete outputs
+    (detached-ob--handle-incomplete-results
+      results
+      #'detached-ob-shell-start-fence-parser
+      #'detached-ob-shell-extract-fenced-output)
+
+    results))
 
 (defun detached-ob-shell-extract-fenced-output (output inputs)
   "TBD"
@@ -321,11 +216,20 @@ Otherwise, find all occurrences matching the generic pattern."
   "Parse end fence from OUTPUT.
 If INPUTS is provided, parse sequentially for each detached-input object.
 Otherwise, find all occurrences matching the generic pattern."
-  (detached-comint-end-fence-parser
-    output
-    "ob_comint_async[^\n]*end_detached-process:%s"
-    "ob_comint_async[^\n]*end_detached-process:\\([^:\n]+:[^:\n]+:[^:\n]+:[^:\n]+\\)"
-    inputs))
+  (let ((results
+          (detached-comint-end-fence-parser
+            output
+            "ob_comint_async[^\n]*end_detached-process:%s"
+            "ob_comint_async[^\n]*end_detached-process:\\([^:\n]+:[^:\n]+:[^:\n]+:[^:\n]+\\)"
+            inputs)))
+
+    ;; Process results to handle incomplete outputs
+    (detached-ob--handle-incomplete-results
+      results
+      #'detached-ob-python-start-fence-parser
+      #'detached-ob-python-extract-fenced-output)
+
+    results))
 
 (defun detached-ob-python-extract-fenced-output (output inputs)
   "TBD"
@@ -356,6 +260,64 @@ Otherwise, find all occurrences matching the generic pattern."
                (is-session (detached-process-session-p process-id)))
     (add-hook 'comint-preoutput-filter-functions #'detached-ob-python-preoutput-filter t t))
   (detached--enable-in-buffer))
+
+;;;; Support functions
+
+(defun detached-ob--id-uuid (fn &rest args)
+  "Advice to alter the uuid to use before calling FN with ARGS."
+  (pcase-let* ((`(,session ,body ,_params ,_stdin ,_cdmline) args))
+    (if-let ((process-id
+               (and session
+                 (with-current-buffer session
+                   (detached-buffer-process-id))))
+              (working-directory
+                (and session
+                  (with-current-buffer session
+                    default-directory))))
+      (cl-letf* ((input-id
+                   (detached-add-input
+                     :command body
+                     :process-id process-id
+                     :working-directory working-directory))
+                  (_ (with-current-buffer session
+                       (detached-collect-metadata input-id)))
+                  ((symbol-function #'org-id-uuid)
+                    (lambda () (detached-org-uuid input-id))))
+        (apply fn args))
+      (apply fn args))))
+
+(defun detached-ob--handle-incomplete-results (results start-fence-parser-fn
+                                                input-output-parser-fn)
+  "Handle incomplete RESULTS by checking if start fence exists in buffer.
+START-FENCE-PARSER is a function to check for the start fence.
+OUTPUT-EXTRACTOR is a function to extract the fenced output.
+For each result, if start fence is not found in the buffer, extract output
+and update org buffer."
+  (seq-do
+    (lambda (result)
+      (detached-debug-message 'debug "ob-incomplete-output" "investigate result: %s" result)
+      (when-let* ((input-uuid (plist-get result :uuid))
+                   (input (detached-input-uuid-to-input input-uuid))
+                   (process (detached-input-uuid-to-process input-uuid))
+                   (buffer (detached-process-buffer process 'attach)))
+        (with-current-buffer buffer
+          (detached-debug-message 'debug "ob-incomplete-output" "investigate input: %s" input-uuid)
+          ;; Check if start fence exists in buffer
+          (let ((buffer-output (buffer-substring-no-properties (point-min) (point-max))))
+            (unless (funcall start-fence-parser-fn buffer-output (list result))
+              (detached-debug-message 'debug "ob-incomplete-output" "start fence not found for input: %s" input-uuid)
+              ;; Start fence not found - handle output ourselves by accessing full process output
+              (when-let* ((extracted-outputs
+                            (funcall input-output-parser-fn (detached-process-output process) (list input)))
+                           (extracted-output (car extracted-outputs))
+                           (org-buffer (detached-org-buffer input-uuid)))
+                (detached-debug-message 'debug "ob-incomplete-output" "org buffer updated by detached for: %s" input-uuid)
+                ;; Update org buffer
+                (with-current-buffer org-buffer
+                  (save-excursion
+                    (when (detached-org-goto-src-block input-uuid)
+                      (detached-org-update-babel-result))))))))))
+    results))
 
 (provide 'detached-ob)
 
