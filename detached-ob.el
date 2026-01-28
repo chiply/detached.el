@@ -36,6 +36,11 @@
 (require 'ob-python)
 (require 'ob-shell)
 
+;;;;; Forward declarations
+
+(defvar detached-org-babel-execute:python-enabled)
+(defvar detached-org-babel-execute:shell-enabled)
+
 ;;;; Functions
 
 (defun detached-ob-setup ()

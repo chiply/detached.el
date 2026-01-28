@@ -329,23 +329,21 @@ Returns nil if metadata is not found."
 (defun detached-org--insert-result (org-uuid)
   "Insert ORG-UUIDs result in the current buffer."
   (save-excursion
-    (let* ((input-id (detached-input-id
-                       (detached-input-uuid-to-input org-uuid))))
-      (when (detached-org-goto-src-block org-uuid)
-        (let* ((input (detached-input-uuid-to-input org-uuid))
-                (input-id (detached-input-id input))
-                (output (detached-input-output input-id))
-                (modified-output
-                  (if (detached-input-terminated-p input-id)
-                    output
-                    (format "%s\n👷" output)))
-                (info (org-babel-get-src-block-info))
-                (params (nth 2 info))
-                (result-params
-                  (cdr (assq :result-params params)))
-                (default-directory (detached-input-working-directory input-id)))
-	      (org-babel-insert-result
-            modified-output result-params info))))))
+    (when (detached-org-goto-src-block org-uuid)
+      (let* ((input (detached-input-uuid-to-input org-uuid))
+              (input-id (detached-input-id input))
+              (output (detached-input-output input-id))
+              (modified-output
+                (if (detached-input-terminated-p input-id)
+                  output
+                  (format "%s\n👷" output)))
+              (info (org-babel-get-src-block-info))
+              (params (nth 2 info))
+              (result-params
+                (cdr (assq :result-params params)))
+              (default-directory (detached-input-working-directory input-id)))
+	    (org-babel-insert-result
+          modified-output result-params info)))))
 
 (defun detached-org--generate-babel-blocks (process-id session-name level)
   "Generate babel blocks for PROCESS-ID with SESSION-NAME at heading LEVEL.

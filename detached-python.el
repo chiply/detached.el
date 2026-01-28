@@ -32,6 +32,10 @@
 (require 'detached)
 (require 'python)
 
+;;;;; Forward declarations
+
+(defvar detached-run-python-enabled)
+
 ;;;; Functions
 
 (defun detached-python-setup ()
