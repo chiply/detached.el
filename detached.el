@@ -207,6 +207,13 @@ Each function takes OUTPUT and INPUTS, returns list of results.")
   "Alist of (ORIGIN . FUNCTION) for parsing process output.
 Each function takes PROCESS-ID and parses its complete output.")
 
+(defvar detached-attach-functions nil
+  "Alist of (ORIGIN . FUNCTION) for attaching to processes.
+Each entry maps an origin symbol to an attach function.
+If an origin is not found in this alist, the function falls back to
+constructing the function name as `detached-ORIGIN-attach'.
+Only add entries here for origins that differ from this pattern.")
+
 ;;;;; Private
 
 (defvar detached--process-config nil
@@ -413,17 +420,12 @@ Accepts the following ARGS:
           (process-directory (file-name-as-directory (detached--get-process-directory host))))
     (with-connection-local-variables
       (detached-debug-message 'debug "create" "process with following config: %s" detached--process-config)
-      (let* ((attach-fn
-               (if-let ((attach (detached--get-process-config :attach)))
-                 attach
-                 (intern (format "detached-%s-attach" (detached--get-process-config :origin)))))
-              (process-type (or (detached--get-process-config :process-type) 'command))
+      (let* ((process-type (or (detached--get-process-config :process-type) 'command))
               (process-id
                 (detached-add-process
                   :origin (detached--get-process-config :origin)
                   :directory process-directory
-                  :name (detached--get-process-config :name)
-                  :attach-fn attach-fn))
+                  :name (detached--get-process-config :name)))
               (input-id (detached-add-input
                           :type process-type
                           :command command
@@ -534,8 +536,14 @@ Each collector is responsible for calling `detached-add-metadata' itself."
   (detached--get-process-data process-or-id :working-directory))
 
 (defun detached-process-attach-fn (process-or-id)
-  "Return the attach function for PROCESS-OR-ID."
-  (intern (detached--get-process-data process-or-id :attach-fn)))
+  "Return the attach function for PROCESS-OR-ID.
+First checks `detached-attach-functions' alist for a mapping.
+If not found, constructs function name as `detached-ORIGIN-attach'
+based on the process origin."
+  (let* ((origin (intern (detached--get-process-data process-or-id :origin)))
+         (attach-fn (or (alist-get origin detached-attach-functions)
+                        (intern (format "detached-%s-attach" origin)))))
+    attach-fn))
 
 (defun detached-parse-process-output (process-or-id)
   "Parse the output of the PROCESS-OR-ID."
@@ -797,10 +805,10 @@ Optionally check if it fulfill the predicate."
 
 ;;;;; Adders
 
-(cl-defun detached-add-process (&key origin directory name attach-fn)
+(cl-defun detached-add-process (&key origin directory name)
   "Add process to detached database.
 ORIGIN and DIRECTORY are required.
-NAME and ATTACH-FN are optional."
+NAME is optional."
   (cl-check-type origin (not null) "origin is required")
   (cl-check-type directory (not null) "directory is required")
 
@@ -809,8 +817,6 @@ NAME and ATTACH-FN are optional."
                     :directory (expand-file-name directory))))
     (when name
       (setq process (plist-put process :name name)))
-    (when attach-fn
-      (setq process (plist-put process :attach-fn (symbol-name attach-fn))))
     (detached-debug-message 'debug "add" "process with content: %s" process)
     (detached-db-add-process process)))
 
