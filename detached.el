@@ -2244,15 +2244,21 @@ Returns detached-input-id on success, nil on error."
 
 (defun detached-parse-input-output (input-or-id)
   "Parse the output of the INPUT-OR-ID."
-  (when-let* ((input-id (detached-input-id input-or-id))
-               (process-id (detached-input-process-id input-or-id))
-               (process-origin (detached-process-origin process-id))
-               (parser (detached-input-output-parser process-origin))
-               (output (detached-process-output process-id)))
-    (when-let ((result
-                 (car
-                   (funcall parser output `(,input-id)))))
-      (plist-get result :output))))
+  ;; For commands we can simply return the process output
+  (if-let* ((input-id (detached-input-id input-or-id))
+             (process-id (detached-input-process-id input-or-id))
+             (is-command (detached-process-command-p process-id)))
+    (detached-process-output process-id)
+    ;; For sessions we need to do parsing of the process output
+    (when-let* ((input-id (detached-input-id input-or-id))
+                 (process-id (detached-input-process-id input-or-id))
+                 (process-origin (detached-process-origin process-id))
+                 (parser (detached-input-output-parser process-origin))
+                 (output (detached-process-output process-id)))
+      (when-let ((result
+                   (car
+                     (funcall parser output `(,input-id)))))
+        (plist-get result :output)))))
 
 (defun detached-input-output-parser (process-origin)
   "Get the input parser function for process-origin."
