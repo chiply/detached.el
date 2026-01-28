@@ -214,7 +214,8 @@ Uses the output from the first input of the process."
 
 (defun detached-db-get-process-inputs (process-id)
   "Return the inputs for the process with PROCESS-ID.
-Each input includes input_number and uuid (process_uuid:process_id:input_id:input_number)."
+Each input includes input_number and uuid
+\(process_uuid:process_id:input_id:input_number)."
   (detached-db-get "SELECT
                        i.*,
                        (SELECT COUNT(*)
@@ -424,7 +425,7 @@ Returns the number of rows updated."
 ;;;;; Predicates
 
 (defun detached-db-process-terminated-p (process-id)
-  "Return t if the first input to PROCESS-ID has status 'terminated'."
+  "Return t if the first input to PROCESS-ID has status \\='terminated\\='."
   (let ((query "SELECT status
                 FROM inputs
                 WHERE process_id = ?
@@ -435,7 +436,7 @@ Returns the number of rows updated."
         (string= (caar result) "terminated")))))
 
 (defun detached-db-process-initialized-p (process-id)
-  "Return t if the first input to PROCESS-ID has status 'initialized'."
+  "Return t if the first input to PROCESS-ID has status \\='initialized\\='."
   (let ((query "SELECT status
                 FROM inputs
                 WHERE process_id = ?

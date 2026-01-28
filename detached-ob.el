@@ -39,6 +39,7 @@
 ;;;;; Forward declarations
 
 (defvar org-babel-sh-prompt)
+(declare-function detached-org--parse-uuid "detached-org" (uuid))
 
 ;;;; Functions
 

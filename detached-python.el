@@ -84,7 +84,8 @@
     (detached-python-fence-input-str detached-input-id python-substring)))
 
 (defun detached-python-fence-input-str (input-id str)
-  "Return modification of STR with proper fencing including timestamps and exit code."
+  "Return modification of STR with proper fencing.
+Includes timestamps and exit code, using INPUT-ID."
   (let* ((start_identifier (format "start_detached-process:%s" (detached-input-uuid input-id)))
           (end_identifier (format "end_detached-process:%s" (detached-input-uuid input-id))))
     (concat (format "import time; print(\"%s:\" + str(time.time()))\n" start_identifier)
@@ -155,7 +156,8 @@ Otherwise, find all occurrences matching the generic pattern."
   "Extract outputs for INPUTS from OUTPUT buffer.
 Returns an alist of (input-id . extracted-text) pairs.
 INPUTS should be a list of input-ids in sequential order.
-Stops processing if an input is not found, as subsequent inputs won't be found either."
+Stops processing if an input is not found, as subsequent inputs
+won't be found either."
   (let* ((prompt-re (concat "\\(?:" python-shell-prompt-regexp "\\)?"))
           (results (detached-comint-extract-fenced-output
                      output

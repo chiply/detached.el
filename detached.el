@@ -553,7 +553,8 @@ based on the process origin."
 
 (defun detached-process-output-parser (process-or-id)
   "Return the output parser function for PROCESS-OR-ID.
-Looks up the parser in `detached-output-parser-functions' based on process origin."
+Looks up the parser in `detached-output-parser-functions'
+based on process origin."
   (let* ((process-id (detached-process-id process-or-id))
           (origin (detached--get-process-data process-id :origin)))
     (when origin
@@ -1486,7 +1487,7 @@ Optionally use provided BUFFER and NAME."
 		                          t nil)
                                 default-directory))
             (name (or name "shell"))
-            (detached-display-buffer-action display-comint-buffer-action))
+            (detached-display-buffer-action '((category . comint))))
       ;; Attach if there is already a process with the desired name
       (if-let ((process-id
                  (and (not current-prefix-arg)
@@ -2148,7 +2149,7 @@ Optionally create hidden buffer if HIDDEN is t."
 
 (defun detached--output-hide-script-output (output)
   "Remove script signatures from OUTPUT if present.
-Removes 'Script started' header and 'Script done' footer lines.
+Removes \\='Script started\\=' header and \\='Script done\\=' footer lines.
 Returns the filtered output string."
   (when output
     (thread-last output
@@ -2304,7 +2305,8 @@ Returns detached-input-id on success, nil on error."
 ;;;;;; Generic
 
 (defun detached-detect-running-inputs (output parser-fn &optional inputs)
-  "Parse the OUTPUT for running inputs using PARSER-FN and register any that is detected."
+  "Parse OUTPUT for running inputs using PARSER-FN.
+Register any that is detected, optionally provide INPUTS."
   (when-let* ((start-fences (funcall parser-fn output inputs)))
     (seq-do
       (lambda (start-fence)
@@ -2318,9 +2320,8 @@ Returns detached-input-id on success, nil on error."
       start-fences)))
 
 (defun detached-detect-terminated-inputs (output parser-fn &optional inputs)
-  "Parse the OUTPUT for terminated inputs using PARSER-FN and register any that is detected.
-
-Optionally provide INPUTS."
+  "Parse OUTPUT for terminated inputs using PARSER-FN.
+Register any that is detected.  Optionally provide INPUTS."
   (when-let* ((end-fences (funcall parser-fn output inputs)))
     (detached-debug-message 'debug "input-terminated" "terminated inputs: %s" end-fences)
     (seq-do
@@ -2406,7 +2407,9 @@ Assumes point is positioned before the fence to search for."
       (nreverse results))))
 
 (defun detached-comint-start-fence-parser (output start-regexp-format start-regexp &optional inputs)
-  "Parse OUTPUT for detached start fences using match data to determine available groups."
+  "Parse OUTPUT for detached start fences.
+Uses START-REGEXP-FORMAT and START-REGEXP with match data to determine
+available groups.  Optionally provide INPUTS."
   (with-temp-buffer
     (insert output)
     (goto-char (point-min))
@@ -2443,7 +2446,9 @@ Assumes point is positioned before the fence to search for."
         (nreverse results)))))
 
 (defun detached-comint-end-fence-parser (output end-regexp-format end-regexp &optional inputs)
-  "Parse OUTPUT for detached end fences using match data to determine available groups."
+  "Parse OUTPUT for detached end fences.
+Uses END-REGEXP-FORMAT and END-REGEXP with match data to determine
+available groups.  Optionally provide INPUTS."
   (with-temp-buffer
     (insert output)
     (goto-char (point-min))
@@ -2498,7 +2503,8 @@ Assumes point is positioned before the fence to search for."
     (detached--shell-filter-fences output)))
 
 (defun detached-shell-fence-input-str (input-id str)
-  "Return modification of STR with proper fencing including timestamps and exit code."
+  "Return modification of STR with proper fencing.
+Includes timestamps and exit code, using INPUT-ID."
   (let* ((start_identifier (format "start_detached-process:%s" (detached-input-uuid input-id)))
           (end_identifier (format "end_detached-process:%s" (detached-input-uuid input-id))))
     (format "{ trap 'echo \"%s:$(date -u +%%s.%%N):$?\" ; exit 1' INT TERM; echo \"%s:$(date -u +%%s.%%N)\"; %s; _exit_code=$?; echo \"%s:$(date -u +%%s.%%N):$_exit_code\"; }"
@@ -2511,7 +2517,8 @@ Assumes point is positioned before the fence to search for."
   "Extract outputs for INPUTS from OUTPUT buffer.
 Returns an alist of (input-id . extracted-text) pairs.
 INPUTS should be a list of input-ids in sequential order.
-Stops processing if an input is not found, as subsequent inputs won't be found either."
+Stops processing if an input is not found, as subsequent inputs
+won't be found either."
   (detached-comint-extract-fenced-output
     output
     inputs
@@ -2550,7 +2557,7 @@ Otherwise, find all occurrences matching the generic pattern."
 Removes three patterns:
 1. Start fence: start_detached-process:UUID:N
 2. End fence: end_detached-process:UUID:N
-3. Echoed command: { trap 'echo ; }"
+3. Echoed command: { trap \\='echo ; }"
   ;; Remove start fence
   (setq output
     (replace-regexp-in-string
