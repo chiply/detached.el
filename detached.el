@@ -1021,10 +1021,7 @@ Extract from the database or parse it from process output."
   (if-let* ((input-id (detached-input-id input-or-id))
              (output (detached-db-get-input-output input-id)))
     output
-    ;; TODO: Make in progress indicator optional and customizable
-    ;; (format "%s\n🏗️" (or  "") "\n")
-    (detached-parse-input-output input-or-id)
-    ))
+    (detached-parse-input-output input-or-id)))
 
 (defun detached-input-metadatas (input-or-id)
   "Return all the metadatas for the INPUT-OR-ID."
