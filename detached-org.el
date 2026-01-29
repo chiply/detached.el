@@ -87,6 +87,10 @@ fallback language when no specific mapping is found."
   (when (string-match (detached-org--uuid-regexp) str)
     (substring str (match-beginning 0) (match-end 0))))
 
+(defun detached-org-uuid-to-input-uuid (org-uuid)
+  "Convert ORG-UUID to input-uuid."
+  (string-remove-prefix "detached-process:" org-uuid))
+
 (defun detached-org-process-id (org-uuid)
   "Get the PROCESS-ID from the ORG-UUID."
   (detached-process-id
@@ -98,8 +102,15 @@ fallback language when no specific mapping is found."
 
 (defun detached-org-output (org-uuid)
   "Return the output for the ORG-UUID."
-  (detached-input-output
-    (detached-input-uuid-to-input org-uuid)))
+  (when-let* ((input-uuid (detached-org-uuid-to-input-uuid org-uuid))
+               (process (detached-input-uuid-to-process input-uuid))
+               (process-uuid (detached-process-uuid process))
+               (process-id (detached-db-get-process-id process-uuid))
+               (input (detached-input-uuid-to-input input-uuid))
+               (input-id (detached-db-get-input-id
+                           process-id
+                           (detached-input-number input))))
+    (detached-input-output input-id)))
 
 (defun detached-org-metadata (org-uuid)
   "Return the metadata for the ORG-UUID."
@@ -197,31 +208,29 @@ the first N and last M lines with '...' separator in between."
     (cond
       ;; Both head and tail specified - show both with separator
       ((and head-lines tail-lines)
-        (let* ((head-lines-num (string-to-number head-lines))
-                (tail-lines-num (string-to-number tail-lines))
-                (total-lines (length lines))
-                (head-part (seq-take lines head-lines-num))
-                (tail-part (last lines tail-lines-num)))
+        (let* ((total-lines (length lines))
+                (head-part (seq-take lines head-lines))
+                (tail-part (last lines tail-lines)))
           ;; Only add separator if there are omitted lines
-          (if (> total-lines (+ head-lines-num tail-lines-num))
+          (if (> total-lines (+ head-lines tail-lines))
             (string-join (append head-part '("...") tail-part) "\n")
             (string-join lines "\n"))))
 
       ;; Only tail specified
       (tail-lines
-        (string-join (last lines (string-to-number tail-lines)) "\n"))
+        (string-join (last lines tail-lines) "\n"))
 
       ;; Only head specified
       (head-lines
-        (string-join (seq-take lines (string-to-number head-lines)) "\n"))
+        (string-join (seq-take lines head-lines) "\n"))
 
       ;; Start and/or end specified
       ((or start-line end-line)
         (let* ((start-idx (if start-line
-                            (1- (string-to-number start-line))
+                            (1- start-line)
                             0))
                 (end-idx (if end-line
-                           (string-to-number end-line)
+                           end-line
                            (length lines))))
           ;; Handle out of bounds gracefully
           (if (>= start-idx (length lines))
@@ -260,7 +269,7 @@ the first N and last M lines with '...' separator in between."
           (if-let ((uuid (detached-org-extract-uuid original-results)))
             ;; keep the uuid of the original content
             (setq modified-result
-              (format "%s\n%s" modified-result uuid))
+              (format "%s\n%s" uuid modified-result))
             ;; no previous uuid
             (setq modified-result result))
           (apply fn (list modified-result result-params info hash lang exec-time)))))))
