@@ -114,6 +114,25 @@ finally:
         "\n")
       end_identifier)))
 
+(defun detached-python-filter-redundant-prompts (output)
+  "Filter redundant Python REPL prompts from OUTPUT.
+When code is wrapped with extra indentation (e.g., in try/except blocks),
+the Python REPL may print multiple prompts like '>>> >>> >>> ... ... ... 2'.
+This filter converts such lines to '>>> 2' by removing redundant prompts."
+  (let ((lines (split-string output "\n" t)))
+    (mapconcat
+      (lambda (line)
+        (if (string-match "^\\(>>> \\)+\\(\\.\\.\\. \\)*\\(.*\\)" line)
+          ;; Keep only one >>> prompt and the actual content
+          (concat ">>> " (match-string 3 line))
+          ;; If it's just continuation prompts followed by content
+          (if (string-match "^\\(\\.\\.\\. \\)+\\(.*\\)" line)
+            (concat "... " (match-string 2 line))
+            ;; Return line unchanged if it doesn't match
+            line)))
+      lines
+      "\n")))
+
 (defun detached-python-shell-send-region (fn &rest args)
   "Register region as input to detached process before calling FN with ARGS."
   (pcase-let* ((`(,start ,end ,_send-main ,msg ,_no-cookie) args)
@@ -146,6 +165,7 @@ finally:
   (if-let ((process-id (detached-buffer-process-id))
             (is-python (eq 'python (detached-process-origin process-id))))
     (progn
+      (setq output (detached-python-filter-redundant-prompts output))
       (detached-detect-running-inputs output #'detached-python-start-fence-parser)
       (detached-detect-terminated-inputs output #'detached-python-end-fence-parser)
       (detached--python-filter-fences output))
@@ -193,10 +213,13 @@ won't be found either."
     ;; Additinal parsing to remove prompts within the output
     (seq-map
       (lambda (result)
-        (let ((cleaned-output (replace-regexp-in-string
-                                (concat "^" python-shell-prompt-regexp)
-                                ""
-                                (plist-get result :output))))
+        (let* ((output (plist-get result :output))
+                (cleaned-output
+                  (thread-last output
+                    (detached-python-filter-redundant-prompts)
+                    (replace-regexp-in-string
+                      (concat "^" python-shell-prompt-regexp)
+                      ""))))
           (plist-put (copy-sequence result) :output cleaned-output)))
       results)))
 

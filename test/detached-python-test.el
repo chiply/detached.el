@@ -68,7 +68,7 @@ Try multiple locations in order:
               (buffer-string)))
           (result (detached-python-extract-fenced-output output
                     '((:uuid "5d0c1ec1-18fe-4a4a-88bb-ab348b27eaab:22:73:1" :id 73)))))
-    (should (equal '((:input-id 73 :output "first command\n"))
+    (should (equal '((:input-id 73 :output "first command"))
               result))))
 
 (ert-deftest detached-test-python-filter-output ()
