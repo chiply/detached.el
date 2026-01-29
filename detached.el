@@ -183,6 +183,18 @@ Each function is called with INPUT-ID as argument."
   :type 'hook
   :group 'detached)
 
+(defcustom detached-process-viewers nil
+  "Alist mapping process origins to viewer functions.
+Each entry should be of the form (ORIGIN . VIEWER-FUNCTION).
+ORIGIN is a symbol representing the process origin (e.g., \\='python, \\='shell).
+VIEWER-FUNCTION is a function that takes PROCESS-ID, and COMPILE flag as an argument
+and displays the process in a specialized way.
+
+If an origin is not found in this alist, `detached-view-process'
+will fall back to `detached-raw-process' which displays the raw output."
+  :type '(alist :key-type symbol :value-type function)
+  :group 'detached)
+
 ;;;;; Public
 
 (defvar detached-process-id nil
@@ -1297,6 +1309,26 @@ the source of the message. FORMAT and ARGS are passed to
 (defun detached-view-process (process-id &optional compile)
   "View the output of a detached process with PROCESS-ID.
 
+This function checks if there is a specialized viewer registered for the
+process origin in `detached-process-viewers'. If found, it calls that viewer.
+Otherwise, it falls back to `detached-raw-process' which displays the raw output.
+
+Optionally if COMPILE is t then mimic compilation mode in raw view."
+  (interactive (list (detached-select-process-dwim)))
+  (when-let ((valid-process (detached-valid-process-p process-id)))
+    (let* ((origin (detached-process-origin process-id))
+            (viewer (alist-get origin detached-process-viewers)))
+      (if viewer
+        (funcall viewer process-id compile)
+        (detached-raw-process process-id compile)))))
+
+(defun detached-raw-process (process-id &optional compile)
+  "View the raw output of a detached process with PROCESS-ID.
+
+This function displays the process output in its raw form without any
+specialized processing. It is used as a fallback when no specialized
+viewer is registered for the process origin.
+
 Optionally if COMPILE is t then mimic compilation mode."
   (interactive (list (detached-select-process-dwim)))
   (when-let* ((valid-process (detached-valid-process-p process-id))
@@ -2191,6 +2223,7 @@ Returns the filtered output string."
     (define-key map (kbd "s") 'detached-shell)
     (define-key map (kbd "t") 'detached-tail-process)
     (define-key map (kbd "v") 'detached-view-process)
+    (define-key map (kbd "V") 'detached-raw-process)
     (define-key map (kbd "w") 'detached-copy-process-output)
     (define-key map (kbd ".") 'detached-describe-process)
     map)

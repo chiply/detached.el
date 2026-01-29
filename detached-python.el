@@ -48,6 +48,8 @@
     '(python . detached-python-extract-fenced-output))
   (add-to-list 'detached-output-parser-functions
     '(python . detached-python-output-parser))
+  (add-to-list 'detached-process-viewers
+    '(python . detached-python-viewer))
 
   (eval-when-compile
     ;; Detached functions
@@ -223,10 +225,17 @@ won't be found either."
           (plist-put (copy-sequence result) :output cleaned-output)))
       results)))
 
-(defun detached-python-reconstructor (process-id)
-  "Reconstruct python process with PROCESS-ID."
+(defun detached-python-viewer (process-id _compile)
+  "Reconstruct python process with PROCESS-ID.
+
+This viewer displays Python session inputs in a reconstructed format
+that shows the original commands sent to the Python REPL, making it
+easy to reconstruct a Python script from the interactive session."
   (let* ((inputs (detached-process-inputs process-id))
-          (buffer (get-buffer-create (detached--get-buffer-name 'reconstructed)))
+          (detached-process-id process-id)
+          (detached--process-config
+            (list :process-mode 'view))
+          (buffer (get-buffer-create (detached--get-buffer-name 'view)))
           (header-format "#%%%% Input: %s\n")
           (content
             (seq-map
@@ -240,6 +249,7 @@ won't be found either."
       (cd (detached-process-working-directory process-id))
       (insert (string-join content "\n\n"))
       (python-mode)
+      (detached--enable-in-buffer)
       (goto-char (point-min))
       (pop-to-buffer (current-buffer)))))
 
