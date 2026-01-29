@@ -334,7 +334,7 @@ Each input includes input_number and uuid
                 (SELECT COUNT(*)
                  FROM inputs AS i2
                  WHERE i2.process_id = i.process_id AND i2.type = 'command'
-                 AND i2.id <= i.id) AS input_number,
+                 AND i2.id <= i.id) AS number,
                 (p.uuid || ':' || i.process_id || ':' || i.id || ':' ||
                  (SELECT COUNT(*)
                   FROM inputs AS i2

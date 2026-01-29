@@ -972,8 +972,9 @@ will be updated in the database."
 
 (defun detached-input-number (input-or-id)
   "Return the number for the INPUT-OR-ID."
-  (when-let ((input-id (detached-input-id input-or-id)))
-    (detached-db-get-input-number input-id)))
+  (or (detached--get-input-value input-or-id :number)
+    (when-let ((input-id (detached-input-id input-or-id)))
+      (detached-db-get-input-number input-id))))
 
 (defun detached-input-uuid (input-or-id)
   "Return the uuid for the INPUT-OR-ID."
@@ -987,7 +988,7 @@ will be updated in the database."
       (list
         :id (string-to-number input-id)
         :uuid input-uuid
-        :input-number (string-to-number input-number)))))
+        :number (string-to-number input-number)))))
 
 (defun detached-input-uuid-to-process (input-uuid)
   "Return the process for the INPUT-UUID."

@@ -256,7 +256,7 @@
     ;; Test input parsing
     (let ((input (detached-input-uuid-to-input uuid)))
       (should (equal (plist-get input :id) 74))
-      (should (equal (plist-get input :input-number) 3))
+      (should (equal (plist-get input :number) 3))
       (should (string= (plist-get input :uuid) uuid)))
 
     ;; Test process parsing
