@@ -191,54 +191,101 @@ Returns the result content as a string, or nil if no result exists."
 (defun detached-org--filter-result (result header-args)
   "Filter RESULT based on HEADER-ARGS parameters.
 
-Supports the following header arguments:
-- :detached-tail N - Show last N lines
-- :detached-head N - Show first N lines
-- :detached-start N - Start from line N (1-indexed)
-- :detached-end N - End at line N (1-indexed)
+Supports three mutually exclusive filtering modes:
 
-When both :detached-head and :detached-tail are specified, shows
-the first N and last M lines with '...' separator in between."
-  (let* ((tail-lines (cdr (assq :detached-tail header-args)))
-          (head-lines (cdr (assq :detached-head header-args)))
+1. KEEP/REMOVE MODE (highest priority):
+   - :detached-keep REGEXP - Keep only lines matching REGEXP
+   - :detached-remove REGEXP - Remove lines matching REGEXP
+   These are mutually exclusive; if both are specified, :detached-keep
+   takes precedence.
+
+2. START/END MODE (medium priority):
+   - :detached-start N - Start from line N (1-indexed)
+   - :detached-end N - End at line N (1-indexed, inclusive)
+   Can be used together to specify a line range.
+
+3. TAIL/HEAD MODE (lowest priority):
+   - :detached-tail N - Show last N lines
+   - :detached-head N - Show first N lines
+   When both are specified, shows first N and last M lines with
+   '...' separator in between (if there's a gap).
+
+FILTER PRECEDENCE:
+If multiple modes are specified, they are applied in this order:
+1. Keep/Remove filters (if either :detached-keep or :detached-remove is present)
+2. Start/End range (if either :detached-start or :detached-end is present)
+3. Tail/Head (if either :detached-tail or :detached-head is present)
+
+Only the first applicable mode is used; the others are ignored."
+  (let* ((keep-regexp (cdr (assq :detached-keep header-args)))
+          (remove-regexp (cdr (assq :detached-remove header-args)))
           (start-line (cdr (assq :detached-start header-args)))
           (end-line (cdr (assq :detached-end header-args)))
+          (tail-lines (cdr (assq :detached-tail header-args)))
+          (head-lines (cdr (assq :detached-head header-args)))
+          ;; Use split-string with OMIT-NULLS to get actual lines
           (lines (split-string result "\n" t)))
 
     (cond
-      ;; Both head and tail specified - show both with separator
-      ((and head-lines tail-lines)
-        (let* ((total-lines (length lines))
-                (head-part (seq-take lines head-lines))
-                (tail-part (last lines tail-lines)))
-          ;; Only add separator if there are omitted lines
-          (if (> total-lines (+ head-lines tail-lines))
-            (string-join (append head-part '("...") tail-part) "\n")
-            (string-join lines "\n"))))
+      ;; Priority 1: Keep/Remove mode
+      ((or keep-regexp remove-regexp)
+        (let ((filtered-lines
+                (cond
+                  ;; :detached-keep takes precedence over :detached-remove
+                  (keep-regexp
+                    (seq-filter (lambda (line)
+                                  (string-match-p keep-regexp line))
+                      lines))
+                  (remove-regexp
+                    (seq-filter (lambda (line)
+                                  (not (string-match-p remove-regexp line)))
+                      lines)))))
+          (if filtered-lines
+            (string-join filtered-lines "\n")
+            "")))
 
-      ;; Only tail specified
-      (tail-lines
-        (string-join (last lines tail-lines) "\n"))
-
-      ;; Only head specified
-      (head-lines
-        (string-join (seq-take lines head-lines) "\n"))
-
-      ;; Start and/or end specified
+      ;; Priority 2: Start/End mode
       ((or start-line end-line)
-        (let* ((start-idx (if start-line
-                            (1- start-line)
-                            0))
-                (end-idx (if end-line
-                           end-line
-                           (length lines))))
-          ;; Handle out of bounds gracefully
-          (if (>= start-idx (length lines))
-            ""  ;; Return empty string if start is beyond end
-            (let ((selected-lines (seq-subseq lines start-idx (min end-idx (length lines)))))
-              (string-join selected-lines "\n")))))
+        (let* ((total-lines (length lines))
+                (start-idx (if start-line (1- start-line) 0))
+                (end-idx (if end-line (min end-line total-lines) total-lines))
+                (selected-lines
+                  (if (> start-idx (1- total-lines))
+                    '()
+                    (seq-subseq lines start-idx end-idx))))
+          (if selected-lines
+            (string-join selected-lines "\n")
+            "")))
 
-      ;; No filtering
+      ;; Priority 3: Tail/Head mode
+      ((or tail-lines head-lines)
+        (cond
+          ;; Both head and tail specified - show both with separator
+          ((and head-lines tail-lines)
+            (let* ((total-lines (length lines))
+                    (head-part (seq-take lines head-lines))
+                    (tail-part (last lines tail-lines))
+                    (head-count (length head-part))
+                    (tail-count (length tail-part)))
+              ;; Only show separator if head and tail don't cover all lines
+              (if (>= (+ head-count tail-count) total-lines)
+                ;; Head and tail overlap or cover everything - no separator
+                (string-join lines "\n")
+                ;; There's a gap - show head, separator, and tail
+                (concat
+                  (string-join head-part "\n")
+                  "\n...\n"
+                  (string-join tail-part "\n")))))
+
+          ;; Only tail specified
+          (tail-lines
+            (string-join (last lines tail-lines) "\n"))
+
+          ;; Only head specified
+          (head-lines
+            (string-join (seq-take lines head-lines) "\n"))))
+
+      ;; No filtering parameters - return original result
       (t result))))
 
 (defun detached-org-babel-insert-result (fn &rest args)
