@@ -1215,6 +1215,7 @@ ARGS are (PROC STRING) passed to the original function."
     (if-let* ((should-create-input detached--should-create-input)
                (process-id (detached-buffer-process-id))
                (working-directory default-directory))
+      ;; TODO: Should guard against empty input here, there is no need to record that
       ;; A detached input has been created use it to send delimiters for the output
       (let* ((input-id (detached-add-input
                          :command string
