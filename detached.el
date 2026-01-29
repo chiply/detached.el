@@ -860,7 +860,8 @@ When PROCESS-ID is provided, adds output to the first input of that process."
   (when process-id
     ;; Get the first input of the process and add output to it
     (when-let ((first-input-id (detached-process-first-input-id process-id)))
-      (detached-db-add-input-output output first-input-id)))
+      (detached-db-add-input-output output first-input-id)
+      (run-hook-with-args 'detached-after-add-input-output-hook first-input-id)))
 
   (when input-id
     (detached-db-add-input-output output input-id)
