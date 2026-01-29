@@ -57,7 +57,7 @@ Try multiple locations in order:
 (ert-deftest detached-org-test-filter-tail ()
   "Test filtering with :detached-tail parameter."
   (let* ((test-output (detached-org-test--load-test-output))
-          (header-args '((:detached-tail . "5")))
+          (header-args '((:detached-tail . 5)))
           (result (detached-org--filter-result test-output header-args))
           (lines (split-string result "\n" t)))
     (should (equal (length lines) 5))
@@ -67,7 +67,7 @@ Try multiple locations in order:
 (ert-deftest detached-org-test-filter-head ()
   "Test filtering with :detached-head parameter."
   (let* ((test-output (detached-org-test--load-test-output))
-          (header-args '((:detached-head . "5")))
+          (header-args '((:detached-head . 5)))
           (result (detached-org--filter-result test-output header-args))
           (lines (split-string result "\n" t)))
     (should (equal (length lines) 5))
@@ -77,8 +77,8 @@ Try multiple locations in order:
 (ert-deftest detached-org-test-filter-head-and-tail ()
   "Test filtering with both :detached-head and :detached-tail parameters."
   (let* ((test-output (detached-org-test--load-test-output))
-          (header-args '((:detached-head . "3")
-                          (:detached-tail . "3")))
+          (header-args '((:detached-head . 3)
+                          (:detached-tail . 3)))
           (result (detached-org--filter-result test-output header-args))
           (lines (split-string result "\n" t)))
     ;; Should have 3 head lines + separator + 3 tail lines = 7 lines
@@ -94,8 +94,8 @@ Try multiple locations in order:
 (ert-deftest detached-org-test-filter-head-and-tail-no-gap ()
   "Test filtering with head and tail that cover all lines (no gap)."
   (let* ((test-output (detached-org-test--load-test-output))
-          (header-args '((:detached-head . "15")
-                          (:detached-tail . "15")))
+          (header-args '((:detached-head . 15)
+                          (:detached-tail . 15)))
           (result (detached-org--filter-result test-output header-args))
           (lines (split-string result "\n" t)))
     ;; Should have all 25 lines without separator
@@ -107,7 +107,7 @@ Try multiple locations in order:
 (ert-deftest detached-org-test-filter-start ()
   "Test filtering with :detached-start parameter."
   (let* ((test-output (detached-org-test--load-test-output))
-          (header-args '((:detached-start . "10")))
+          (header-args '((:detached-start . 10)))
           (result (detached-org--filter-result test-output header-args))
           (lines (split-string result "\n" t)))
     (should (equal (length lines) 16))
@@ -117,7 +117,7 @@ Try multiple locations in order:
 (ert-deftest detached-org-test-filter-end ()
   "Test filtering with :detached-end parameter."
   (let* ((test-output (detached-org-test--load-test-output))
-          (header-args '((:detached-end . "10")))
+          (header-args '((:detached-end . 10)))
           (result (detached-org--filter-result test-output header-args))
           (lines (split-string result "\n" t)))
     (should (equal (length lines) 10))
@@ -127,8 +127,8 @@ Try multiple locations in order:
 (ert-deftest detached-org-test-filter-start-and-end ()
   "Test filtering with both :detached-start and :detached-end parameters."
   (let* ((test-output (detached-org-test--load-test-output))
-          (header-args '((:detached-start . "10")
-                          (:detached-end . "15")))
+          (header-args '((:detached-start . 10)
+                          (:detached-end . 15)))
           (result (detached-org--filter-result test-output header-args))
           (lines (split-string result "\n" t)))
     (should (equal (length lines) 6))
@@ -145,7 +145,7 @@ Try multiple locations in order:
 (ert-deftest detached-org-test-filter-tail-single-line ()
   "Test filtering with tail parameter requesting single line."
   (let* ((test-output (detached-org-test--load-test-output))
-          (header-args '((:detached-tail . "1")))
+          (header-args '((:detached-tail . 1)))
           (result (detached-org--filter-result test-output header-args))
           (lines (split-string result "\n" t)))
     (should (equal (length lines) 1))
@@ -154,7 +154,7 @@ Try multiple locations in order:
 (ert-deftest detached-org-test-filter-head-single-line ()
   "Test filtering with head parameter requesting single line."
   (let* ((test-output (detached-org-test--load-test-output))
-          (header-args '((:detached-head . "1")))
+          (header-args '((:detached-head . 1)))
           (result (detached-org--filter-result test-output header-args))
           (lines (split-string result "\n" t)))
     (should (equal (length lines) 1))
@@ -163,8 +163,8 @@ Try multiple locations in order:
 (ert-deftest detached-org-test-filter-head-and-tail-small-gap ()
   "Test filtering with head and tail with small gap."
   (let* ((test-output (detached-org-test--load-test-output))
-          (header-args '((:detached-head . "10")
-                          (:detached-tail . "10")))
+          (header-args '((:detached-head . 10)
+                          (:detached-tail . 10)))
           (result (detached-org--filter-result test-output header-args))
           (lines (split-string result "\n" t)))
     ;; Should have 10 head lines + separator + 10 tail lines = 21 lines
@@ -178,7 +178,7 @@ Try multiple locations in order:
 (ert-deftest detached-org-test-filter-out-of-bounds-tail ()
   "Test filtering with tail parameter larger than total lines."
   (let* ((test-output (detached-org-test--load-test-output))
-          (header-args '((:detached-tail . "100")))
+          (header-args '((:detached-tail . 100)))
           (result (detached-org--filter-result test-output header-args))
           (lines (split-string result "\n" t)))
     ;; Should return all lines
@@ -189,7 +189,7 @@ Try multiple locations in order:
 (ert-deftest detached-org-test-filter-out-of-bounds-head ()
   "Test filtering with head parameter larger than total lines."
   (let* ((test-output (detached-org-test--load-test-output))
-          (header-args '((:detached-head . "100")))
+          (header-args '((:detached-head . 100)))
           (result (detached-org--filter-result test-output header-args))
           (lines (split-string result "\n" t)))
     ;; Should return all lines
@@ -200,7 +200,7 @@ Try multiple locations in order:
 (ert-deftest detached-org-test-filter-start-beyond-end ()
   "Test filtering with start beyond end of output."
   (let* ((test-output (detached-org-test--load-test-output))
-          (header-args '((:detached-start . "100")))
+          (header-args '((:detached-start . 100)))
           (result (detached-org--filter-result test-output header-args)))
     ;; Should return empty string if start is beyond end
     (should (equal result ""))))
@@ -208,8 +208,8 @@ Try multiple locations in order:
 (ert-deftest detached-org-test-filter-end-beyond-total ()
   "Test filtering with end beyond total lines."
   (let* ((test-output (detached-org-test--load-test-output))
-          (header-args '((:detached-start . "20")
-                          (:detached-end . "100")))
+          (header-args '((:detached-start . 20)
+                          (:detached-end . 100)))
           (result (detached-org--filter-result test-output header-args))
           (lines (split-string result "\n" t)))
     ;; Should return from line 20 to end (lines 20-25 = 6 lines)
