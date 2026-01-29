@@ -903,13 +903,6 @@ Signals an error if required parameters are not provided."
       :file (expand-file-name file)
       :content content)))
 
-;;;;; Deleters
-
-(defun detached-delete-input (input-id)
-  "Delete input with INPUT-ID."
-  ;; TODO: Do we need to delete output or metadata here?2
-  (detached-db-delete "inputs" input-id))
-
 ;;;;; Setters
 
 (cl-defun detached-process-set (&key process-id start-time
