@@ -343,13 +343,9 @@ Accepts the following ARGS:
   ARGS."
   (when (and detached--process-config
           (eq (detached--get-process-config :dispatcher) 'make-process)
-          (not (or
-                 ;; TODO: Include the tramp prefix in `detached-process-ignored-names'
-                 ;; Or is it event needed anymore?
-                 ;;(string-match "tramp" (plist-get args :name))
-                 (seq-some (lambda (pattern)
-                             (string-match-p pattern (plist-get args :name)))
-                   detached-process-ignored-names))))
+          (not (seq-some (lambda (pattern)
+                           (string-match-p pattern (plist-get args :name)))
+                 detached-process-ignored-names)))
     (cond ((eq 'attach (detached--get-process-config :process-mode))
             (and detached-process-id
               (let* ((dtach-command (detached--process-attach-cmd detached-process-id)))

@@ -291,8 +291,6 @@ Only the first applicable mode is used; the others are ignored."
 (defun detached-org-babel-insert-result (fn &rest args)
   "Limit the output that was generated from FN with ARGS."
   (pcase-let* ((`(,result ,result-params ,info ,hash ,lang ,exec-time) args)
-                ;; TODO: Not sure why result is nil, but we can't handle it later in the code
-                ;; Should be looked into sometime
                 (result (or result ""))
                 (header-args (nth 2 info)))
     (if (not (equal "t" (cdr (assq :detached header-args))))
