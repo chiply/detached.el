@@ -219,6 +219,10 @@ Only add entries here for origins that differ from this pattern.")
 (defvar detached--process-config nil
   "The configuration for the detached process.")
 
+(defvar-local detached--should-create-input nil
+  "Private variable to signal that detached-comint-simple-send should create an input.
+This is set by detached-comint-send-input and consumed by detached-comint-simple-send.")
+
 ;;;; Macros
 
 (defmacro with-detached-process (&rest args)
@@ -1191,7 +1195,7 @@ Extract from the database or parse it from process output."
   (string-join input " "))
 
 (defun detached-comint-send-input (fn &rest args)
-  "Wrap FN to create detached input sessions for supported process types.
+  "Wrap FN to set up detached input sessions for supported process types.
 ARGS are (NEW-LINE ARTIFICIAL) passed to the original function."
   (pcase-let ((`(,_new-line ,artificial) args))
     (if-let* ((not-artificial-input (not artificial))
@@ -1200,53 +1204,35 @@ ARGS are (NEW-LINE ARTIFICIAL) passed to the original function."
                (is-supported (member (detached-process-origin process-id)
                                '(shell python)))
                (process-idling (detached-process-idle-p process-id))
-               (working-directory default-directory)
-               (prompt (detached-comint-get-current-prompt)))
-      ;; Launch a detached input
-      (when-let* ((detached-input-id
-                    (detached-with-input process-id
-                      (apply fn args))))
-
-        ;; TODO: Instead of detached-with-input we could consider
-        ;; adding a variable to tell code in
-        ;; `detached-comint-simple-send' to create the detached-input
-        ;; once instead of twice like now, then leverage our
-        ;; detached-input-id which we let bind here so we can set it
-        ;; in the code further down adn use it to collect metadata.
-
-        ;; If successful add more data to the input
-        (detached-input-set
-          :input-id detached-input-id
-          :working-directory working-directory
-          :prompt prompt
-          :command (ring-ref comint-input-ring 0))
-        ;; And collect metadata
-        (detached-collect-metadata detached-input-id))
-      ;; Normal call
+               (detached--should-create-input t))
+      (apply fn args)
       (apply fn args))))
 
 (defun detached-comint-simple-send (fn &rest args)
   "Wrap FN to apply origin-specific input fencing when detached input exists.
 ARGS are (PROC STRING) passed to the original function."
-  (if-let* ((input-id detached-input-id)
-             (process-id (detached-input-process-id input-id)))
-    ;; A detached input has been created use it to send delimiters for the output
-    (pcase-let ((`(,proc ,string) args))
-      (let* ((new-string
-               (detached--fence-input-string process-id input-id string)))
-        (apply fn `(,proc ,new-string))))
-    ;; Normal input
-    (apply fn args)))
+  (pcase-let ((`(,proc ,string) args))
+    (if-let* ((should-create-input detached--should-create-input)
+               (process-id (detached-buffer-process-id))
+               (working-directory default-directory))
+      ;; A detached input has been created use it to send delimiters for the output
+      (let* ((input-id (detached-add-input
+                         :command string
+                         :process-id process-id
+                         :working-directory working-directory
+                         :type 'command
+                         :prompt (with-current-buffer (detached-process-buffer process-id 'attach)
+                                   (detached-comint-get-current-prompt))))
+              (new-string
+                (detached--fence-input-string process-id input-id string)))
+        (apply fn `(,proc ,new-string)))
+      ;; Normal input
+      (apply fn args))))
 
 (defun detached-comint-get-current-prompt ()
   "Return the current prompt text in a comint buffer."
-  (save-excursion
-    (let ((proc (get-buffer-process (current-buffer))))
-      (when proc
-        (goto-char (process-mark proc))
-        (forward-line 0) ;; start of the line
-        (when (looking-at comint-prompt-regexp)
-          (string-trim (match-string 0)))))))
+  (when (re-search-backward comint-prompt-regexp nil t)
+    (string-trim (match-string 0))))
 
 (defun detached-debug-message (level context format &rest args)
   "Log a debug message at LEVEL with CONTEXT, FORMAT, and ARGS.
@@ -2219,25 +2205,6 @@ Returns the filtered output string."
     (define-key map (kbd ".") 'detached-describe-process)
     map)
   "Keymap for detached commands.")
-
-(defmacro detached-with-input (process-id &rest body)
-  "Execute BODY with a detached input registered for PROCESS-ID.
-Removes the input from the database if BODY signals an error.
-Returns detached-input-id on success, nil on error."
-  (declare (indent 1))
-  `(let ((detached-input-id
-           (detached-db-add-input
-             (list :process-id ,process-id
-               :start-time ,(time-to-seconds)
-               :status "initialized"
-               :type "command"))))
-     (condition-case nil
-       (progn
-         ,@body
-         detached-input-id)
-       (error
-         (detached-delete-input detached-input-id)
-         nil))))
 
 ;;;;; WIP:
 

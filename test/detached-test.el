@@ -195,25 +195,6 @@
 
 ;;;;; Input Management
 
-(ert-deftest detached-test-with-input ()
-  "Test function `detached-with-input'."
-  (detached-test-with-temp-database
-    (let ((process-id (detached-add-process :origin 'test :directory "/tmp")))
-      ;; Add succesful input
-      (should (eq 1
-                (detached-with-input process-id
-                  (let ((success t))
-                    success))))
-      ;; Add input that fails and that is correctly removed
-      (should (null
-                (detached-with-input process-id
-                  (error "some error"))))
-      ;; Add succesful input
-      (should (eq 2
-                (detached-with-input process-id
-                  (let ((success t))
-                    success)))))))
-
 (ert-deftest detached-input-command-test ()
   "Test function `detached-input-command'."
   (detached-test-with-temp-database
@@ -231,22 +212,6 @@
                         :process-id process-id
                         :working-directory "/home/user")))
       (should (string= (detached-input-working-directory input-id) "/home/user")))))
-
-(ert-deftest detached-multiple-inputs-test ()
-  "Test adding multiple inputs to the same process."
-  (detached-test-with-temp-database
-    (let* ((process-id (detached-add-process :origin 'test :directory "/tmp"))
-            (input-ids '()))
-      ;; Add multiple inputs and collect their IDs
-      (dotimes (i 5)
-        (let ((input-id (detached-with-input process-id
-                          (format "command-%d" i))))
-          (push input-id input-ids)))
-      ;; Verify we successfully added 5 inputs
-      (should (= 5 (length input-ids)))
-      ;; Verify all input IDs are unique and non-nil
-      (should (seq-every-p #'identity input-ids))
-      (should (= 5 (length (seq-uniq input-ids)))))))
 
 ;;;;; UUID Parsing
 
