@@ -89,12 +89,30 @@
 
 (defun detached-python-fence-input-str (input-id str)
   "Return modification of STR with proper fencing.
-Includes timestamps and exit code, using INPUT-ID."
+Includes timestamps and exit code, using INPUT-ID.
+Fences are guaranteed to print regardless of errors in user code.
+Errors are captured and printed between the fences."
   (let* ((start_identifier (format "start_detached-process:%s" (detached-input-uuid input-id)))
           (end_identifier (format "end_detached-process:%s" (detached-input-uuid input-id))))
-    (concat (format "import time; print(\"%s:\" + str(time.time()))\n" start_identifier)
-      str
-      (format "\nimport time; print(\"%s:\" + str(time.time()) + \":0\")" end_identifier))))
+    (format "import sys, time, traceback
+print('%s:' + str(time.time()))
+sys.stdout.flush()
+_exit_code = 0
+try:
+%s
+except:
+    _exit_code = 1
+    traceback.print_exc()
+finally:
+    sys.stdout.flush()
+    print('%s:' + str(time.time()) + ':' + str(_exit_code))
+    sys.stdout.flush()
+"
+      start_identifier
+      (mapconcat (lambda (line) (concat "    " line))
+        (split-string str "\n" t)
+        "\n")
+      end_identifier)))
 
 (defun detached-python-shell-send-region (fn &rest args)
   "Register region as input to detached process before calling FN with ARGS."
