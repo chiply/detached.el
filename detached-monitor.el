@@ -138,13 +138,15 @@ possible to attach to them or not."
 (defun detached-monitor--cleanup-socket-kill-buffer (buffer)
   "Kill the BUFFER and its process."
   (detached-debug-message 'debug "monitor-cleanup" "killing buffer: %s" buffer)
-  (with-current-buffer buffer
-    ;; Kill process if there is one
-    (when-let ((process (get-buffer-process buffer)))
-      (kill-process process))
-    ;; Kill buffer
-    (let ((kill-buffer-query-functions nil))
-      (kill-buffer buffer))))
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      ;; Kill process if there is one
+      (when-let ((process (get-buffer-process buffer)))
+        (kill-process process))
+      ;; Kill buffer
+      (when (buffer-live-p buffer)
+        (let ((kill-buffer-query-functions nil))
+          (kill-buffer buffer))))))
 
 (defun detached-monitor-process-terminated-notification (process-id)
   "Issue a notification when process with PROCESS-ID is terminated.
