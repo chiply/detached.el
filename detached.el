@@ -1233,8 +1233,9 @@ ARGS are (PROC STRING) passed to the original function."
 
 (defun detached-comint-get-current-prompt ()
   "Return the current prompt text in a comint buffer."
-  (when (re-search-backward comint-prompt-regexp nil t)
-    (string-trim (match-string 0))))
+  (save-excursion
+    (when (re-search-backward comint-prompt-regexp nil t)
+      (string-trim (match-string 0)))))
 
 (defun detached-debug-message (level context format &rest args)
   "Log a debug message at LEVEL with CONTEXT, FORMAT, and ARGS.
