@@ -158,7 +158,6 @@
 
 (defun detached-db-update-input (properties input-id)
   "Update input with INPUT-ID PROPERTIES."
-  ;; TODO: Add test
   (detached-db-update "inputs" input-id properties))
 
 (defun detached-db-update-process-note (properties process-id)
@@ -302,7 +301,6 @@ Each input includes input_number and uuid
 
 (defun detached-db-get-process-id (process-uuid)
   "Return the process ID based on the PROCESS-UUID."
-  ;; TODO: Add test
   (let ((results
           (detached-db-execute
             "SELECT id

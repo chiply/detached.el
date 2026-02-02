@@ -1155,7 +1155,6 @@ Extract from the database or parse it from process output."
 (defun detached-setup-shell ()
   "Setup integration with `shell'."
   ;; Attach functions
-  ;; TODO: Currently attaching does't get the correct history
   (eval-when-compile
     (define-detached-attach-function
       shell
@@ -1539,8 +1538,6 @@ if one already exists."
   (interactive)
   (let ((comint-input-sender
           (lambda (proc string)
-            ;; TODO: Understand why this string manipulation gets echoed in the shell
-            ;; when in `detached' shell mode.
             (let ((new-string (format "exec sh -c %s" (shell-quote-argument string))))
               (comint-simple-send proc new-string))))
          (detached--process-config (list :process-mode 'exit)))
@@ -1930,87 +1927,6 @@ Make the path relative to the process host if RELATIVE-PATH is t."
       ;; Sleep to make sure the commands are executed in serial
       (sleep-for 0.1)
       (comint-clear-buffer))))
-
-(defun detached--comint-parse-output (output inputs &optional process-terminated)
-  "Parse OUTPUT and associate with INPUTS in order.
-Returns a list of plists with :input-id and :output.
-For each input, searches for the command, trying with
-detached--shell-exec-cmd as fallback.
-
-If PROCESS-TERMINATED is non-nil, include the last input's output
-even if no following prompt is found."
-  ;; TODO: Need to investigate if the regexp searches are universally working
-  (with-temp-buffer
-    (insert output)
-    (let* ((results '()))
-
-      ;; Process inputs in order
-      (goto-char (point-min))
-      (cl-loop for input in inputs
-        for is-last-input = (eq input (car (last inputs)))
-        do
-        (let* ((input-id (plist-get input :id))
-                (command (plist-get input :command))
-                (prompt (detached-input-prompt input))  ;; Access known prompt
-                (start-pos (point))
-                (search-regexp (concat "^" (regexp-quote prompt) " " (regexp-quote command) "$"))
-                found-match
-                output-text)
-
-          ;; Search for the exact prompt and command
-          (when (re-search-forward search-regexp nil t)
-            (setq found-match t))
-
-          ;; Search for altered command if not found
-          (when (and (not found-match)
-                  (fboundp 'detached--shell-exec-cmd))
-            (goto-char start-pos)
-            (let ((exec-command (detached--shell-exec-cmd command)))
-              (setq search-regexp (concat "^" (regexp-quote prompt) " " (regexp-quote exec-command) "$"))
-              (when (re-search-forward search-regexp nil t)
-                (setq found-match t))))
-
-          ;; Extract output
-          (when found-match
-            (let* ((cmd-line-end (line-end-position))
-                    (output-start (1+ cmd-line-end))
-                    output-end)
-
-              ;; Find the next prompt (start of next command)
-              (goto-char output-start)
-              (let ((found-next-prompt (re-search-forward "^\\(.+?\\$\\) " nil t)))
-                (cond
-                  ;; Extract all data up until next prompt
-                  (found-next-prompt
-                    (setq output-end (line-beginning-position))
-                    (goto-char (line-beginning-position))) ; Stay at next prompt
-
-                  ;; Last input and process terminated extract the rest of the process output
-                  ((and is-last-input process-terminated)
-                    (setq output-end (point-max)))
-
-                  ;; Last input but process still running - skip this one
-                  (t
-                    (setq found-match nil)) ; Don't store incomplete output
-                  ))
-
-              ;; Extract output text if we should
-              (when found-match
-                (setq output-text (buffer-substring-no-properties output-start output-end))
-                (setq output-text (string-trim output-text))
-
-                ;; For last input and process not terminated, exclude trailing prompt if present
-                (when (and is-last-input (not process-terminated))
-                  (let* ((output-lines (split-string output-text "\n"))
-                          (last-line (car (last output-lines))))
-                    (when (string-match-p (concat "^" (regexp-quote prompt) "$") last-line)
-                      (setq output-text (string-join (butlast output-lines) "\n")))))
-
-                ;; Store the result
-                (push (list :input-id input-id
-                        :output output-text)
-                  results))))))
-      (nreverse results))))
 
 ;;;;; Shell
 
