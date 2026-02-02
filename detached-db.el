@@ -122,7 +122,7 @@
 (defun detached-db-add-input-output (output input-id)
   "Add OUTPUT to the database.
 
-  Connect it to the input with INPUT-ID."
+  Connect it to input INPUT-ID."
   (let ((output-id (detached-db--add-output output)))
     (detached-db--add-input-output-relation input-id output-id)
     output-id))
@@ -130,7 +130,7 @@
 (defun detached-db-add-input-metadata (metadata input-id)
   "Add METADATA to the database.
 
-  Connect it to the input with INPUT-ID."
+  Connect it to input INPUT-ID."
   (let ((metadata-id (detached-db--add-metadata metadata)))
     (detached-db--add-input-metadata-relation input-id metadata-id)
     metadata-id))
@@ -138,14 +138,14 @@
 ;;;;; Delete
 
 (defun detached-db-delete-process (process-id)
-  "Delete the process with PROCESS-ID and cleanup all relations."
+  "Delete process PROCESS-ID and cleanup all relations."
   (detached-debug-message 'info "db-delete" "delete process with id: " process-id)
   (detached-db-delete "processes" process-id)
   (detached-db--delete-unreferenced-metadata)
   (detached-db--delete-unreferenced-output))
 
 (defun detached-db-delete-process-note (process-id)
-  "Delete the process with PROCESS-ID note."
+  "Delete process PROCESS-ID note."
   (let ((note-id
           (detached-db--get-process-note-id process-id)))
     (detached-db-delete "notes" note-id)))
@@ -153,15 +153,15 @@
 ;;;;; Update
 
 (defun detached-db-update-process (properties process-id)
-  "Update process with PROCESS-ID PROPERTIES."
+  "Update process PROCESS-ID PROPERTIES."
   (detached-db-update "processes" process-id properties))
 
 (defun detached-db-update-input (properties input-id)
-  "Update input with INPUT-ID PROPERTIES."
+  "Update input INPUT-ID PROPERTIES."
   (detached-db-update "inputs" input-id properties))
 
 (defun detached-db-update-process-note (properties process-id)
-  "Update process with PROCESS-ID note with PROPERTIES."
+  "Update process PROCESS-ID note with PROPERTIES."
   (let ((note-id
           (detached-db--get-process-note-id process-id)))
     (detached-db-update "notes" note-id properties)))
@@ -179,23 +179,23 @@ If PROCESS-IDS is provided (a list of integers), only return those processes."
     (detached-db--get-processes-query "" nil)))
 
 (defun detached-db-get-process (process-id)
-  "Return process with PROCESS-ID."
+  "Return process PROCESS-ID."
   (car (detached-db-get-processes (list process-id))))
 
 (defun detached-db-get-process-note (process-id)
-  "Return the process with PROCESS-ID note."
+  "Return process PROCESS-ID note."
   (car
     (detached-db-get "SELECT * FROM notes WHERE process_id = ?"
       `(,process-id))))
 
 (defun detached-db-get-process-persistent-history (process-id)
-  "Return the persistent-history for process with PROCESS-ID."
+  "Return the persistent-history for process PROCESS-ID."
   (car
     (detached-db-get "SELECT * FROM persistent_history WHERE process_id = ?"
       `(,process-id))))
 
 (defun detached-db-get-process-output (process-id)
-  "Return the output for the process with PROCESS-ID.
+  "Return the output for process PROCESS-ID.
 Uses the output from the first input of the process."
   (let ((results
           (detached-db-execute "SELECT o.content
@@ -212,7 +212,7 @@ Uses the output from the first input of the process."
       (caar results))))
 
 (defun detached-db-get-process-inputs (process-id)
-  "Return the inputs for the process with PROCESS-ID.
+  "Return the inputs for process PROCESS-ID.
 Each input includes input_number and uuid
 \(process_uuid:process_id:input_id:input_number)."
   (detached-db-get "SELECT
@@ -245,7 +245,7 @@ Each input includes input_number and uuid
       (flatten-list results))))
 
 (defun detached-db-get-process-session-command (process-id)
-  "Return the session command for process with PROCESS-ID."
+  "Return the session command for process PROCESS-ID."
   (let ((results
           (detached-db-execute
             "SELECT i.command
@@ -257,7 +257,7 @@ Each input includes input_number and uuid
       (caar results))))
 
 (defun detached-db-get-input-metadata (input-id)
-  "Return the metadata for the input with INPUT-ID."
+  "Return the metadata for input INPUT-ID."
   (let* ((query "SELECT m.content
                    FROM input_metadatas AS im
                    INNER JOIN metadatas AS m ON im.metadata_id = m.id
@@ -269,7 +269,7 @@ Each input includes input_number and uuid
       results)))
 
 (defun detached-db-get-input-output (input-id)
-  "Return the output for the input with INPUT-ID."
+  "Return the output for input INPUT-ID."
   (let ((results
           (detached-db-execute "SELECT o.content
                    FROM input_outputs AS io
@@ -324,7 +324,7 @@ Each input includes input_number and uuid
       (caar results))))
 
 (defun detached-db-get-input (input-id)
-  "Return the input with INPUT-ID."
+  "Return input INPUT-ID."
   (let ((results
           (detached-db-get
             "SELECT
@@ -374,9 +374,9 @@ Returns a list of input IDs ordered by their row ID."
 (defun detached-db-insert (table properties)
   "Insert a row into TABLE using a plist PROPERTIES.
 The keys in PROPERTIES should use dashes instead of underscores,
-and include a `:' at the beginning. The function will translate these
+and include a `:' at the beginning. Translate these
 keys into column names matching the database schema.
-Returns the ID of the last inserted row."
+Return ID of the last inserted row."
   (pcase-let* ((`(,columns . ,values) (detached-db--parse-properties properties))
                 (placeholders (mapconcat (lambda (_) "?") columns ", "))
                 (insert-query (format "INSERT INTO %s (%s) VALUES (%s)"
@@ -392,9 +392,9 @@ Returns the ID of the last inserted row."
 (defun detached-db-update (table id properties)
   "Update the row with ID in TABLE using a plist PROPERTIES.
 The keys in PROPERTIES should use dashes instead of underscores,
-and include a `:' at the beginning. The function will translate these
+and include a `:' at the beginning. Translate these
 keys into column names matching the database schema.
-Returns the number of rows updated."
+Return number of rows updated."
   (pcase-let* ((`(,columns . ,values) (detached-db--parse-properties properties))
                 (set-clause (mapconcat (lambda (column) (format "%s = ?" column)) columns ", "))
                 (update-query (format "UPDATE %s SET %s WHERE id = ?" table set-clause)))
@@ -445,7 +445,7 @@ Returns the number of rows updated."
         (string= (caar result) "initialized")))))
 
 (defun detached-db-process-exist-p (process-id)
-  "Return t if a process with PROCESS-ID exists in the database."
+  "Return t if a process PROCESS-ID exists in the database."
   (let ((query "SELECT CASE WHEN COUNT(1) > 0 THEN 1 ELSE 0 END
                  FROM processes
                  WHERE id = ?;"))
@@ -453,7 +453,7 @@ Returns the number of rows updated."
       (eq (caar result) 1))))
 
 (defun detached-db-process-has-note-p (process-id)
-  "Return t if a process with PROCESS-ID has a note."
+  "Return t if a process PROCESS-ID has a note."
   (let ((query "SELECT CASE WHEN COUNT(1) > 0 THEN 1 ELSE 0 END
                  FROM notes
                  WHERE process_id = ?;"))
@@ -481,7 +481,7 @@ Returns the number of rows updated."
 
 (defun detached-db--add-output (output)
   "Add OUTPUT into the `outputs` table.
-  Ensures unique hash-based deduplication of content. Returns the ID of the row."
+  Ensures unique hash-based deduplication of content. Return ID of the row."
   (let* ((hash (secure-hash 'sha256 output))               ; Compute SHA-256 hash
           (query-insert "INSERT OR IGNORE INTO outputs (content, hash) VALUES (?, ?)")
           (query-select "SELECT id FROM outputs WHERE hash = ?"))
@@ -504,7 +504,7 @@ Returns the number of rows updated."
 
 (defun detached-db--add-metadata (metadata &optional is-displayable)
   "Add METADATA (Lisp data) as a BLOB into the `metadatas` table.
-  Ensures unique hash-based deduplication of content. Returns the ID of the row."
+  Ensures unique hash-based deduplication of content. Return ID of the row."
   (let* ((serialized-metadata (prin1-to-string metadata)) ; Serialize Lisp data
           (blob (string-to-unibyte serialized-metadata))   ; Convert to BLOB
           (hash (secure-hash 'sha256 blob))               ; Compute SHA-256 hash
@@ -576,7 +576,7 @@ Returns the number of rows updated."
     params))
 
 (defun detached-db--get-process-note-id (process-id)
-  "Return the note-id for the process with PROCESS-ID.
+  "Return the note-id for process PROCESS-ID.
 If the process doesn't have a note, return nil."
   (let* ((query "SELECT id
                  FROM notes
@@ -590,7 +590,7 @@ If the process doesn't have a note, return nil."
 
 (defun detached-db--uuid ()
   "Generate and return a UUID by calling the `uuidgen` command synchronously.
-This function always runs on the localhost and never on a remote machine."
+Always runs on the localhost and never on a remote machine."
   (with-temp-buffer
     (let ((exit-code (call-process detached-uuidgen-program nil t)))
       (if (zerop exit-code)

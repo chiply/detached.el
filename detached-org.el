@@ -155,7 +155,7 @@ fallback language when no specific mapping is found."
 (defun detached-org-get-babel-result ()
   "Get the result content of the org babel block at point.
 Works when called from either a source code block or a result block.
-Returns the result content as a string, or nil if no result exists."
+Return result content as a string, or nil if no result exists."
   (save-excursion
     (let* ((element (org-element-at-point))
             (type (org-element-type element)))
@@ -452,7 +452,7 @@ Returns nil if metadata is not found."
 
 (defun detached-org--generate-babel-blocks (process-id session-name level)
   "Generate babel blocks for PROCESS-ID with SESSION-NAME at heading LEVEL.
-Returns the generated content as a string."
+Return generated content as a string."
   (let ((inputs (detached-process-inputs process-id))
          (language (or (alist-get (detached-process-origin process-id)
                          detached-org-origin-lang)

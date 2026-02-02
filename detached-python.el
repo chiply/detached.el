@@ -77,7 +77,7 @@
   (advice-add 'python-shell-buffer-substring :around #'detached-python-shell-buffer-substring))
 
 (defun detached-python-configure-buffer ()
-  "Function to configure the buffer with `inferior-python-mode'."
+  "Configure the buffer with `inferior-python-mode'."
   (when-let* ((process-id detached-process-id)
                (valid-process (detached-valid-process-p process-id))
                (is-session (detached-process-session-p process-id)))
@@ -174,7 +174,7 @@ This filter converts such lines to '>>> 2' by removing redundant prompts."
     output))
 
 (defun detached-python-output-parser (process-id)
-  "Parse the output of the process with PROCESS-ID."
+  "Parse the output of process PROCESS-ID."
   (detached-comint-output-parser process-id
     #'detached-python-start-fence-parser
     #'detached-python-end-fence-parser
@@ -226,7 +226,7 @@ won't be found either."
       results)))
 
 (defun detached-python-viewer (process-id _compile)
-  "Reconstruct python process with PROCESS-ID.
+  "Reconstruct python process PROCESS-ID.
 
 This viewer displays Python session inputs in a reconstructed format
 that shows the original commands sent to the Python REPL, making it

@@ -132,7 +132,7 @@
   :type 'sexp)
 
 (defcustom detached-shell-enabled nil
-  "If t enabled if nil disabled."
+  "Enable integration."
   :type 'boolean
   :group 'detached)
 
@@ -290,7 +290,7 @@ Accepts the following ARGS:
 (defmacro define-detached-function (fn &rest args)
   "Define a `detached' advice for the function FN using configuration from ARGS.
 
-The function will generate an advice function and activate it around FN.
+Generate an advice function and activate it around FN.
 Accepts the following ARGS:
   :origin - The origin of the process (symbol).
   :name - The name of the process (string).
@@ -348,9 +348,9 @@ Accepts the following ARGS:
 ;;;; Make processes
 
 (defun detached-make-process (fn &rest args)
-  "Advice around `make-process'.
+  "Advice for `make-process'.
 
-  The function will either create or attach to a detached process.  The
+  Either create or attach to a detached process.  The
   advice will alter the command accordingly before calling FN with
   ARGS."
   (when (and detached--process-config
@@ -385,9 +385,9 @@ Accepts the following ARGS:
   (apply fn args))
 
 (defun detached-start-file-process (fn &rest args)
-  "Advice around `start-file-process'.
+  "Advice for `start-file-process'.
 
-  The function will either create or attach to a detached process.  The
+  Either create or attach to a detached process.  The
   advice will alter the command accordingly before calling FN with
   ARGS."
   (when (and detached--process-config
@@ -466,7 +466,7 @@ Each collector is responsible for calling `detached-add-metadata' itself."
 ;;;;; Getters
 
 (defun detached-get-processes ()
-  "Get all the processes in the detached database."
+  "Get all the processes."
   (detached-db-get-processes))
 
 (defun detached-get-process (id)
@@ -614,7 +614,7 @@ based on process origin."
     (detached-db-process-initialized-p process-id)))
 
 (defun detached-process-exist-p (process-id)
-  "Return t if a process with PROCESS-ID exist."
+  "Return t if a process PROCESS-ID exist."
   (detached-db-process-exist-p process-id))
 
 (defun detached-process-terminated-p (process-or-id)
@@ -707,7 +707,7 @@ Optionally check if it fulfill the predicate."
       "")))
 
 (defun detached-describe-process (process-id)
-  "Describe process with PROCESS-ID."
+  "Describe process PROCESS-ID."
   (interactive (list (detached-select-process-dwim)))
   (let ((description (detached--process-description process-id))
          (buffer (get-buffer-create
@@ -1175,7 +1175,7 @@ Extract from the database or parse it from process output."
   (advice-add 'shell :around #'detached--shell-override-history))
 
 (defun detached-shell-configure-buffer ()
-  "Function to configure the buffer with `shell-mode'."
+  "Configure the buffer with `shell-mode'."
   (when-let* ((process-id detached-process-id)
                (valid-process (detached-valid-process-p process-id))
                (is-session (detached-process-session-p process-id)))
@@ -1256,7 +1256,7 @@ the source of the message. FORMAT and ARGS are passed to
 ;;;;; Process
 
 (defun detached-attach-process (process-id)
-  "Attach to detached process with PROCESS-ID."
+  "Attach to detached process PROCESS-ID."
   (interactive (list
                  (detached-select-process-dwim
                    #'detached-process-running-p)))
@@ -1275,7 +1275,7 @@ the source of the message. FORMAT and ARGS are passed to
           (message "Attach function `%s' doesn't exist" attach-fun))))))
 
 (defun detached-tail-process (process-id)
-  "Tail a detached process with PROCESS-ID."
+  "Tail a detached process PROCESS-ID."
   (interactive (list (detached-select-process-dwim #'detached-process-running-p)))
   (when (detached-valid-process-p process-id #'detached-process-running-p)
     (if-let ((buffer (detached-process-buffer process-id 'tail)))
@@ -1307,9 +1307,9 @@ the source of the message. FORMAT and ARGS are passed to
       (detached-ui-select-process process-predicate))))
 
 (defun detached-view-process (process-id &optional compile)
-  "View the output of a detached process with PROCESS-ID.
+  "View the output of a detached process PROCESS-ID.
 
-This function checks if there is a specialized viewer registered for the
+Checks if there is a specialized viewer registered for the
 process origin in `detached-process-viewers'. If found, it calls that viewer.
 Otherwise, it falls back to `detached-raw-process' which displays
 the raw output.
@@ -1324,9 +1324,9 @@ Optionally if COMPILE is t then mimic compilation mode in raw view."
         (detached-raw-process process-id compile)))))
 
 (defun detached-raw-process (process-id &optional compile)
-  "View the raw output of a detached process with PROCESS-ID.
+  "View the raw output of a detached process PROCESS-ID.
 
-This function displays the process output in its raw form without any
+Displays the process output in its raw form without any
 specialized processing. It is used as a fallback when no specialized
 viewer is registered for the process origin.
 
@@ -1358,13 +1358,13 @@ Optionally if COMPILE is t then mimic compilation mode."
         (display-buffer buffer detached-display-buffer-action)))))
 
 (defun detached-compile-process (process-id)
-  "View the output of a detached process with PROCESS-ID in compilation mode."
+  "View the output of a detached process PROCESS-ID in compilation mode."
   (interactive (list (detached-select-process-dwim)))
   (when (detached-valid-process-p process-id)
     (detached-view-process process-id 'compile)))
 
 (defun detached-terminate-process (process-id)
-  "Terminate the detached process with PROCESS-ID."
+  "Terminate the detached process PROCESS-ID."
   (interactive (list
                  (detached-select-process-dwim
                    #'detached-process-running-p)))
@@ -1399,7 +1399,7 @@ Optionally if COMPILE is t then mimic compilation mode."
       (make-comint-in-buffer (format "detached-terminate-%s" id) buffer detached-process-shell nil "-i"))))
 
 (defun detached--terminate-process-send-interrupt (process-id buffer)
-  "Interrupt process with PROCESS-ID in BUFFER."
+  "Interrupt process PROCESS-ID in BUFFER."
   (with-current-buffer buffer
     (let ((kill-buffer-query-functions nil))
       (if (detached-process-session-p process-id)
@@ -1408,7 +1408,7 @@ Optionally if COMPILE is t then mimic compilation mode."
       (detached-debug-message 'debug "terminate" "send EOF to process: %s" process-id))))
 
 (defun detached--terminate-process-cleanup (process-id buffer)
-  "Cleanup after a process with PROCESS-ID has been interrupted."
+  "Cleanup after a process PROCESS-ID has been interrupted."
   (detached-debug-message 'debug "terminate" "process-cleanup called with inputs %s:%s" process-id buffer)
   (if (detached-process-terminated-p process-id)
     (detached-debug-message 'debug "terminate" "cleanup not required for process: %s" process-id)
@@ -1419,7 +1419,7 @@ Optionally if COMPILE is t then mimic compilation mode."
       (kill-buffer))))
 
 (defun detached-delete-process (process-id)
-  "Delete process with PROCESS-ID.
+  "Delete process PROCESS-ID.
 
 The command does not support deletion of running processes."
   (interactive (list (detached-select-process-dwim #'detached-process-terminated-p)))
@@ -1427,7 +1427,7 @@ The command does not support deletion of running processes."
     (detached-db-delete-process process-id)))
 
 (defun detached-edit-process-note (process-id)
-  "Open a dedicated buffer to update the process with PROCESS-ID's note."
+  "Open a dedicated buffer to update process PROCESS-ID's note."
   (interactive (list (detached-select-process-dwim)))
   (when-let* ((valid-process (detached-valid-process-p process-id))
                (detached-process-id process-id)
@@ -1465,7 +1465,7 @@ The command does not support deletion of running processes."
         :mode major-mode))))
 
 (defun detached-copy-process-output (process-id)
-  "Copy process with PROCESS-ID's output to clipboard."
+  "Copy process PROCESS-ID's output to clipboard."
   (interactive (list (detached-select-process-dwim)))
   (when (detached-valid-process-p process-id)
     (with-temp-buffer
@@ -1473,7 +1473,7 @@ The command does not support deletion of running processes."
       (kill-new (buffer-string)))))
 
 (defun detached-copy-process-command (process-id)
-  "Copy process with PROCESS-ID's command to clipboard."
+  "Copy process PROCESS-ID's command to clipboard."
   (interactive (list (detached-select-process-dwim)))
   (when (detached-valid-process-p process-id)
     (kill-new (detached-process-command process-id))))
@@ -1554,7 +1554,7 @@ if one already exists."
     :body (call-interactively #'eshell-send-input)))
 
 (defun detached-eshell-attach (process-id)
-  "Attach to a detached process with PROCESS-ID's command in `eshell'."
+  "Attach to a detached process PROCESS-ID's command in `eshell'."
   (interactive (list
                  (detached-ui-select-process
                    (lambda (process)
@@ -1796,7 +1796,7 @@ Works with local and TRAMP paths."
     (setq detached-buffer-process (list :id detached-process-id :mode mode))))
 
 (cl-defun detached--process-create-cmd (process-id log-type dtach-type &key (return-type 'list))
-  "Return command to create a `detached' process with PROCESS-ID.
+  "Return command to create a `detached' process PROCESS-ID.
 
 LOG-TYPE specifies the log type (terminal or file).
 DTACH-TYPE specifies the dtach type (command or session).
@@ -1821,7 +1821,7 @@ Optionally specify the RETURN-TYPE."
         command))))
 
 (defun detached--process-script-cmd (process-id dtach-type &optional quote)
-  "Return script command for creating a process with PROCESS-ID.
+  "Return script command for creating a process PROCESS-ID.
 
 DTACH-TYPE specifies the dtach type (command or session).
 Optionally QUOTE the command."
@@ -1836,7 +1836,7 @@ Optionally QUOTE the command."
         ""))))
 
 (defun detached--process-tee-cmd (process-id dtach-type &optional quote)
-  "Return tee command for creating a process with PROCESS-ID.
+  "Return tee command for creating a process PROCESS-ID.
 
 DTACH-TYPE specifies the dtach type (command or session).
 Optionally QUOTE the command."
@@ -2015,7 +2015,7 @@ Optionally create hidden buffer if HIDDEN is t."
       (list :title title :body body))))
 
 (defun detached--enable-in-buffer ()
-  "Function to conditionally enable `detached-mode' in current buffer."
+  "Conditionally enable `detached-mode' in current buffer."
   (when detached-process-id
     (unless (detached-valid-process-p detached-process-id)
       (error "`detached-process-id' is invalid"))
@@ -2074,7 +2074,7 @@ Optionally create hidden buffer if HIDDEN is t."
 (defun detached--output-hide-script-output (output)
   "Remove script signatures from OUTPUT if present.
 Removes \\='Script started\\=' header and \\='Script done\\=' footer lines.
-Returns the filtered output string."
+Return filtered output string."
   (when output
     (thread-last output
       ;; Remove header
@@ -2189,19 +2189,19 @@ Returns the filtered output string."
     (detached--get-input-value input-or-id :status)))
 
 (defun detached-process-initialized-inputs (process-id)
-  "Return all the inputs with status initialized for process with PROCESS-ID."
+  "Return all the inputs with status initialized for process PROCESS-ID."
   (seq-filter
     #'detached-input-initialized-p
     (detached-db-get-process-inputs process-id)))
 
 (defun detached-process-running-inputs (process-id)
-  "Return all the inputs with status running for process with PROCESS-ID."
+  "Return all the inputs with status running for process PROCESS-ID."
   (seq-filter
     #'detached-input-running-p
     (detached-db-get-process-inputs process-id)))
 
 (defun detached-process-terminated-inputs (process-id)
-  "Return all the inputs with status terminated for process with PROCESS-ID."
+  "Return all the inputs with status terminated for process PROCESS-ID."
   (seq-filter
     #'detached-input-terminated-p
     (detached-db-get-process-inputs process-id)))
@@ -2254,7 +2254,7 @@ Register any that is detected.  Optionally provide INPUTS."
                                        start-fence-parser-fn
                                        end-fence-parser-fn
                                        input-output-parser-fn)
-  "Parse the comint based output of the process with PROCESS-ID."
+  "Parse the comint based output of process PROCESS-ID."
   (let ((process-output (detached-process-output process-id)))
 
     ;; 1) Update status of initialized inputs
@@ -2279,7 +2279,7 @@ Register any that is detected.  Optionally provide INPUTS."
 
 (defun detached--comint-extract-single-output (start-regexp end-regexp)
   "Extract output between START-REGEXP and END-REGEXP from current buffer.
-Returns the text between start_detached-process and end_detached-process fences,
+Return text between start_detached-process and end_detached-process fences,
 or nil if not found.
 Assumes point is positioned before the fence to search for."
   ;; Search for the start fence
@@ -2441,7 +2441,7 @@ won't be found either."
     (concat "end_detached-process:" "%s" ":\\([0-9.]+\\):\\([0-9]+\\)")))
 
 (defun detached-shell-output-parser (process-id)
-  "Parse the output of the process with PROCESS-ID."
+  "Parse the output of process PROCESS-ID."
   (detached-comint-output-parser process-id
     #'detached-shell-start-fence-parser
     #'detached-shell-end-fence-parser

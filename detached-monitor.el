@@ -149,8 +149,8 @@ possible to attach to them or not."
           (kill-buffer buffer))))))
 
 (defun detached-monitor-process-terminated-notification (process-id)
-  "Issue a notification when process with PROCESS-ID is terminated.
-This function uses the `notifications' library."
+  "Issue a notification when process PROCESS-ID is terminated.
+Uses the `notifications' library."
   (detached-debug-message 'debug "notfication" "termination of process : %s" process-id)
   (let ((status (if (= 0 (detached-process-exit-code process-id))
                   'success
@@ -168,10 +168,10 @@ This function uses the `notifications' library."
 ;;;; Support functions
 
 (defun detached-monitor--validate-process (process-id)
-  "Dispatch a function to validate process with PROCESS-ID.
+  "Dispatch a function to validate process PROCESS-ID.
 
 It can take some time for a dtach socket to be created.  Therefore all
-processes are created with status initialized.  This function creates a
+processes are created with status initialized.  Creates a
 function to verify that a process was started correctly.  If the
 process is missing its deleted from the database."
   (run-with-timer detached-dtach-socket-creation-delay
@@ -460,7 +460,7 @@ The default value is 0 if no exit code is found in the OUTPUT."
       :exit-code exit-code)))
 
 (defun detached-monitor--set-process-end-time (process-id)
-  "Set the process with PROCESS-ID's end-time and delete the file."
+  "Set process PROCESS-ID's end-time and delete the file."
   (detached-async-file-modification-time
     (detached-process-log process-id)
     (lambda (end-time)
@@ -525,7 +525,7 @@ The default value is 0 if no exit code is found in the OUTPUT."
 ;;;;; Comint
 
 (defun detached-monitor--write-comint-history (process-id)
-  "Write process with PROCESS-ID's `comint' history to file."
+  "Write process PROCESS-ID's `comint' history to file."
   (when-let* ((is-session (detached-process-session-p process-id))
                (process-history (detached-process-commands process-id))
                (process-history-content (format "%s\n" (string-join process-history comint-input-ring-separator)))

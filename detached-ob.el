@@ -184,7 +184,7 @@ Otherwise, find all occurrences matching the generic pattern."
       results)))
 
 (defun detached-ob-shell-output-parser (process-id)
-  "Parse the output of the process with PROCESS-ID."
+  "Parse the output of process PROCESS-ID."
   (detached-comint-output-parser process-id
     #'detached-ob-shell-start-fence-parser
     #'detached-ob-shell-end-fence-parser
@@ -198,7 +198,7 @@ Otherwise, find all occurrences matching the generic pattern."
   output)
 
 (defun detached-ob-shell-configure-buffer ()
-  "Function to configure the buffer with `inferior-python-mode'."
+  "Configure the buffer."
   (when-let* ((process-id detached-process-id)
                (valid-process (detached-valid-process-p process-id))
                (is-session (detached-process-session-p process-id)))
@@ -245,7 +245,7 @@ Otherwise, find all occurrences matching the generic pattern."
     "ob_comint_async[^\n]*end_detached-process:%s"))
 
 (defun detached-ob-python-output-parser (process-id)
-  "Parse the output of the process with PROCESS-ID."
+  "Parse the output of process PROCESS-ID."
   (detached-comint-output-parser process-id
     #'detached-ob-python-start-fence-parser
     #'detached-ob-python-end-fence-parser
@@ -260,7 +260,7 @@ Otherwise, find all occurrences matching the generic pattern."
   output)
 
 (defun detached-ob-python-configure-buffer ()
-  "Function to configure the buffer with `inferior-python-mode'."
+  "Configure the buffer with `inferior-python-mode'."
   (when-let* ((process-id detached-process-id)
                (valid-process (detached-valid-process-p process-id))
                (is-session (detached-process-session-p process-id)))
