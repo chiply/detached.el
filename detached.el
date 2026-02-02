@@ -186,9 +186,10 @@ Each function is called with INPUT-ID as argument."
 (defcustom detached-process-viewers nil
   "Alist mapping process origins to viewer functions.
 Each entry should be of the form (ORIGIN . VIEWER-FUNCTION).
-ORIGIN is a symbol representing the process origin (e.g., \\='python, \\='shell).
-VIEWER-FUNCTION is a function that takes PROCESS-ID, and COMPILE flag as an argument
-and displays the process in a specialized way.
+ORIGIN is a symbol representing the process origin.
+VIEWER-FUNCTION is a function that takes PROCESS-ID,
+and COMPILE flag as an argument and displays the process
+in a specialized way.
 
 If an origin is not found in this alist, `detached-view-process'
 will fall back to `detached-raw-process' which displays the raw output."
@@ -231,9 +232,8 @@ Only add entries here for origins that differ from this pattern.")
 (defvar detached--process-config nil
   "The configuration for the detached process.")
 
-(defvar-local detached--should-create-input nil
-  "Private variable to signal that detached-comint-simple-send should create an input.
-This is set by detached-comint-send-input and consumed by detached-comint-simple-send.")
+(defvar detached--should-create-input nil
+  "This variable to signal to subsequent code that an input should be created.")
 
 ;;;; Macros
 
@@ -1312,7 +1312,8 @@ the source of the message. FORMAT and ARGS are passed to
 
 This function checks if there is a specialized viewer registered for the
 process origin in `detached-process-viewers'. If found, it calls that viewer.
-Otherwise, it falls back to `detached-raw-process' which displays the raw output.
+Otherwise, it falls back to `detached-raw-process' which displays
+the raw output.
 
 Optionally if COMPILE is t then mimic compilation mode in raw view."
   (interactive (list (detached-select-process-dwim)))
