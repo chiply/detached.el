@@ -1,0 +1,15 @@
+* Content
+
+- A package to provide functionality to make processes detached from Emacs
+- The package support both single input processes as well as sessions with multiple process inputs
+- An SQLite database is used for persistent process storage
+- The SQLite database separates data into multiple different tables
+- Process monitoring is handled automatically with the use of the builtin filenotify library
+- For sessions we track the progress of individual inputs by monitoring the process output
+- There is support for asynchronous metadata collectors which run for every input to the process
+- There is also support for metadata collectors that runs on the complete output of an input for post-processing metadata
+- A process can either be viewed in its entirety using a specialized viewer, specific to the origin of the process, or represented as a literate programming in Org-mode
+- At its core the package provides advices around start-file-process and make-process. Users of the package can easily advice commands that they want to run detached
+- The package comes with support for detached async-shell-command, compile, shell, python, ob-shell and ob-python
+- The user interface is either a tabulated-list interface, or a completing-read interface
+
