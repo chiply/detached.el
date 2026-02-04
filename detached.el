@@ -177,6 +177,11 @@ Possible values are error,  warn,  info, or  debug."
   :type 'symbol
   :group 'detached)
 
+(defcustom detached-filter-fences t
+  "Filter out fences."
+  :type 'boolean
+  :group 'detached)
+
 (defcustom detached-after-add-input-output-hook nil
   "Hook run after adding input-output.
 Each function is called with INPUT-ID as argument."
@@ -2414,7 +2419,9 @@ available groups.  Optionally provide INPUTS."
     (progn
       (detached-detect-running-inputs output #'detached-shell-start-fence-parser)
       (detached-detect-terminated-inputs output #'detached-shell-end-fence-parser)
-      (detached--shell-filter-fences output))
+      (if detached-filter-fences
+        (detached--shell-filter-fences output)
+        output))
     output))
 
 (defun detached-shell-fence-input-str (input-id str)
