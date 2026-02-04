@@ -384,6 +384,21 @@ Create a =custom= tabulated list interface.
 #+RESULTS:
 : #<buffer Detached Running Processes>
 
+#+begin_src emacs-lisp
+  (detached-ui-list
+    :items-fn
+    (lambda ()
+      (detached-db-get "SELECT * FROM inputs"))
+    :list-format
+    '((:name "Command" :function detached-input-command :width 50)
+       (:name "Status" :function detached-input-status)
+       (:name "Working Dir" :function detached-input-working-directory))
+    :buffer "Detached Inputs")
+#+end_src
+
+#+RESULTS:
+: #<buffer Detached Inputs>
+
 ** Configurations
 
 List of example configurations for the =detached= package.
@@ -582,7 +597,8 @@ Here are a list of open questions/problems that can be worked on.
 Investigate how to do the parsing more efficiently, especially for large outputs. We should be able to avoid re-parsing data.
 
 *** Performance investigation of queries
-**** Origin
+**** Process
+***** Origin
 
 Full process query.
 
@@ -603,7 +619,7 @@ Specific process query.
 
 #+RESULTS:
 | 0.01342811 | 0 | 0.0 |
-**** Type
+***** Type
 
 #+begin_src emacs-lisp
   (benchmark-run-compiled 1000
@@ -620,7 +636,7 @@ Specific process query.
 
 #+RESULTS:
 | 0.018884209 | 0 | 0.0 |
-**** Idle
+***** Idle
 
 #+begin_src emacs-lisp
   (benchmark-run-compiled 1000
@@ -629,6 +645,51 @@ Specific process query.
 
 #+RESULTS:
 | 0.02206816 | 0 | 0.0 |
+**** Input
+***** Status
+
+#+begin_src emacs-lisp
+  (benchmark-run-compiled 1000
+    (detached-input-status 84))
+#+end_src
+
+#+RESULTS:
+| 0.295493754 | 2 | 0.16881874099999905 |
+
+
+#+begin_src emacs-lisp
+  (benchmark-run-compiled 1000
+    (car (detached-db-select "SELECT status FROM inputs WHERE id = ?" `(84))))
+#+end_src
+
+#+RESULTS:
+| 0.015168318 | 0 | 0.0 |
+***** UUID
+
+#+begin_src emacs-lisp
+  (benchmark-run-compiled 1000
+    (detached-input-uuid 84))
+#+end_src
+
+#+RESULTS:
+| 0.28559890099999996 | 2 | 0.15987030100000155 |
+
+#+begin_src emacs-lisp
+  (benchmark-run-compiled 1000
+    (detached-db-select
+      "SELECT (p.uuid || ':' || i.process_id || ':' || i.id || ':' ||
+              (SELECT COUNT(*)
+               FROM inputs AS i2
+               WHERE i2.process_id = i.process_id AND i2.type = 'command'
+               AND i2.id <= i.id)) AS uuid
+               FROM inputs AS i
+               JOIN processes AS p ON i.process_id = p.id
+               WHERE i.id = ?"
+      `(84)))
+#+end_src
+
+#+RESULTS:
+| 0.032965321 | 0 | 0.0 |
 
 ** Bugs to hunt
 *** TODO Output not properly inserted when running detached-ob
