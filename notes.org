@@ -581,5 +581,54 @@ Here are a list of open questions/problems that can be worked on.
 
 Investigate how to do the parsing more efficiently, especially for large outputs. We should be able to avoid re-parsing data.
 
+*** Performance investigation of queries
+**** Origin
+
+Full process query.
+
+#+begin_src emacs-lisp
+  (benchmark-run-compiled 1000
+    (detached-process-origin 23))
+#+end_src
+
+#+RESULTS:
+| 0.471579143 | 3 | 0.2236945610000003 |
+
+Specific process query.
+
+#+begin_src emacs-lisp
+  (benchmark-run-compiled 1000
+    (car (detached-db-select "SELECT origin FROM processes WHERE id = ?" `(23))))
+#+end_src
+
+#+RESULTS:
+| 0.01342811 | 0 | 0.0 |
+**** Type
+
+#+begin_src emacs-lisp
+  (benchmark-run-compiled 1000
+    (detached-process-type 23))
+#+end_src
+
+#+RESULTS:
+| 0.49073934599999997 | 3 | 0.23882249899999763 |
+
+#+begin_src emacs-lisp
+  (benchmark-run-compiled 1000
+    (detached-db-select "SELECT type FROM inputs WHERE inputs.process_id = ? ORDER BY inputs.id ASC LIMIT 1" `(23)))
+#+end_src
+
+#+RESULTS:
+| 0.018884209 | 0 | 0.0 |
+**** Idle
+
+#+begin_src emacs-lisp
+  (benchmark-run-compiled 1000
+    (detached-process-idle-p 23))
+#+end_src
+
+#+RESULTS:
+| 0.02206816 | 0 | 0.0 |
+
 ** Bugs to hunt
 *** TODO Output not properly inserted when running detached-ob
