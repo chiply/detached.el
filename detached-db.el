@@ -168,6 +168,8 @@
 
 ;;;;; Get
 
+;;;;;;; Process
+
 (defun detached-db-get-processes (&optional process-ids)
   "Return all processes with full details.
 If PROCESS-IDS is provided (a list of integers), only return those processes."
@@ -256,6 +258,112 @@ Each input includes input_number and uuid
     (when (listp results)
       (caar results))))
 
+(defun detached-db-get-process-inputs-without-output (process-id)
+  "Return input IDs for PROCESS-ID that are not associated with any output.
+Returns a list of input IDs ordered by their row ID."
+  (detached-db-get "SELECT
+                       i.*,
+                       (SELECT COUNT(*)
+                        FROM inputs AS i2
+                        WHERE i2.process_id = i.process_id AND i2.type = 'command'
+                        AND i2.id <= i.id) AS input_number,
+                       (p.uuid || ':' || i.process_id || ':' || i.id || ':' ||
+                        (SELECT COUNT(*)
+                         FROM inputs AS i2
+                         WHERE i2.process_id = i.process_id AND i2.type = 'command'
+                         AND i2.id <= i.id)) AS uuid
+                   FROM inputs AS i
+                   LEFT JOIN input_outputs AS io ON i.id = io.input_id
+                   JOIN processes AS p ON i.process_id = p.id
+                   WHERE i.process_id = ? AND i.type = 'command'
+                   AND io.output_id IS NULL
+                   ORDER BY i.id"
+    `(,process-id)))
+
+(defun detached-db-process-uuid (process-id)
+  "Return the UUID of process with PROCESS-ID."
+  (detached-db--get-process-property "uuid" process-id))
+
+(defun detached-db-process-origin (process-id)
+  "Return the origin of process with PROCESS-ID."
+  (detached-db--get-process-property "origin" process-id))
+
+(defun detached-db-process-directory (process-id)
+  "Return the directory of process with PROCESS-ID."
+  (detached-db--get-process-property "directory" process-id))
+
+(defun detached-db-process-name (process-id)
+  "Return the name of process with PROCESS-ID."
+  (detached-db--get-process-property "name" process-id))
+
+(defun detached-db-process-type (process-id)
+  "Return the type of the first input for process with PROCESS-ID."
+  (detached-db--get-process-first-input-property "type" process-id))
+
+(defun detached-db-process-status (process-id)
+  "Return the status of the first input for process with PROCESS-ID."
+  (detached-db--get-process-first-input-property "status" process-id))
+
+(defun detached-db-process-start-time (process-id)
+  "Return the start time of the first input for process with PROCESS-ID."
+  (detached-db--get-process-first-input-property "start_time" process-id))
+
+(defun detached-db-process-end-time (process-id)
+  "Return the end time of the first input for process with PROCESS-ID."
+  (detached-db--get-process-first-input-property "end_time" process-id))
+
+(defun detached-db-process-exit-code (process-id)
+  "Return the exit code of the first input for process with PROCESS-ID."
+  (detached-db--get-process-first-input-property "exit_code" process-id))
+
+(defun detached-db-process-first-input-id (process-id)
+  "Return the ID of the first input for process with PROCESS-ID."
+  (detached-db--get-process-first-input-property "id" process-id))
+
+(defun detached-db-process-command (process-id)
+  "Return the command of the last input for process with PROCESS-ID."
+  (detached-db--get-process-last-input-property "command" process-id))
+
+(defun detached-db-process-working-directory (process-id)
+  "Return the working directory of the last input for process with PROCESS-ID."
+  (detached-db--get-process-last-input-property "working_directory" process-id))
+
+(defun detached-db-process-note-title (process-id)
+  "Return the note title for process with PROCESS-ID."
+  (detached-db--get-process-note-property "title" process-id))
+
+(defun detached-db-process-input-count (process-id)
+  "Return the count of command inputs for process with PROCESS-ID."
+  (caar
+    (detached-db-select
+      ;; TODO: Align definition in full query to use type check
+      "SELECT COUNT(*) FROM inputs WHERE inputs.process_id = ? AND inputs.type = 'command'"
+      (list process-id))))
+
+;;;;;;; Input
+
+(defun detached-db-get-input (input-id)
+  "Return input INPUT-ID."
+  (let ((results
+          (detached-db-get
+            "SELECT
+                i.*,
+                (SELECT COUNT(*)
+                 FROM inputs AS i2
+                 WHERE i2.process_id = i.process_id AND i2.type = 'command'
+                 AND i2.id <= i.id) AS number,
+                (p.uuid || ':' || i.process_id || ':' || i.id || ':' ||
+                 (SELECT COUNT(*)
+                  FROM inputs AS i2
+                  WHERE i2.process_id = i.process_id AND i2.type = 'command'
+                  AND i2.id <= i.id)) AS uuid
+            FROM inputs AS i
+            JOIN processes AS p ON i.process_id = p.id
+            WHERE i.id = ?"
+            `(,input-id))))
+    (when (listp results)
+      (car results))))
+
 (defun detached-db-get-input-metadata (input-id)
   "Return the metadata for input INPUT-ID."
   (let* ((query "SELECT m.content
@@ -323,51 +431,69 @@ Each input includes input_number and uuid
     (when (listp results)
       (caar results))))
 
-(defun detached-db-get-input (input-id)
-  "Return input INPUT-ID."
-  (let ((results
-          (detached-db-get
-            "SELECT
-                i.*,
-                (SELECT COUNT(*)
-                 FROM inputs AS i2
-                 WHERE i2.process_id = i.process_id AND i2.type = 'command'
-                 AND i2.id <= i.id) AS number,
-                (p.uuid || ':' || i.process_id || ':' || i.id || ':' ||
-                 (SELECT COUNT(*)
-                  FROM inputs AS i2
-                  WHERE i2.process_id = i.process_id AND i2.type = 'command'
-                  AND i2.id <= i.id)) AS uuid
+(defun detached-db-input-command (input-id)
+  "Return the command for input with INPUT-ID."
+  (detached-db--get-input-property "command" input-id))
+
+(defun detached-db-input-process-id (input-id)
+  "Return the process ID for input with INPUT-ID."
+  (detached-db--get-input-property "process_id" input-id))
+
+(defun detached-db-input-start-time (input-id)
+  "Return the start time for input with INPUT-ID."
+  (detached-db--get-input-property "start_time" input-id))
+
+(defun detached-db-input-end-time (input-id)
+  "Return the end time for input with INPUT-ID."
+  (detached-db--get-input-property "end_time" input-id))
+
+(defun detached-db-input-working-directory (input-id)
+  "Return the working directory for input with INPUT-ID."
+  (detached-db--get-input-property "working_directory" input-id))
+
+(defun detached-db-input-type (input-id)
+  "Return the type for input with INPUT-ID."
+  (detached-db--get-input-property "type" input-id))
+
+(defun detached-db-input-prompt (input-id)
+  "Return the prompt for input with INPUT-ID."
+  (detached-db--get-input-property "prompt" input-id))
+
+(defun detached-db-input-status (input-id)
+  "Return the status for input with INPUT-ID."
+  (detached-db--get-input-property "status" input-id))
+
+(defun detached-db-input-exit-code (input-id)
+  "Return the exit code for input with INPUT-ID."
+  (detached-db--get-input-property "exit_code" input-id))
+
+(defun detached-db-input-number (input-id)
+  "Return the sequential number of the command input with INPUT-ID within its process."
+  (caar
+    (detached-db-select
+      "SELECT
+           (SELECT COUNT(*)
+            FROM inputs AS i2
+            WHERE i2.process_id = i.process_id AND i2.type = 'command'
+            AND i2.id <= i.id) AS number
             FROM inputs AS i
             JOIN processes AS p ON i.process_id = p.id
             WHERE i.id = ?"
-            `(,input-id))))
-    (when (listp results)
-      (car results))))
+      (list input-id))))
 
-;; Database
-
-(defun detached-db-get-process-inputs-without-output (process-id)
-  "Return input IDs for PROCESS-ID that are not associated with any output.
-Returns a list of input IDs ordered by their row ID."
-  (detached-db-get "SELECT
-                       i.*,
-                       (SELECT COUNT(*)
-                        FROM inputs AS i2
-                        WHERE i2.process_id = i.process_id AND i2.type = 'command'
-                        AND i2.id <= i.id) AS input_number,
-                       (p.uuid || ':' || i.process_id || ':' || i.id || ':' ||
-                        (SELECT COUNT(*)
-                         FROM inputs AS i2
-                         WHERE i2.process_id = i.process_id AND i2.type = 'command'
-                         AND i2.id <= i.id)) AS uuid
-                   FROM inputs AS i
-                   LEFT JOIN input_outputs AS io ON i.id = io.input_id
-                   JOIN processes AS p ON i.process_id = p.id
-                   WHERE i.process_id = ? AND i.type = 'command'
-                   AND io.output_id IS NULL
-                   ORDER BY i.id"
-    `(,process-id)))
+(defun detached-db-input-uuid (input-id)
+  "Return the UUID of input with INPUT-ID."
+  (caar
+    (detached-db-select
+      "SELECT (p.uuid || ':' || i.process_id || ':' || i.id || ':' ||
+              (SELECT COUNT(*)
+               FROM inputs AS i2
+               WHERE i2.process_id = i.process_id AND i2.type = 'command'
+               AND i2.id <= i.id)) AS uuid
+               FROM inputs AS i
+               JOIN processes AS p ON i.process_id = p.id
+               WHERE i.id = ?"
+      (list input-id))))
 
 ;;;;; General
 
@@ -475,137 +601,9 @@ Return number of rows updated."
       detached-db-schema))
   (detached-db-execute "PRAGMA foreign_keys = ON;"))
 
-;;;; WIP
+;;;; Support functions
 
-;;;;; Process
-
-(defun detached-db-process-uuid (process-id)
-  "Return the UUID of process with PROCESS-ID."
-  (detached-db--get-process-property "uuid" process-id))
-
-(defun detached-db-process-origin (process-id)
-  "Return the origin of process with PROCESS-ID."
-  (detached-db--get-process-property "origin" process-id))
-
-(defun detached-db-process-directory (process-id)
-  "Return the directory of process with PROCESS-ID."
-  (detached-db--get-process-property "directory" process-id))
-
-(defun detached-db-process-name (process-id)
-  "Return the name of process with PROCESS-ID."
-  (detached-db--get-process-property "name" process-id))
-
-(defun detached-db-process-type (process-id)
-  "Return the type of the first input for process with PROCESS-ID."
-  (detached-db--get-process-first-input-property "type" process-id))
-
-(defun detached-db-process-status (process-id)
-  "Return the status of the first input for process with PROCESS-ID."
-  (detached-db--get-process-first-input-property "status" process-id))
-
-(defun detached-db-process-start-time (process-id)
-  "Return the start time of the first input for process with PROCESS-ID."
-  (detached-db--get-process-first-input-property "start_time" process-id))
-
-(defun detached-db-process-end-time (process-id)
-  "Return the end time of the first input for process with PROCESS-ID."
-  (detached-db--get-process-first-input-property "end_time" process-id))
-
-(defun detached-db-process-exit-code (process-id)
-  "Return the exit code of the first input for process with PROCESS-ID."
-  (detached-db--get-process-first-input-property "exit_code" process-id))
-
-(defun detached-db-process-first-input-id (process-id)
-  "Return the ID of the first input for process with PROCESS-ID."
-  (detached-db--get-process-first-input-property "id" process-id))
-
-(defun detached-db-process-command (process-id)
-  "Return the command of the last input for process with PROCESS-ID."
-  (detached-db--get-process-last-input-property "command" process-id))
-
-(defun detached-db-process-working-directory (process-id)
-  "Return the working directory of the last input for process with PROCESS-ID."
-  (detached-db--get-process-last-input-property "working_directory" process-id))
-
-(defun detached-db-process-note-title (process-id)
-  "Return the note title for process with PROCESS-ID."
-  (detached-db--get-process-note-property "title" process-id))
-
-(defun detached-db-process-input-count (process-id)
-  "Return the count of command inputs for process with PROCESS-ID."
-  (caar
-    (detached-db-select
-      ;; TODO: Align definition in full query to use type check
-      "SELECT COUNT(*) FROM inputs WHERE inputs.process_id = ? AND inputs.type = 'command'"
-      (list process-id))))
-
-;;;;; Input
-
-(defun detached-db-input-command (input-id)
-  "Return the command for input with INPUT-ID."
-  (detached-db--get-input-property "command" input-id))
-
-(defun detached-db-input-process-id (input-id)
-  "Return the process ID for input with INPUT-ID."
-  (detached-db--get-input-property "process_id" input-id))
-
-(defun detached-db-input-start-time (input-id)
-  "Return the start time for input with INPUT-ID."
-  (detached-db--get-input-property "start_time" input-id))
-
-(defun detached-db-input-end-time (input-id)
-  "Return the end time for input with INPUT-ID."
-  (detached-db--get-input-property "end_time" input-id))
-
-(defun detached-db-input-working-directory (input-id)
-  "Return the working directory for input with INPUT-ID."
-  (detached-db--get-input-property "working_directory" input-id))
-
-(defun detached-db-input-type (input-id)
-  "Return the type for input with INPUT-ID."
-  (detached-db--get-input-property "type" input-id))
-
-(defun detached-db-input-prompt (input-id)
-  "Return the prompt for input with INPUT-ID."
-  (detached-db--get-input-property "prompt" input-id))
-
-(defun detached-db-input-status (input-id)
-  "Return the status for input with INPUT-ID."
-  (detached-db--get-input-property "status" input-id))
-
-(defun detached-db-input-exit-code (input-id)
-  "Return the exit code for input with INPUT-ID."
-  (detached-db--get-input-property "exit_code" input-id))
-
-(defun detached-db-input-number (input-id)
-  "Return the sequential number of the command input with INPUT-ID within its process."
-  (caar
-    (detached-db-select
-      "SELECT
-           (SELECT COUNT(*)
-            FROM inputs AS i2
-            WHERE i2.process_id = i.process_id AND i2.type = 'command'
-            AND i2.id <= i.id) AS number
-            FROM inputs AS i
-            JOIN processes AS p ON i.process_id = p.id
-            WHERE i.id = ?"
-      (list input-id))))
-
-(defun detached-db-input-uuid (input-id)
-  "Return the UUID of input with INPUT-ID."
-  (caar
-    (detached-db-select
-      "SELECT (p.uuid || ':' || i.process_id || ':' || i.id || ':' ||
-              (SELECT COUNT(*)
-               FROM inputs AS i2
-               WHERE i2.process_id = i.process_id AND i2.type = 'command'
-               AND i2.id <= i.id)) AS uuid
-               FROM inputs AS i
-               JOIN processes AS p ON i.process_id = p.id
-               WHERE i.id = ?"
-      (list input-id))))
-
-;;;;; Support
+;;;;; Get
 
 (defun detached-db--get-process-property (property process-id)
   "Return the PROPERTY of PROCESS-ID."
@@ -642,7 +640,48 @@ Return number of rows updated."
       (format "SELECT %s FROM inputs WHERE id = ?" property)
       (list input-id))))
 
-;;;; Support functions
+(defun detached-db--get-processes-query (where-clause params)
+  "Internal function to execute process query with WHERE-CLAUSE and PARAMS."
+  (detached-db-get
+    (format
+      "SELECT
+         processes.id, processes.uuid, processes.origin,
+         processes.directory,
+         processes.name,
+         (SELECT type FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) AS type,
+         (SELECT status FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) AS status,
+         (SELECT start_time FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) AS start_time,
+         (SELECT end_time FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) AS end_time,
+         (SELECT exit_code FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) AS exit_code,
+         (SELECT id FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) AS first_input_id,
+         (SELECT COUNT(*)
+          FROM inputs
+          WHERE inputs.process_id = processes.id) AS input_count,
+         (SELECT notes.title
+          FROM notes
+          WHERE notes.process_id = processes.id) AS note_title,
+         (SELECT command FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id DESC LIMIT 1) AS command,
+         (SELECT working_directory FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id DESC LIMIT 1) AS working_directory
+     FROM processes
+     %s
+     ORDER BY
+       CASE WHEN (SELECT end_time FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) IS NULL THEN 0 ELSE 1 END,
+       CASE WHEN (SELECT end_time FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) IS NULL
+            THEN (SELECT start_time FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1)
+            ELSE (SELECT end_time FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) END DESC"
+      where-clause)
+    params))
+
+(defun detached-db--get-process-note-id (process-id)
+  "Return the note-id for process PROCESS-ID.
+If the process doesn't have a note, return nil."
+  (let* ((query "SELECT id
+                 FROM notes
+                 WHERE process_id = ?")
+          (result (detached-db-execute query `(,process-id))))
+    (if (and result (> (length result) 0))
+      (elt (elt result 0) 0)
+      nil)))
 
 ;;;;; Add
 
@@ -707,51 +746,6 @@ Return number of rows updated."
   (detached-db-execute
     "DELETE FROM outputs
      WHERE id NOT IN (SELECT output_id FROM input_outputs);"))
-
-;;;;; Get
-
-(defun detached-db--get-processes-query (where-clause params)
-  "Internal function to execute process query with WHERE-CLAUSE and PARAMS."
-  (detached-db-get
-    (format
-      "SELECT
-         processes.id, processes.uuid, processes.origin,
-         processes.directory,
-         processes.name,
-         (SELECT type FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) AS type,
-         (SELECT status FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) AS status,
-         (SELECT start_time FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) AS start_time,
-         (SELECT end_time FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) AS end_time,
-         (SELECT exit_code FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) AS exit_code,
-         (SELECT id FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) AS first_input_id,
-         (SELECT COUNT(*)
-          FROM inputs
-          WHERE inputs.process_id = processes.id) AS input_count,
-         (SELECT notes.title
-          FROM notes
-          WHERE notes.process_id = processes.id) AS note_title,
-         (SELECT command FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id DESC LIMIT 1) AS command,
-         (SELECT working_directory FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id DESC LIMIT 1) AS working_directory
-     FROM processes
-     %s
-     ORDER BY
-       CASE WHEN (SELECT end_time FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) IS NULL THEN 0 ELSE 1 END,
-       CASE WHEN (SELECT end_time FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) IS NULL
-            THEN (SELECT start_time FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1)
-            ELSE (SELECT end_time FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) END DESC"
-      where-clause)
-    params))
-
-(defun detached-db--get-process-note-id (process-id)
-  "Return the note-id for process PROCESS-ID.
-If the process doesn't have a note, return nil."
-  (let* ((query "SELECT id
-                 FROM notes
-                 WHERE process_id = ?")
-          (result (detached-db-execute query `(,process-id))))
-    (if (and result (> (length result) 0))
-      (elt (elt result 0) 0)
-      nil)))
 
 ;;;;; Other
 
