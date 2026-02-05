@@ -481,33 +481,50 @@ Each collector is responsible for calling `detached-add-metadata' itself."
 (defun detached-process-origin (process-or-id)
   "Return the origin of the PROCESS-OR-ID."
   (intern
-    (detached--get-process-data process-or-id :origin)))
+    (detached--get-process-data
+      process-or-id
+      :origin
+      #'detached-db-process-origin)))
 
 (defun detached-process-id (process-or-id)
   "Return id for PROCESS-OR-ID."
   (if (numberp process-or-id)
     process-or-id
-    (detached--get-process-data process-or-id :id)))
+    (plist-get process-or-id :id)))
 
 (defun detached-process-uuid (process-or-id)
   "Return the uuid for PROCESS-OR-ID."
-  (detached--get-process-data process-or-id :uuid))
+  (detached--get-process-data
+    process-or-id
+    :uuid
+    #'detached-db-process-uuid))
 
 (defun detached-process-exit-code (process-or-id)
   "Return the exit code for PROCESS-OR-ID."
-  (or (detached--get-process-data process-or-id :exit-code)
+  (or
+    (detached--get-process-data
+      process-or-id
+      :exit-code
+      #'detached-db-process-exit-code)
     0))
 
 (defun detached-process-number-of-input (process-or-id)
   "Return number of inputs registered to PROCESS-OR-ID."
   (or
-    (detached--get-process-data process-or-id :input-count)
+    (detached--get-process-data
+      process-or-id
+      :input-count
+      #'detached-db-process-input-count)
+    ;; TODO: Is this needed?
     (seq-length (detached-process-inputs process-or-id))))
 
 (defun detached-process-type (process-or-id)
   "Return the type of PROCESS-OR-ID."
   (intern
-    (detached--get-process-data process-or-id :type)))
+    (detached--get-process-data
+      process-or-id
+      :type
+      #'detached-db-process-type)))
 
 (defun detached-process-identifier (process-or-id)
   "Return identifier for PROCESS-OR-ID."
@@ -522,42 +539,66 @@ Each collector is responsible for calling `detached-add-metadata' itself."
 
 (defun detached-process-directory (process-or-id)
   "Return PROCESS-OR-ID directory."
-  (detached--get-process-data process-or-id :directory))
+  (detached--get-process-data
+    process-or-id
+    :directory
+    #'detached-db-process-directory))
 
 (defun detached-process-command (process-or-id)
   "Return command running in PROCESS-OR-ID."
-  (detached--get-process-data process-or-id :command))
+  (detached--get-process-data
+    process-or-id
+    :command
+    #'detached-db-process-command))
 
 (defun detached-process-name (process-or-id)
   "Return name running in PROCESS-OR-ID."
-  (detached--get-process-data process-or-id :name))
+  (detached--get-process-data
+    process-or-id
+    :name
+    #'detached-db-process-name))
 
 (defun detached-process-first-input-id (process-or-id)
   "Return the first input id for PROCESS-OR-ID."
-  (detached--get-process-data process-or-id :first-input-id))
+  (detached--get-process-data
+    process-or-id
+    :first-input-id
+    #'detached-db-process-first-input-id))
 
 (defun detached-process-status (process-or-id)
   "Return the status of PROCESS-OR-ID."
-  (detached--get-process-data process-or-id :status))
+  (detached--get-process-data
+    process-or-id
+    :status
+    #'detached-db-process-status))
 
 (defun detached-process-start-time (process-or-id)
   "Return the start time of PROCESS-OR-ID."
-  (detached--get-process-data process-or-id :start-time))
+  (detached--get-process-data
+    process-or-id
+    :start-time
+    #'detached-db-process-start-time))
 
 (defun detached-process-end-time (process-or-id)
   "Return the end time of PROCESS-OR-ID."
-  (detached--get-process-data process-or-id :end-time))
+  (detached--get-process-data
+    process-or-id
+    :end-time
+    #'detached-db-process-end-time))
 
 (defun detached-process-working-directory (process-or-id)
   "Return the working directory of PROCESS-OR-ID."
-  (detached--get-process-data process-or-id :working-directory))
+  (detached--get-process-data
+    process-or-id
+    :working-directory
+    #'detached-db-process-working-directory))
 
 (defun detached-process-attach-fn (process-or-id)
   "Return the attach function for PROCESS-OR-ID.
 First checks `detached-attach-functions' alist for a mapping.
 If not found, constructs function name as `detached-ORIGIN-attach'
 based on the process origin."
-  (let* ((origin (intern (detached--get-process-data process-or-id :origin)))
+  (let* ((origin (detached-process-origin process-or-id))
           (attach-fn (or (alist-get origin detached-attach-functions)
                        (intern (format "detached-%s-attach" origin)))))
     attach-fn))
@@ -573,7 +614,7 @@ based on the process origin."
 Looks up the parser in `detached-output-parser-functions'
 based on process origin."
   (let* ((process-id (detached-process-id process-or-id))
-          (origin (detached--get-process-data process-id :origin)))
+          (origin (detached-process-origin process-or-id)))
     (when origin
       (alist-get (intern origin) detached-output-parser-functions))))
 
@@ -1903,13 +1944,12 @@ Make the path relative to the process host if RELATIVE-PATH is t."
   "Return FILENAME's process."
   (detached-get-process (file-name-base filename)))
 
-(defun detached--get-process-data (process-or-id key)
-  "Retrieve the value for KEY from PROCESS-OR-ID."
-  (plist-get
-    (if (numberp process-or-id)
-      (detached-get-process process-or-id)
-      process-or-id)
-    key))
+(defun detached--get-process-data (process-or-id key getter)
+  "Retrieve the value for KEY from PROCESS-OR-ID or call GETTER."
+  (if (and (plistp process-or-id)
+        (plist-member process-or-id key))
+    (plist-get process-or-id key)
+    (funcall getter process-or-id)))
 
 (defun detached--get-input-value (input-or-id key)
   "Retrieve the value for the key from INPUT-OR-ID."
