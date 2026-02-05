@@ -338,7 +338,6 @@ Returns a list of input IDs ordered by their row ID."
   "Return the count of command inputs for process with PROCESS-ID."
   (caar
     (detached-db-select
-      ;; TODO: Align definition in full query to use type check
       "SELECT COUNT(*) FROM inputs WHERE inputs.process_id = ? AND inputs.type = 'command'"
       (list process-id))))
 
@@ -658,7 +657,7 @@ Return number of rows updated."
          (SELECT id FROM inputs WHERE inputs.process_id = processes.id ORDER BY inputs.id ASC LIMIT 1) AS first_input_id,
          (SELECT COUNT(*)
           FROM inputs
-          WHERE inputs.process_id = processes.id) AS input_count,
+          WHERE inputs.process_id = processes.id AND inputs.type = 'command') AS input_count,
          (SELECT notes.title
           FROM notes
           WHERE notes.process_id = processes.id) AS note_title,

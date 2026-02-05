@@ -615,6 +615,256 @@ The process output is retrieved from the first input's output."
       ;; Test with non-existent process ID
       (should (not (detached-db-process-has-note-p 999))))))
 
+;;;;; Getter consistency tests
+
+(ert-deftest detached-db-test-process-getters-consistency ()
+  "Test that individual process getter functions return the same values as extracting from detached-db-get-process plist."
+  (detached-db-test-with-temp-database
+    (let* ((process1-id (detached-db-add-process '(:origin "shell" :directory "/home/user" :name "test-process")))
+            (input1-id (detached-db-add-input `(:process-id ,process1-id
+                                                 :command "ls -la"
+                                                 :start-time 1234567890.5
+                                                 :end-time 1234567895.5
+                                                 :working-directory "/tmp"
+                                                 :type "session"
+                                                 :prompt "$ "
+                                                 :status "success"
+                                                 :exit-code 0)))
+            (note1-id (detached-db-add-note `(:process-id ,process1-id :title "Important Note")))
+            (process-plist (detached-db-get-process process1-id)))
+
+      ;; Test process property getters
+      (should (equal (detached-db-process-uuid process1-id)
+                (plist-get process-plist :uuid)))
+
+      (should (equal (detached-db-process-origin process1-id)
+                (plist-get process-plist :origin)))
+
+      (should (equal (detached-db-process-directory process1-id)
+                (plist-get process-plist :directory)))
+
+      (should (equal (detached-db-process-name process1-id)
+                (plist-get process-plist :name)))
+
+      ;; Test first input property getters
+      (should (equal (detached-db-process-type process1-id)
+                (plist-get process-plist :type)))
+
+      (should (equal (detached-db-process-status process1-id)
+                (plist-get process-plist :status)))
+
+      (should (equal (detached-db-process-start-time process1-id)
+                (plist-get process-plist :start-time)))
+
+      (should (equal (detached-db-process-end-time process1-id)
+                (plist-get process-plist :end-time)))
+
+      (should (equal (detached-db-process-exit-code process1-id)
+                (plist-get process-plist :exit-code)))
+
+      (should (equal (detached-db-process-first-input-id process1-id)
+                (plist-get process-plist :first-input-id)))
+
+      ;; Test last input property getters
+      (should (equal (detached-db-process-command process1-id)
+                (plist-get process-plist :command)))
+
+      (should (equal (detached-db-process-working-directory process1-id)
+                (plist-get process-plist :working-directory)))
+
+      ;; Test note property getter
+      (should (equal (detached-db-process-note-title process1-id)
+                (plist-get process-plist :note-title)))
+
+      ;; Test input count
+      (should (equal (detached-db-process-input-count process1-id)
+                (plist-get process-plist :input-count))))))
+
+(ert-deftest detached-db-test-process-getters-with-multiple-inputs ()
+  "Test process getters when there are multiple inputs (first vs last)."
+  (detached-db-test-with-temp-database
+    (let* ((process1-id (detached-db-add-process '(:origin "compile")))
+            ;; First input (session)
+            (input1-id (detached-db-add-input `(:process-id ,process1-id
+                                                 :command "make build"
+                                                 :start-time 1000.0
+                                                 :end-time 1100.0
+                                                 :working-directory "/project"
+                                                 :type "session"
+                                                 :status "success"
+                                                 :exit-code 0)))
+            ;; Second input (command)
+            (input2-id (detached-db-add-input `(:process-id ,process1-id
+                                                 :command "make test"
+                                                 :start-time 1200.0
+                                                 :working-directory "/project/tests"
+                                                 :type "command"
+                                                 :status "running")))
+            ;; Third input (command)
+            (input3-id (detached-db-add-input `(:process-id ,process1-id
+                                                 :command "make clean"
+                                                 :start-time 1300.0
+                                                 :working-directory "/project/build"
+                                                 :type "command"
+                                                 :status "initialized")))
+            (process-plist (detached-db-get-process process1-id)))
+
+      ;; First input properties should match
+      (should (equal (detached-db-process-type process1-id)
+                (plist-get process-plist :type)))
+      (should (equal "session" (plist-get process-plist :type)))
+
+      (should (equal (detached-db-process-start-time process1-id)
+                (plist-get process-plist :start-time)))
+      (should (equal 1000.0 (plist-get process-plist :start-time)))
+
+      ;; Last input properties should match
+      (should (equal (detached-db-process-command process1-id)
+                (plist-get process-plist :command)))
+      (should (equal "make clean" (plist-get process-plist :command)))
+
+      (should (equal (detached-db-process-working-directory process1-id)
+                (plist-get process-plist :working-directory)))
+      (should (equal "/project/build" (plist-get process-plist :working-directory))))))
+
+(ert-deftest detached-db-test-input-getters-consistency ()
+  "Test that individual input getter functions return the same values as extracting from detached-db-get-input plist."
+  (detached-db-test-with-temp-database
+    (let* ((process1-id (detached-db-add-process '(:origin "shell")))
+            (input1-id (detached-db-add-input `(:process-id ,process1-id
+                                                 :command "echo 'hello world'"
+                                                 :start-time 9999.123
+                                                 :end-time 9999.456
+                                                 :working-directory "/home/test"
+                                                 :type "command"
+                                                 :prompt "test$ "
+                                                 :status "success"
+                                                 :exit-code 0)))
+            (input-plist (detached-db-get-input input1-id)))
+
+      ;; Test all input property getters
+      (should (equal (detached-db-input-command input1-id)
+                (plist-get input-plist :command)))
+
+      (should (equal (detached-db-input-process-id input1-id)
+                (plist-get input-plist :process-id)))
+
+      (should (equal (detached-db-input-start-time input1-id)
+                (plist-get input-plist :start-time)))
+
+      (should (equal (detached-db-input-end-time input1-id)
+                (plist-get input-plist :end-time)))
+
+      (should (equal (detached-db-input-working-directory input1-id)
+                (plist-get input-plist :working-directory)))
+
+      (should (equal (detached-db-input-type input1-id)
+                (plist-get input-plist :type)))
+
+      (should (equal (detached-db-input-prompt input1-id)
+                (plist-get input-plist :prompt)))
+
+      (should (equal (detached-db-input-status input1-id)
+                (plist-get input-plist :status)))
+
+      (should (equal (detached-db-input-exit-code input1-id)
+                (plist-get input-plist :exit-code)))
+
+      (should (equal (detached-db-input-number input1-id)
+                (plist-get input-plist :number)))
+
+      (should (equal (detached-db-input-uuid input1-id)
+                (plist-get input-plist :uuid))))))
+
+(ert-deftest detached-db-test-input-getters-with-null-values ()
+  "Test input getters when some properties are NULL."
+  (detached-db-test-with-temp-database
+    (let* ((process1-id (detached-db-add-process '(:origin "shell")))
+            ;; Input with minimal properties (many will be NULL)
+            (input1-id (detached-db-add-input `(:process-id ,process1-id
+                                                 :command "sleep 100"
+                                                 :start-time 5000.0
+                                                 :type "command")))
+            (input-plist (detached-db-get-input input1-id)))
+
+      ;; Properties that were set
+      (should (equal (detached-db-input-command input1-id)
+                (plist-get input-plist :command)))
+      (should (equal "sleep 100" (plist-get input-plist :command)))
+
+      (should (equal (detached-db-input-start-time input1-id)
+                (plist-get input-plist :start-time)))
+      (should (equal 5000.0 (plist-get input-plist :start-time)))
+
+      ;; Properties that were not set (should be nil/null)
+      (should (equal (detached-db-input-end-time input1-id)
+                (plist-get input-plist :end-time)))
+      (should (null (plist-get input-plist :end-time)))
+
+      (should (equal (detached-db-input-exit-code input1-id)
+                (plist-get input-plist :exit-code)))
+      (should (null (plist-get input-plist :exit-code)))
+
+      (should (equal (detached-db-input-prompt input1-id)
+                (plist-get input-plist :prompt)))
+      (should (null (plist-get input-plist :prompt)))
+
+      (should (equal (detached-db-input-working-directory input1-id)
+                (plist-get input-plist :working-directory)))
+      (should (null (plist-get input-plist :working-directory))))))
+
+(ert-deftest detached-db-test-input-getters-multiple-inputs ()
+  "Test input getters with multiple inputs to verify input numbering and UUID generation."
+  (detached-db-test-with-temp-database
+    (let* ((process1-id (detached-db-add-process '(:origin "shell")))
+            ;; Add session input first
+            (session-id (detached-db-add-input `(:process-id ,process1-id
+                                                  :command "bash"
+                                                  :start-time 1000.0
+                                                  :type "session")))
+            ;; Add three command inputs
+            (input1-id (detached-db-add-input `(:process-id ,process1-id
+                                                 :command "ls"
+                                                 :start-time 1001.0
+                                                 :type "command")))
+            (input2-id (detached-db-add-input `(:process-id ,process1-id
+                                                 :command "pwd"
+                                                 :start-time 1002.0
+                                                 :type "command")))
+            (input3-id (detached-db-add-input `(:process-id ,process1-id
+                                                 :command "date"
+                                                 :start-time 1003.0
+                                                 :type "command")))
+            (input1-plist (detached-db-get-input input1-id))
+            (input2-plist (detached-db-get-input input2-id))
+            (input3-plist (detached-db-get-input input3-id)))
+
+      ;; Verify input numbers are correctly calculated
+      (should (equal (detached-db-input-number input1-id)
+                (plist-get input1-plist :number)))
+      (should (equal 1 (plist-get input1-plist :number)))
+
+      (should (equal (detached-db-input-number input2-id)
+                (plist-get input2-plist :number)))
+      (should (equal 2 (plist-get input2-plist :number)))
+
+      (should (equal (detached-db-input-number input3-id)
+                (plist-get input3-plist :number)))
+      (should (equal 3 (plist-get input3-plist :number)))
+
+      ;; Verify UUIDs match and contain the input number
+      (should (equal (detached-db-input-uuid input1-id)
+                (plist-get input1-plist :uuid)))
+      (should (string-suffix-p ":1" (plist-get input1-plist :uuid)))
+
+      (should (equal (detached-db-input-uuid input2-id)
+                (plist-get input2-plist :uuid)))
+      (should (string-suffix-p ":2" (plist-get input2-plist :uuid)))
+
+      (should (equal (detached-db-input-uuid input3-id)
+                (plist-get input3-plist :uuid)))
+      (should (string-suffix-p ":3" (plist-get input3-plist :uuid))))))
+
 (provide 'detached-db-test)
 
 ;;; detached-db-test.el ends here
