@@ -187,13 +187,15 @@ If PROCESS-IDS is provided (a list of integers), only return those processes."
 (defun detached-db-get-process-note (process-id)
   "Return process PROCESS-ID note."
   (car
-    (detached-db-get "SELECT * FROM notes WHERE process_id = ?"
+    (detached-db-get
+      "SELECT * FROM notes WHERE process_id = ?"
       `(,process-id))))
 
 (defun detached-db-get-process-persistent-history (process-id)
   "Return the persistent-history for process PROCESS-ID."
   (car
-    (detached-db-get "SELECT * FROM persistent_history WHERE process_id = ?"
+    (detached-db-get
+      "SELECT * FROM persistent_history WHERE process_id = ?"
       `(,process-id))))
 
 (defun detached-db-get-process-output (process-id)
