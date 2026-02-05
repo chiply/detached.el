@@ -598,44 +598,114 @@ Investigate how to do the parsing more efficiently, especially for large outputs
 
 *** Performance investigation of queries
 **** Process
+***** UUID
+
+#+begin_src emacs-lisp
+  (benchmark-run-compiled 1000
+    (plist-get (detached-process 23) :uuid))
+#+end_src
+
+#+RESULTS:
+| 0.361658355 | 2 | 0.1522431719999986 |
+
+
+#+begin_src emacs-lisp
+  (benchmark-run-compiled 1000
+    (detached-db-process-uuid 23))
+#+end_src
+
+#+RESULTS:
+| 0.020650874000000003 | 0 | 0.0 |
 ***** Origin
 
 Full process query.
 
 #+begin_src emacs-lisp
   (benchmark-run-compiled 1000
-    (detached-process-origin 23))
+    (plist-get (detached-process 23) :origin))
 #+end_src
 
 #+RESULTS:
-| 0.471579143 | 3 | 0.2236945610000003 |
+| 0.39284920199999995 | 3 | 0.21805554700000584 |
 
 Specific process query.
 
 #+begin_src emacs-lisp
   (benchmark-run-compiled 1000
-    (car (detached-db-select "SELECT origin FROM processes WHERE id = ?" `(23))))
+    (detached-db-process-origin 23))
 #+end_src
 
 #+RESULTS:
-| 0.01342811 | 0 | 0.0 |
+| 0.017639834 | 0 | 0.0 |
+***** Directory
+
+#+begin_src emacs-lisp
+  (benchmark-run-compiled 1000
+    (plist-get (detached-process 23) :directory))
+#+end_src
+
+#+RESULTS:
+| 0.325478338 | 2 | 0.1465511129999868 |
+
+#+begin_src emacs-lisp
+  (benchmark-run-compiled 1000
+    (detached-db-process-directory 23))
+#+end_src
+
+#+RESULTS:
+| 0.014796364999999999 | 0 | 0.0 |
+***** Name
+
+#+begin_src emacs-lisp
+  (benchmark-run-compiled 1000
+    (plist-get (detached-process 23) :name))
+#+end_src
+
+#+RESULTS:
+| 0.386628303 | 3 | 0.21474450100001263 |
+
+#+begin_src emacs-lisp
+  (benchmark-run-compiled 1000
+    (detached-db-process-name 23))
+#+end_src
+
+#+RESULTS:
+| 0.019812596000000002 | 0 | 0.0 |
+
 ***** Type
 
 #+begin_src emacs-lisp
   (benchmark-run-compiled 1000
-    (detached-process-type 23))
+    (plist-get (detached-process 23) :type))
 #+end_src
 
 #+RESULTS:
-| 0.49073934599999997 | 3 | 0.23882249899999763 |
+| 0.315579173 | 2 | 0.14015627599999902 |
 
 #+begin_src emacs-lisp
   (benchmark-run-compiled 1000
-    (detached-db-select "SELECT type FROM inputs WHERE inputs.process_id = ? ORDER BY inputs.id ASC LIMIT 1" `(23)))
+    (detached-db-process-type 23))
 #+end_src
 
 #+RESULTS:
-| 0.018884209 | 0 | 0.0 |
+| 0.014893822 | 0 | 0.0 |
+***** Command
+
+#+begin_src emacs-lisp
+  (benchmark-run-compiled 1000
+    (plist-get (detached-process 23) :command))
+#+end_src
+
+#+RESULTS:
+| 0.389964353 | 3 | 0.2172293389999993 |
+
+#+begin_src emacs-lisp
+  (benchmark-run-compiled 1000
+    (detached-db-process-command 23))
+#+end_src
+
+#+RESULTS:
+| 0.036054475 | 0 | 0.0 |
 ***** Idle
 
 #+begin_src emacs-lisp
@@ -644,52 +714,45 @@ Specific process query.
 #+end_src
 
 #+RESULTS:
-| 0.02206816 | 0 | 0.0 |
+| 0.048603573000000004 | 0 | 0.0 |
+
+
 **** Input
 ***** Status
 
 #+begin_src emacs-lisp
   (benchmark-run-compiled 1000
-    (detached-input-status 84))
+    (plist-get (detached-db-get-input 84) :status))
 #+end_src
 
 #+RESULTS:
-| 0.295493754 | 2 | 0.16881874099999905 |
+| 0.427141241 | 2 | 0.300805816999997 |
 
 
 #+begin_src emacs-lisp
   (benchmark-run-compiled 1000
-    (car (detached-db-select "SELECT status FROM inputs WHERE id = ?" `(84))))
+    (detached-db-input-status 84))
 #+end_src
 
 #+RESULTS:
-| 0.015168318 | 0 | 0.0 |
+| 0.021891912 | 0 | 0.0 |
 ***** UUID
 
 #+begin_src emacs-lisp
   (benchmark-run-compiled 1000
-    (detached-input-uuid 84))
+    (plist-get (detached-db-get-input 84) :uuid))
 #+end_src
 
 #+RESULTS:
-| 0.28559890099999996 | 2 | 0.15987030100000155 |
+| 0.383639471 | 2 | 0.26529017499998986 |
 
 #+begin_src emacs-lisp
   (benchmark-run-compiled 1000
-    (detached-db-select
-      "SELECT (p.uuid || ':' || i.process_id || ':' || i.id || ':' ||
-              (SELECT COUNT(*)
-               FROM inputs AS i2
-               WHERE i2.process_id = i.process_id AND i2.type = 'command'
-               AND i2.id <= i.id)) AS uuid
-               FROM inputs AS i
-               JOIN processes AS p ON i.process_id = p.id
-               WHERE i.id = ?"
-      `(84)))
+    (detached-db-input-uuid 84))
 #+end_src
 
 #+RESULTS:
-| 0.032965321 | 0 | 0.0 |
+| 0.036190287 | 0 | 0.0 |
 
 ** Bugs to hunt
 *** TODO Output not properly inserted when running detached-ob
