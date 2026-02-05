@@ -613,10 +613,8 @@ based on the process origin."
   "Return the output parser function for PROCESS-OR-ID.
 Looks up the parser in `detached-output-parser-functions'
 based on process origin."
-  (let* ((process-id (detached-process-id process-or-id))
-          (origin (detached-process-origin process-or-id)))
-    (when origin
-      (alist-get origin detached-output-parser-functions))))
+  (when-let* ((origin (detached-process-origin process-or-id)))
+    (alist-get origin detached-output-parser-functions)))
 
 (defun detached-process-duration (process-or-id)
   "Return duration of PROCESS-OR-ID."
@@ -1020,17 +1018,28 @@ will be updated in the database."
   "Return the input-id of the INPUT-OR-ID."
   (if (numberp input-or-id)
     input-or-id
-    (detached--get-input-value input-or-id :id)))
+    (plist-get input-or-id :id)))
 
 (defun detached-input-number (input-or-id)
-  "Return the number for the INPUT-OR-ID."
-  (or (detached--get-input-value input-or-id :number)
-    (when-let ((input-id (detached-input-id input-or-id)))
-      (detached-db-get-input-number input-id))))
+  "Return the number for the INPUT-OR-ID.
+
+This function has special handling to handle incomplete input data."
+  (if (plistp input-or-id)
+    (progn
+      (unless (plist-member input-or-id :number)
+        (error "Unexpected input: %s" input-or-id))
+      (plist-get input-or-id :number))
+    (detached--get-input-value
+      input-or-id
+      :number
+      #'detached-db-input-number)))
 
 (defun detached-input-uuid (input-or-id)
   "Return the uuid for the INPUT-OR-ID."
-  (detached--get-input-value input-or-id :uuid))
+  (detached--get-input-value
+    input-or-id
+    :uuid
+    #'detached-db-input-uuid))
 
 (defun detached-input-uuid-to-input (input-uuid)
   "Return the input for the INPUT-UUID."
@@ -1053,19 +1062,38 @@ will be updated in the database."
 
 (defun detached-input-command (input-or-id)
   "Return the command for the INPUT-OR-ID."
-  (detached--get-input-value input-or-id :command))
+  (detached--get-input-value
+    input-or-id
+    :command
+    #'detached-db-input-command))
 
 (defun detached-input-working-directory (input-or-id)
   "Return the working-directory for the INPUT-OR-ID."
-  (detached--get-input-value input-or-id :working-directory))
+  (detached--get-input-value
+    input-or-id
+    :working-directory
+    #'detached-db-input-working-directory))
 
 (defun detached-input-prompt (input-or-id)
   "Return the prompt for the INPUT-OR-ID."
-  (detached--get-input-value input-or-id :prompt))
+  (detached--get-input-value
+    input-or-id
+    :prompt
+    #'detached-db-input-prompt))
 
 (defun detached-input-process-id (input-or-id)
   "Return the process-id for the INPUT-OR-ID."
-  (detached--get-input-value input-or-id :process-id))
+  (detached--get-input-value
+    input-or-id
+    :process-id
+    #'detached-db-input-process-id))
+
+(defun detached-input-status (input-or-id)
+  "Return the status for the INPUT-OR-ID."
+  (detached--get-input-value
+    input-or-id
+    :status
+    #'detached-db-input-status))
 
 (defun detached-input-output (input-or-id)
   "Return the output of the INPUT-OR-ID.
@@ -1951,13 +1979,12 @@ Make the path relative to the process host if RELATIVE-PATH is t."
     (plist-get process-or-id key)
     (funcall getter process-or-id)))
 
-(defun detached--get-input-value (input-or-id key)
-  "Retrieve the value for the key from INPUT-OR-ID."
-  (plist-get
-    (if (numberp input-or-id)
-      (detached-input input-or-id)
-      input-or-id)
-    key))
+(defun detached--get-input-value (input-or-id key getter)
+  "Retrieve the value for the key from INPUT-OR-ID or call GETTER."
+  (if (and (plistp input-or-id)
+        (plist-member input-or-id key))
+    (plist-get input-or-id key)
+    (funcall getter input-or-id)))
 
 ;;;;; Comint
 
@@ -2221,18 +2248,15 @@ Return filtered output string."
 
 (defun detached-input-initialized-p (input-or-id)
   "Return t if status is initialized."
-  (string= "initialized"
-    (detached--get-input-value input-or-id :status)))
+  (string= "initialized" (detached-input-status input-or-id)))
 
 (defun detached-input-running-p (input-or-id)
   "Return t if status is running."
-  (string= "running"
-    (detached--get-input-value input-or-id :status)))
+  (string= "running" (detached-input-status input-or-id)))
 
 (defun detached-input-terminated-p (input-or-id)
   "Return t if status is terminated."
-  (string= "terminated"
-    (detached--get-input-value input-or-id :status)))
+  (string= "terminated" (detached-input-status input-or-id)))
 
 (defun detached-process-initialized-inputs (process-id)
   "Return all the inputs with status initialized for process PROCESS-ID."
