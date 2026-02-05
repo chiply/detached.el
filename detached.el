@@ -616,7 +616,7 @@ based on process origin."
   (let* ((process-id (detached-process-id process-or-id))
           (origin (detached-process-origin process-or-id)))
     (when origin
-      (alist-get (intern origin) detached-output-parser-functions))))
+      (alist-get origin detached-output-parser-functions))))
 
 (defun detached-process-duration (process-or-id)
   "Return duration of PROCESS-OR-ID."
