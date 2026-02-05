@@ -1229,6 +1229,7 @@ ARGS are (PROC STRING) passed to the original function."
                          :type 'command
                          :prompt (with-current-buffer (detached-process-buffer process-id 'attach)
                                    (detached-comint-get-current-prompt))))
+              (_ (detached-collect-metadata input-id))
               (new-string
                 (detached--fence-input-string process-id input-id string)))
         (apply fn `(,proc ,new-string)))
