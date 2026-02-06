@@ -2545,18 +2545,18 @@ Removes three patterns:
 1. Start fence: start_detached-process:UUID:N
 2. End fence: end_detached-process:UUID:N
 3. Echoed command: { trap \\='echo ; }"
-  ;; Remove start fence
+  ;; Remove start fence (but preserve the line structure)
   (setq output
     (replace-regexp-in-string
       "^start_detached-process:[a-f0-9-]+.*\n"
-      ""
+      "\n"
       output))
 
-  ;; Remove end fence
+  ;; Remove end fence (but preserve the line structure)
   (setq output
     (replace-regexp-in-string
       "^end_detached-process:[a-f0-9-]+.*\n"
-      ""
+      "\n"
       output))
 
   ;; Remove echoed command line (the { ... } wrapper)
