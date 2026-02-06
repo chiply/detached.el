@@ -2545,22 +2545,20 @@ Removes three patterns:
 1. Start fence: start_detached-process:UUID:N
 2. End fence: end_detached-process:UUID:N
 3. Echoed command: { trap \\='echo ; }"
-  ;; Remove start fence (but preserve the line structure)
+  ;; Remove start fence without the newline
   (setq output
     (replace-regexp-in-string
       "^start_detached-process:[a-f0-9-]+.*\n"
-      "\n"
+      ""
       output))
-
-  ;; Remove end fence (but preserve the line structure)
+  ;; Remove end fence without the newline
   (setq output
     (replace-regexp-in-string
       "^end_detached-process:[a-f0-9-]+.*\n"
-      "\n"
+      ""
       output))
-
   ;; Remove echoed command line (the { ... } wrapper)
-  ;; It is not guarnteed that we get the full wrapper that is why we
+  ;; It is not guaranteed that we get the full wrapper that is why we
   ;; need multiple checks in case it is broken up
   (setq output
     (replace-regexp-in-string
@@ -2572,7 +2570,12 @@ Removes three patterns:
       ".*_exit_code\"; }\n?"
       ""
       output))
-
+  ;; Clean up multiple consecutive newlines that may result from removals
+  (setq output
+    (replace-regexp-in-string
+      "\n\n+"
+      "\n"
+      output))
   output)
 
 (provide 'detached)

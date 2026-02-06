@@ -307,7 +307,7 @@ Try multiple locations in order:
             (with-temp-buffer
               (insert-file-contents-literally log)
               (buffer-string))))
-    (should (string= "niklas@gnubook:~/dev/emacs_packages/detached.el$ \nfirst command\n\n"
+    (should (string= "niklas@gnubook:~/dev/emacs_packages/detached.el$ first command\n"
               (detached--shell-filter-fences output)))))
 
 (ert-deftest detached-shell-fence-input-test ()
