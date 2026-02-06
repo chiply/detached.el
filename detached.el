@@ -2494,7 +2494,7 @@ available groups.  Optionally provide INPUTS."
 Includes timestamps and exit code, using INPUT-ID."
   (let* ((start_identifier (format "start_detached-process:%s" (detached-input-uuid input-id)))
           (end_identifier (format "end_detached-process:%s" (detached-input-uuid input-id))))
-    (format "{ trap 'echo \"%s:$(date -u +%%s.%%N):$?\" ; exit 1' INT TERM; echo \"%s:$(date -u +%%s.%%N)\"; %s; _exit_code=$?; echo \"%s:$(date -u +%%s.%%N):$_exit_code\"; }"
+    (format "{ trap 'echo \"%s:${EPOCHREALTIME:-$(date -u +%%s.%%N)}:$?\" ; exit 1' INT TERM; echo \"%s:${EPOCHREALTIME:-$(date -u +%%s.%%N)}\"; %s; _exit_code=$?; echo \"%s:${EPOCHREALTIME:-$(date -u +%%s.%%N)}:$_exit_code\"; }"
       end_identifier
       start_identifier
       str
