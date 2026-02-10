@@ -1974,16 +1974,22 @@ Make the path relative to the process host if RELATIVE-PATH is t."
 
 (defun detached--get-process-data (process-or-id key getter)
   "Retrieve the value for KEY from PROCESS-OR-ID or call GETTER."
-  (if (and (plistp process-or-id)
-        (plist-member process-or-id key))
-    (plist-get process-or-id key)
+  (if (plistp process-or-id)
+    (if-let ((value (plist-get process-or-id key)))
+      value
+      (if-let ((process-id (plist-get process-or-id :id)))
+        (funcall getter process-id)
+        (error "process-or-id doesn't contain expected content")))
     (funcall getter process-or-id)))
 
 (defun detached--get-input-value (input-or-id key getter)
   "Retrieve the value for the key from INPUT-OR-ID or call GETTER."
-  (if (and (plistp input-or-id)
-        (plist-member input-or-id key))
-    (plist-get input-or-id key)
+  (if (plistp input-or-id)
+    (if-let ((value (plist-get input-or-id key)))
+      value
+      (if-let ((input-id (plist-get input-or-id :id)))
+        (funcall getter input-id)
+        (error "input-or-id doesn't contain expected content")))
     (funcall getter input-or-id)))
 
 ;;;;; Comint
