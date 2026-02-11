@@ -468,6 +468,10 @@ Returns a list of input IDs ordered by their row ID."
   "Return the exit code for input with INPUT-ID."
   (detached-db--get-input-property "exit_code" input-id))
 
+(defun detached-db-input-origin (input-id)
+  "Return the origin for input with INPUT-ID."
+  (detached-db--get-input-process-property "origin" input-id))
+
 (defun detached-db-input-number (input-id)
   "Return the sequential number of the command input with INPUT-ID within its process."
   (caar
@@ -639,6 +643,17 @@ Return number of rows updated."
   (caar
     (detached-db-select
       (format "SELECT %s FROM inputs WHERE id = ?" property)
+      (list input-id))))
+
+(defun detached-db--get-input-process-property (property input-id)
+  "Return the process PROPERTY of INPUT-ID."
+  (caar
+    (detached-db-select
+      (format "SELECT %s
+               FROM processes AS p
+               JOIN inputs AS i ON i.process_id = p.id
+               WHERE i.id = ?"
+        property)
       (list input-id))))
 
 (defun detached-db--get-processes-query (where-clause params)
