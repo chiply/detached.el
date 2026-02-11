@@ -1209,7 +1209,8 @@ Extract from the database or parse it from process output."
 
   ;; Comint integration
   (advice-add 'comint-send-input :around #'detached-comint-send-input)
-  (advice-add 'comint-simple-send :around #'detached-comint-simple-send))
+  (advice-add 'comint-simple-send :around #'detached-comint-simple-send)
+  (advice-add 'comint-send-invisible :around #'detached-comint-send-invisible))
 
 (defun detached-setup-eshell ()
   "Setup integration with `eshell'."
@@ -1330,6 +1331,11 @@ ARGS are (PROC STRING) passed to the original function."
         (apply fn `(,proc ,new-string)))
       ;; Normal input
       (apply fn args))))
+
+(defun detached-comint-send-invisible (fn &rest args)
+  "Wrap FN to apply to avoid registering this as a detached input."
+  (let ((detached--should-create-input nil))
+    (apply fn args)))
 
 (defun detached-comint-get-current-prompt ()
   "Return the current prompt text in a comint buffer."
