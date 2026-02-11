@@ -322,6 +322,11 @@ Returns a list of input IDs ordered by their row ID."
   "Return the ID of the first input for process with PROCESS-ID."
   (detached-db--get-process-first-input-property "id" process-id))
 
+(defun detached-db-process-metadata (process-id)
+  "Return the metadata of the process with PROCESS-ID."
+  (when-let ((input-id (detached-db-process-first-input-id process-id)))
+    (detached-db-get-input-metadata input-id)))
+
 (defun detached-db-process-command (process-id)
   "Return the command of the last input for process with PROCESS-ID."
   (detached-db--get-process-last-input-property "command" process-id))
