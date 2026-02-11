@@ -1994,10 +1994,6 @@ Make the path relative to the process host if RELATIVE-PATH is t."
       (string-remove-prefix (file-remote-p (detached-process-directory process-id)) file)
       file)))
 
-(defun detached--get-filename-process (filename)
-  "Return FILENAME's process."
-  (detached-get-process (file-name-base filename)))
-
 (defun detached--get-process-data (process-or-id key getter)
   "Retrieve the value for KEY from PROCESS-OR-ID or call GETTER."
   (if (plistp process-or-id)
