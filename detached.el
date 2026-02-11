@@ -1067,6 +1067,23 @@ This function has special handling to handle incomplete input data."
     :command
     #'detached-db-input-command))
 
+(defun detached-input-type (input-or-id)
+  "Return the type for the INPUT-OR-ID."
+  (when-let ((type
+               (detached--get-input-value
+                 input-or-id
+                 :type
+                 #'detached-db-input-type)))
+    (intern type)))
+
+(defun detached-input-session-p (input-or-id)
+  "Return t if the type for the INPUT-OR-ID is session."
+  (eq 'session (detached-input-type input-or-id)))
+
+(defun detached-input-command-p (input-or-id)
+  "Return t if the type for the INPUT-OR-ID is command."
+  (eq 'command (detached-input-type input-or-id)))
+
 (defun detached-input-working-directory (input-or-id)
   "Return the working-directory for the INPUT-OR-ID."
   (detached--get-input-value
