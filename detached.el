@@ -1112,6 +1112,13 @@ This function has special handling to handle incomplete input data."
     :status
     #'detached-db-input-status))
 
+(defun detached-input-start-time (input-or-id)
+  "Return the status for the INPUT-OR-ID."
+  (detached--get-input-value
+    input-or-id
+    :start-time
+    #'detached-db-input-start-time))
+
 (defun detached-input-origin (input-or-id)
   "Return the origin for the INPUT-OR-ID."
   (when-let ((origin
